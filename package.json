@@ -1,9 +1,9 @@
 {
   "name": "dsh-mod-studio",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "private": false,
   "type": "module",
-  "description": "Slay the Spire 2 Creation Studio: project-aware content libraries, design-document-to-preset parsing, a shared semantic code pipeline, an agent API and CLI, and explicit ownership-checked sync.",
+  "description": "Slay the Spire 2 Creation Studio: create Godot 4.5.1 Mono mod projects, inspect project content, parse design documents, generate semantic C# through an ownership-checked pipeline, and use the mod_studio agent tool or CLI.",
   "keywords": [
     "deepseek",
     "harness",
@@ -26,6 +26,7 @@
     "./client": "./client.js",
     "./semantic": "./semantic.js",
     "./design": "./design.js",
+    "./scaffold": "./scaffold.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
@@ -37,6 +38,7 @@
     "client.js",
     "semantic.js",
     "design.js",
+    "scaffold.js",
     "bin",
     "cordis.patch.yml",
     "locale/*.json",

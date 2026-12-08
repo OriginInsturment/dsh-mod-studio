@@ -30,6 +30,31 @@ window.__ModuleLoader__.load({
       'project.removeTitle': 'Remove current project?',
       'project.removeBody': 'This only detaches the project from Creation Studio. Draft files, generated code, and the project folder stay untouched. You can then choose another project or create a new one.',
       'project.removeConfirm': 'Remove project',
+      'project.new': 'New Godot project',
+      'project.newTitle': 'New Godot 4.5.1 Mono project',
+      'project.newIntro': 'Create a fresh Slay the Spire 2 mod project. Existing folders are never overwritten.',
+      'project.name': 'Display name',
+      'project.modId': 'Mod ID',
+      'project.namespace': 'Root namespace',
+      'project.folder': 'Folder name',
+      'project.author': 'Author',
+      'project.authorPlaceholder': 'Your name',
+      'project.version': 'Version',
+      'project.parentDir': 'Parent folder',
+      'project.chooseParent': 'Choose',
+      'project.gameInstall': 'Slay the Spire 2 install folder',
+      'project.library': 'Base library',
+      'project.libraryNone': 'None (vanilla)',
+      'project.description': 'Description',
+      'project.descriptionPlaceholder': 'A short mod description',
+      'project.createSolution': 'Create .sln',
+      'project.createGitIgnore': 'Create .gitignore',
+      'project.newHint': 'Creates project.godot, a Godot.NET.Sdk/4.5.1 C# project, a mod manifest, an entry class, folders and an icon. The project is opened in Creation Studio afterwards.',
+      'project.target': 'Target folder',
+      'project.creating': 'Creating…',
+      'project.create': 'Create and open',
+      'project.created': 'Created project',
+      'project.createdNotOpened': 'Project created but not opened',
       'project.root': 'Root',
       'sync.button': 'Sync to code',
       'sync.dirty': 'Draft changes not saved',
@@ -165,6 +190,8 @@ window.__ModuleLoader__.load({
       'console.action.parse-design': 'Parse design document',
       'console.action.import-presets': 'Import design presets',
       'console.action.preview-generation': 'Preview generation',
+      'console.action.create-project': 'Create Godot project',
+      'console.action.project-defaults': 'Detect project defaults',
       'nav.workspace': 'Workspace',
       'nav.content': 'Content',
       'nav.reference': 'Reference',
@@ -376,7 +403,7 @@ window.__ModuleLoader__.load({
       'design.kind.enchantments': 'Enchantments',
       'semantic.title': 'Semantic effects',
       'semantic.hint': 'Advanced effects not covered by the structured fields. They are lowered into C# on Sync.',
-      'semantic.placeholder': 'heal 5\nmaxhp 3\ngold 20\npower Vulnerable 2 x1 AllEnemies',
+      'semantic.placeholder': 'heal 5\nmaxhp 3\ngold 20\npower 2 Vulnerable x1 AllEnemies',
       'semantic.format': 'One effect per line: action amount [power] [xN] [target]. Supported: damage, block, draw, energy, stars, power, heal, maxhp, gold, losehp, forge, summon.',
       'semantic.none': 'No advanced effects.',
       'sync.diagnostics': 'Generation diagnostics',
@@ -664,6 +691,31 @@ window.__ModuleLoader__.load({
       'project.removeTitle': '移除当前工程？',
       'project.removeBody': '只会从创作台中卸载当前工程，不会删除工程目录、草稿或已生成代码。移除后可以切换其他工程或新建工程。',
       'project.removeConfirm': '移除工程',
+      'project.new': '新建 Godot 工程',
+      'project.newTitle': '新建 Godot 4.5.1 Mono 工程',
+      'project.newIntro': '创建一个全新的杀戮尖塔 2 mod 工程；不会覆盖已有文件夹。',
+      'project.name': '显示名称',
+      'project.modId': 'Mod ID',
+      'project.namespace': '根命名空间',
+      'project.folder': '文件夹名',
+      'project.author': '作者',
+      'project.authorPlaceholder': '你的名字',
+      'project.version': '版本',
+      'project.parentDir': '父目录',
+      'project.chooseParent': '选择',
+      'project.gameInstall': '杀戮尖塔 2 安装目录',
+      'project.library': '基础库',
+      'project.libraryNone': '无（纯原版）',
+      'project.description': '描述',
+      'project.descriptionPlaceholder': '简短的 mod 描述',
+      'project.createSolution': '创建 .sln',
+      'project.createGitIgnore': '创建 .gitignore',
+      'project.newHint': '将创建 project.godot、Godot.NET.Sdk/4.5.1 C# 工程、mod 清单、入口类、目录与图标；创建后自动在创作台打开。',
+      'project.target': '目标目录',
+      'project.creating': '创建中…',
+      'project.create': '创建并打开',
+      'project.created': '已创建工程',
+      'project.createdNotOpened': '工程已创建但未打开',
       'project.root': '根目录',
       'sync.button': '同步到代码',
       'sync.dirty': '草稿有未保存修改',
@@ -799,6 +851,8 @@ window.__ModuleLoader__.load({
       'console.action.parse-design': '解析设计文档',
       'console.action.import-presets': '导入设计预设',
       'console.action.preview-generation': '预览生成',
+      'console.action.create-project': '创建 Godot 工程',
+      'console.action.project-defaults': '检测工程默认值',
       'console.action.read-doc': '读取文档',
       'nav.workspace': '工作区',
       'nav.content': '内容',
@@ -1011,7 +1065,7 @@ window.__ModuleLoader__.load({
       'design.kind.enchantments': '附魔',
       'semantic.title': '语义效果',
       'semantic.hint': '结构化字段没有覆盖的高级效果；同步时由语义管线降级为 C# 命令。',
-      'semantic.placeholder': 'heal 5\nmaxhp 3\ngold 20\npower Vulnerable 2 x1 AllEnemies',
+      'semantic.placeholder': 'heal 5\nmaxhp 3\ngold 20\npower 2 Vulnerable x1 AllEnemies',
       'semantic.format': '每行一个效果：动作 数值 [状态] [x次数] [目标]。支持：damage、block、draw、energy、stars、power、heal、maxhp、gold、losehp、forge、summon。',
       'semantic.none': '没有高级效果。',
       'sync.diagnostics': '生成诊断',
@@ -2021,6 +2075,100 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function NewProjectModal({ t, onClose, pickDirectory, onCreated }) {
+      const [form, setForm] = useState({
+        name: 'My Mod', modId: 'MyMod', namespace: 'MyMod', folderName: '',
+        author: '', description: '', version: '0.1.0',
+        parentDir: '', gameInstall: '', library: 'base',
+        createSolution: true, createGitIgnore: true,
+      })
+      const [defaults, setDefaults] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const set = (patch) => setForm((current) => ({ ...current, ...patch }))
+      useEffect(() => {
+        let cancelled = false
+        api('project-defaults').then((result) => {
+          if (cancelled) return
+          setDefaults(result)
+          setForm((current) => ({
+            ...current,
+            parentDir: current.parentDir || result.defaultParent || '',
+            gameInstall: current.gameInstall || result.gameInstall || '',
+            author: current.author || result.defaultAuthor || '',
+          }))
+        }).catch((err) => { if (!cancelled) setError(err.message) })
+        return () => { cancelled = true }
+      }, [])
+      const chooseParent = async () => {
+        try {
+          const picked = await pickDirectory()
+          if (picked) set({ parentDir: picked })
+        } catch (err) {
+          setError(err.message)
+        }
+      }
+      const create = async () => {
+        setBusy(true)
+        setError(null)
+        try {
+          const result = await api('create-project', {
+            ...form,
+            folderName: form.folderName.trim() || form.modId,
+            name: form.name.trim() || form.modId,
+            namespace: form.namespace.trim() || form.modId,
+            openAfterCreate: true,
+          })
+          onCreated?.(result)
+          onClose?.()
+        } catch (err) {
+          setError(err.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+      const validModId = /^[A-Za-z_][A-Za-z0-9_]*$/.test(form.modId.trim())
+      const validNamespace = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test((form.namespace || form.modId).trim())
+      const canCreate = validModId && validNamespace && form.parentDir.trim() && !busy
+      return h(Modal, { title: t('project.newTitle'), onClose, wide: true },
+        h('div', { className: 'ms2-form' },
+          h('div', { className: 'ms2-projectWizardIntro' },
+            h('strong', null, h(Icon, { name: 'wand', size: 15 }), t('project.newIntro')),
+            h('span', { className: 'ms2-pill' }, `Godot ${defaults?.godotVersion || '4.5.1'} Mono`),
+          ),
+          h('div', { className: 'ms2-fields' },
+            h(FieldRow, { label: t('project.name') }, h(TextInput, { value: form.name, placeholder: 'My Mod', onChange: (event) => set({ name: event.target.value }) })),
+            h(FieldRow, { label: t('project.modId') }, h(TextInput, { value: form.modId, placeholder: 'MyMod', onChange: (event) => {
+              const modId = event.target.value
+              set({ modId, ...(form.namespace === form.modId ? { namespace: modId } : {}) })
+            } })),
+            h(FieldRow, { label: t('project.namespace') }, h(TextInput, { value: form.namespace, placeholder: 'MyMod', onChange: (event) => set({ namespace: event.target.value }) })),
+            h(FieldRow, { label: t('project.folder') }, h(TextInput, { value: form.folderName, placeholder: form.modId || 'MyMod', onChange: (event) => set({ folderName: event.target.value }) })),
+            h(FieldRow, { label: t('project.author') }, h(TextInput, { value: form.author, placeholder: t('project.authorPlaceholder'), onChange: (event) => set({ author: event.target.value }) })),
+            h(FieldRow, { label: t('project.version') }, h(TextInput, { value: form.version, placeholder: '0.1.0', onChange: (event) => set({ version: event.target.value }) })),
+            h(FieldRow, { label: t('project.parentDir'), full: true }, h('div', { className: 'ms2-inputRow' },
+              h('input', { className: 'ms2-input', value: form.parentDir, placeholder: 'C:\\Users\\you\\Documents', onChange: (event) => set({ parentDir: event.target.value }) }),
+              h('button', { type: 'button', className: 'ms2-btn tiny', onClick: chooseParent, disabled: busy }, h(Icon, { name: 'folder', size: 13 }), t('project.chooseParent')),
+            )),
+            h(FieldRow, { label: t('project.gameInstall'), full: true }, h('input', { className: 'ms2-input', value: form.gameInstall, placeholder: defaults?.gameInstall || '…\\Slay the Spire 2', onChange: (event) => set({ gameInstall: event.target.value }) })),
+            h(FieldRow, { label: t('project.library') }, h(SelectInput, { value: form.library, options: ['base', 'none'], labels: { base: 'BaseLib', none: t('project.libraryNone') }, onChange: (event) => set({ library: event.target.value }) })),
+            h(FieldRow, { label: t('project.description') }, h(TextInput, { value: form.description, placeholder: t('project.descriptionPlaceholder'), onChange: (event) => set({ description: event.target.value }) })),
+          ),
+          h('div', { className: 'ms2-actionsRow' },
+            h(Check, { label: t('project.createSolution'), checked: form.createSolution, onChange: (value) => set({ createSolution: value }) }),
+            h(Check, { label: t('project.createGitIgnore'), checked: form.createGitIgnore, onChange: (value) => set({ createGitIgnore: value }) }),
+          ),
+          h('p', { className: 'ms2-hint' }, t('project.newHint')),
+          h('p', { className: 'ms2-hint' }, `${t('project.target')}: ${form.parentDir || '…'}\\${form.folderName.trim() || form.modId || 'MyMod'}`),
+          error ? h('p', { className: 'ms2-errorText' }, error) : null,
+          h('div', { className: 'ms2-modalActions' },
+            h('button', { type: 'button', className: 'ms2-btn', onClick: onClose, disabled: busy }, t('common.cancel')),
+            h('button', { type: 'button', className: 'ms2-btn accent', onClick: create, disabled: !canCreate }, busy ? t('project.creating') : t('project.create')),
+          ),
+        ),
+      )
+    }
+
     function powerMeta(name) {
       const raw = String(name || '')
       const base = raw.endsWith('Power') ? raw.slice(0, -5) : raw
@@ -2683,6 +2831,8 @@ window.__ModuleLoader__.load({
           return fill(t('console.importResult'), { count: data.imported ?? 0, skipped: data.skipped ?? 0 })
         case 'preview-generation':
           return fill(t('console.previewResult'), { count: data.generated ?? 0, diagnostics: data.diagnostics ?? 0 })
+        case 'create-project':
+          return data.modId ? `${t('project.created')}: ${data.modId}` : t('console.ok')
         default:
           return t('console.ok')
       }
@@ -2722,6 +2872,7 @@ window.__ModuleLoader__.load({
       if (action === 'parse-design') return { candidates: result.candidates?.length ?? 0, candidateList: (result.candidates || []).slice(0, 20).map((candidate) => `[${candidate.kind}] ${candidate.name} (${candidate.className})`) }
       if (action === 'import-presets') return { imported: result.imported?.length ?? 0, skipped: result.skipped?.length ?? 0, detail: (result.imported || []).map((entry) => `${entry.kind}/${entry.className}`).join(', ') }
       if (action === 'preview-generation') return { generated: result.totalGenerated ?? 0, diagnostics: result.diagnostics?.length ?? 0, fileList: (result.files || []).map((file) => file.path) }
+      if (action === 'create-project') return { modId: result.modId, detail: result.root }
       return {}
     }
 
@@ -6198,6 +6349,7 @@ window.__ModuleLoader__.load({
       const [confirmSync, setConfirmSync] = useState(false)
       const [confirmRemove, setConfirmRemove] = useState(false)
       const [enumOpen, setEnumOpen] = useState(false)
+      const [newProjectOpen, setNewProjectOpen] = useState(false)
       const [manualOpen, setManualOpen] = useState(false)
       const [manual, setManual] = useState('')
       const [images, setImages] = useState([])
@@ -6445,6 +6597,18 @@ window.__ModuleLoader__.load({
         return result
       }
 
+      const handleProjectCreated = (result) => {
+        if (!result?.opened || !result.project) {
+          setNotice(`${t('project.createdNotOpened')}: ${result?.root || ''}`)
+          return
+        }
+        acceptProject(result, { ...emptyDrafts(), ...(result.drafts || {}) })
+        setTab('overview')
+        setNewProjectOpen(false)
+        setNotice(`${t('project.created')}: ${result.project.modName || result.project.modId || result.root}`)
+        loadImages()
+      }
+
       const renderTab = () => {
         if (!state || !state.project) return null
         if (tab === 'source') return h(SourceAreaPage, { t, status: source, pickDirectory, onStatus: (next) => { setSource(next); if (state.project) loadState() } })
@@ -6496,6 +6660,7 @@ window.__ModuleLoader__.load({
                 h('p', { className: 'ms2-hint' }, h(Icon, { name: 'folder', size: 13 }), ` ${t('source.title')}: ${source.root}`),
                 h('div', { className: 'ms2-actionsRow' },
                   h('button', { type: 'button', className: 'ms2-btn accent', onClick: choose, disabled: busy }, h(Icon, { name: 'folder', size: 15 }), t('project.choose')),
+                  h('button', { type: 'button', className: 'ms2-btn', onClick: () => setNewProjectOpen(true), disabled: busy }, h(Icon, { name: 'plus', size: 15 }), t('project.new')),
                   h('button', { type: 'button', className: 'ms2-btn', onClick: () => setManualOpen((open) => !open) }, t('project.path')),
                 ),
                 manualOpen ? h('div', { className: 'ms2-manual' },
@@ -6509,6 +6674,12 @@ window.__ModuleLoader__.load({
                 onStatus: (next) => { setSource(next); if (next?.configured && next?.hasProject) loadState() },
               }),
           ),
+          newProjectOpen ? h(NewProjectModal, {
+            t,
+            onClose: () => setNewProjectOpen(false),
+            pickDirectory,
+            onCreated: handleProjectCreated,
+          }) : null,
         )
       }
 
@@ -6526,6 +6697,7 @@ window.__ModuleLoader__.load({
           ),
           h('div', { className: 'ms2-headerActions' },
             h('span', { className: `ms2-saveState ${saveState}` }, saveState === 'saving' ? t('sync.saving') : dirty ? t('sync.dirty') : t('sync.saved')),
+            h('button', { type: 'button', className: 'ms2-iconBtn', title: t('project.new'), onClick: () => setNewProjectOpen(true), disabled: busy }, h(Icon, { name: 'plus', size: 16 })),
             h('button', { type: 'button', className: 'ms2-iconBtn', title: t('project.choose'), onClick: choose, disabled: busy }, h(Icon, { name: 'folder', size: 16 })),
             h('button', { type: 'button', className: 'ms2-iconBtn', title: t('project.refresh'), onClick: rescan, disabled: busy }, h(Icon, { name: 'refresh', size: 16 })),
             h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('project.remove'), onClick: () => setConfirmRemove(true), disabled: busy }, h(Icon, { name: 'trash', size: 16 })),
@@ -6560,6 +6732,12 @@ window.__ModuleLoader__.load({
               t,
               onClose: () => setEnumOpen(false),
               onCreated: (result) => setQuickMessage(`${t('quick.enum')}: ${result.file || t('console.ok')}`),
+            }) : null,
+            newProjectOpen ? h(NewProjectModal, {
+              t,
+              onClose: () => setNewProjectOpen(false),
+              pickDirectory,
+              onCreated: handleProjectCreated,
             }) : null,
             notice ? h('div', { className: 'ms2-notice' }, h(Icon, { name: 'checkCircle', size: 14 }), notice) : null,
             error ? h('div', { className: 'ms2-errorBar' }, h(Icon, { name: 'alert', size: 14 }), error,
@@ -7151,6 +7329,9 @@ window.__ModuleLoader__.load({
 .ms2-modalHead h3{font-size:15px;margin:0;}
 .ms2-modalBody{padding:16px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px;}
 .ms2-modalActions{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:12px;margin-top:2px;}
+.ms2-projectWizardIntro{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);font-size:12.5px;}
+.ms2-projectWizardIntro strong{display:flex;align-items:center;gap:6px;font-weight:600;}
+.ms2-projectWizardIntro .ms2-pill{margin-left:auto;}
 .ms2-sourceOnboarding{width:100%;}
 .ms2-sourceOnboarding .ms2-page{max-width:760px;width:100%;height:auto;max-height:calc(100vh - 130px);border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:var(--dsw-alias-bg-layer-1);box-shadow:0 18px 50px rgba(0,0,0,.22);}
 .ms2-sourceSetup{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:28px;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;background:linear-gradient(145deg,var(--dsw-alias-bg-layer-1),color-mix(in srgb,var(--dsw-alias-brand-primary) 6%,var(--dsw-alias-bg-layer-1)));}

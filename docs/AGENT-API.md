@@ -15,6 +15,8 @@
 | action | 作用 | 是否写入 |
 | --- | --- | --- |
 | `status` | 当前工程、基础库、代码/草稿数量、CLI 路径 | 否 |
+| `defaults` | 检测 Godot 版本、游戏安装目录和默认父目录 | 否 |
+| `create` | 创建 Godot 4.5.1 Mono mod 工程 | 是（新目录） |
 | `open` | 挂载源码区（可选）并打开 mod 工程 | 只改创作台选择 |
 | `docs` | 列出工程文档 | 否 |
 | `parse` | 解析设计文本/文档为候选 | 否 |
@@ -33,6 +35,8 @@ mod_studio({ action: "import", path: "docs/DESIGN.md", write: true })
 mod_studio({ action: "preview", includeContent: false })
 mod_studio({ action: "sync", write: false })
 mod_studio({ action: "sync", write: true })
+mod_studio({ action: "defaults" })
+mod_studio({ action: "create", parentDir: "C:\\Projects", modId: "MyMod", name: "My Mod", library: "base" })
 ```
 
 设计文档里的 DOCX/PDF 不会被解析成预设；请先用创作台「吸收」为 Markdown，或把正文粘贴到设计文档。
@@ -44,6 +48,10 @@ mod_studio({ action: "sync", write: true })
 ```bash
 # 首次：挂载源码并打开工程
 mod-studio open "D:\Projects\MyMod" --source "E:\Slay the Spire 2"
+
+# 新建 Godot 4.5.1 Mono 工程
+mod-studio defaults
+mod-studio new --parent "C:\Projects" --mod-id MyMod --name "My Mod" --library base
 
 mod-studio status
 mod-studio docs

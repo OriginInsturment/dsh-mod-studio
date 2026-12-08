@@ -30,6 +30,11 @@ import {
   parseDesignText,
   summarizeCandidates,
 } from './design.js'
+import {
+  ProjectScaffoldError,
+  createGodotProject,
+  projectDefaults,
+} from './scaffold.js'
 
 const ROUTE = '/api/mod-studio'
 const MANIFEST_DIR = '.modstudio'
@@ -4335,7 +4340,16 @@ export function createStore() {
     return { files: written }
   }
 
-  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize }
+  async function createProject(value = {}) {
+    const source = await ensureSourceConfigured()
+    const result = await createGodotProject({ ...value, forbiddenRoot: source.root })
+    await writeProjectSettings(result.root, { library: result.library })
+    if (value.openAfterCreate === false) return { ...result, opened: false }
+    await setProject(result.root)
+    return { ...result, opened: true, ...summary({ snapshot }) }
+  }
+
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -4724,7 +4738,12 @@ function json(status, value) {
 }
 
 function failure(error) {
-  if (error instanceof StudioError) return json(error.status, { ok: false, error: { code: error.code, message: error.message } })
+  if (error instanceof StudioError || error instanceof ProjectScaffoldError) {
+    return json(error.status, { ok: false, error: { code: error.code, message: error.message } })
+  }
+  if (error?.code && error?.status) {
+    return json(error.status, { ok: false, error: { code: error.code, message: error.message } })
+  }
   console.warn('[mod-studio]', error?.stack ?? error)
   return json(500, { ok: false, error: { code: 'mod-studio/internal', message: error?.message ?? String(error) } })
 }
@@ -4765,6 +4784,8 @@ const AGENT_TOOL_DESCRIPTION = [
   'Actions:',
   '- status: project, library, content counts, draft counts and the CLI path.',
   '- open: open a mod project folder; source is the read-only game source folder (required before opening).',
+  '- defaults: detect the game install and default project-creation paths.',
+  '- create: create a new Godot 4.5.1 Mono mod project (project.godot, .csproj, .sln, manifest, entry code) and optionally open it.',
   '- docs: list design/project documents.',
   '- parse: parse Markdown design text or a document path into reviewable preset candidates (no write).',
   '- import: parse and merge candidates into drafts; pass write=true to persist. Without write it only previews.',
@@ -4782,11 +4803,24 @@ const AGENT_TOOL_PARAMETERS = {
   properties: {
     action: {
       type: 'string',
-      enum: ['status', 'open', 'docs', 'parse', 'import', 'preview', 'sync', 'localize', 'drafts', 'knowledge'],
+      enum: ['status', 'open', 'defaults', 'create', 'docs', 'parse', 'import', 'preview', 'sync', 'localize', 'drafts', 'knowledge'],
       description: 'Operation to perform.',
     },
     project: { type: 'string', description: 'Absolute mod project folder for open.' },
     source: { type: 'string', description: 'Absolute read-only game source folder for open.' },
+    parentDir: { type: 'string', description: 'Parent folder for create, absolute or ~/...; the new project is created in a child folder.' },
+    folderName: { type: 'string', description: 'Folder name for create; defaults to the mod ID.' },
+    modId: { type: 'string', description: 'C# identifier and mod ID for create, for example MyMod.' },
+    name: { type: 'string', description: 'Display name of the new project.' },
+    author: { type: 'string', description: 'Author written to the mod manifest.' },
+    description: { type: 'string', description: 'Description written to the mod manifest.' },
+    version: { type: 'string', description: 'Mod version for create; defaults to 0.1.0.' },
+    namespace: { type: 'string', description: 'Root namespace for create; defaults to the mod ID.' },
+    gameInstall: { type: 'string', description: 'Slay the Spire 2 install folder for create; detected automatically when omitted.' },
+    library: { type: 'string', enum: ['none', 'base'], description: 'Base library for create: none or BaseLib.' },
+    createSolution: { type: 'boolean', description: 'Create a Visual Studio .sln; defaults to true.' },
+    createGitIgnore: { type: 'boolean', description: 'Create a .gitignore; defaults to true.' },
+    openAfterCreate: { type: 'boolean', description: 'Open the new project in Creation Studio; defaults to true.' },
     path: { type: 'string', description: 'Markdown/text design path for parse/import, relative to the project or absolute.' },
     text: { type: 'string', description: 'Pasted Markdown design content for parse/import.' },
     docUid: { type: 'string', description: 'Saved design document uid for parse/import.' },
@@ -4853,6 +4887,8 @@ function resultText(action, value) {
   if (action === 'drafts') return `Draft document: ${(value.drafts?.cards || []).length} cards, ${(value.drafts?.relics || []).length} relics, ${(value.drafts?.design || []).length} design docs.`
   if (action === 'knowledge') return value.text || ''
   if (action === 'open') return value.project ? `Opened ${value.project.modId || value.project.root} (${value.project.library || 'none'}).` : 'Project not opened.'
+  if (action === 'defaults') return `Godot ${value.godotVersion} Mono\nGame install: ${value.gameInstall || '(not found)'}\nDefault parent: ${value.defaultParent || ''}`
+  if (action === 'create') return `Created ${value.modId} at ${value.root}${value.opened ? ' and opened it' : ''}.`
   return JSON.stringify(value).slice(0, 4000)
 }
 
@@ -4901,6 +4937,28 @@ function registerAgentTool(ctx, store, serialize) {
             if (typeof args.project !== 'string' || !args.project.trim()) throw new StudioError('mod-studio/bad-request', 'open requires `project`.')
             await store.setProject(args.project)
             const value = summary(store)
+            return { text: resultText(action, value), action, data: value }
+          }
+          if (action === 'defaults') {
+            const value = await projectDefaults()
+            return { text: resultText(action, value), action, data: value }
+          }
+          if (action === 'create') {
+            const value = await store.createProject({
+              parentDir: args.parentDir,
+              folderName: args.folderName,
+              modId: args.modId,
+              name: args.name,
+              author: args.author,
+              description: args.description,
+              version: args.version,
+              namespace: args.namespace,
+              gameInstall: args.gameInstall,
+              library: args.library,
+              createSolution: args.createSolution,
+              createGitIgnore: args.createGitIgnore,
+              openAfterCreate: args.openAfterCreate,
+            })
             return { text: resultText(action, value), action, data: value }
           }
           if (action === 'docs') {
@@ -5016,6 +5074,13 @@ export function apply(ctx) {
               throw new StudioError('mod-studio/project-changed', 'The selected project changed. Reload before retrying.', 409)
             }
             if (action === 'state') return json(200, { ok: true, ...summary(store) })
+            if (action === 'project-defaults') {
+              return json(200, { ok: true, ...(await projectDefaults()), sourceArea: await sourceAreaRoot() })
+            }
+            if (action === 'create-project') {
+              const result = await store.createProject(body)
+              return json(200, { ok: true, ...result })
+            }
             if (action === 'source-state') return json(200, { ok: true, state: await readSourceState() })
             if (action === 'source-configure' || action === 'source-clear') {
               const state = await configureSource(action === 'source-clear' ? '' : body.path)

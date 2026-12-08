@@ -16,9 +16,12 @@ import {
   readDesignDocument,
   previewGeneration,
 } from '../index.js'
+import { projectDefaults } from '../scaffold.js'
 
 const COMMANDS = {
   status: 'Show the selected project, library, content counts and draft counts.',
+  defaults: 'Show detected Godot/game-install defaults for creating a project.',
+  new: 'Create a Godot 4.5.1 Mono mod project. Usage: new --parent <dir> --mod-id <Id> [--name <name>] [--library base|none]',
   open: 'Open a mod project. Usage: open <project> [--source <game-source>]',
   docs: 'List project design documents.',
   parse: 'Parse a Markdown design document. Usage: parse <file> [--kinds cards,relics] [--json]',
@@ -49,7 +52,7 @@ function usage() {
 
 function parseArgs(argv) {
   const options = { positional: [], flags: new Set(), values: new Map() }
-  const valueOptions = new Set(['project', 'source', 'kinds', 'path'])
+  const valueOptions = new Set(['project', 'source', 'kinds', 'path', 'parent', 'folder', 'mod-id', 'name', 'author', 'description', 'version', 'namespace', 'game', 'library'])
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === '--') {
@@ -118,6 +121,39 @@ async function main() {
       }
       print(`Drafts: ${(state.drafts.cards || []).length} cards · ${(state.drafts.relics || []).length} relics · ${(state.drafts.events || []).length} events`)
     }
+    return 0
+  }
+
+  if (command === 'defaults') {
+    const value = await projectDefaults()
+    if (asJson) print(JSON.stringify(value, null, 2))
+    else {
+      print(`Godot: ${value.godotVersion} Mono`)
+      print(`Game install: ${value.gameInstall || '(not found)'}`)
+      print(`Default parent: ${value.defaultParent}`)
+    }
+    return 0
+  }
+
+  if (command === 'new') {
+    const parentDir = options.values.get('parent')
+    const modId = options.values.get('mod-id')
+    if (!parentDir || !modId) throw new Error('new requires --parent and --mod-id.')
+    const result = await store.createProject({
+      parentDir,
+      folderName: options.values.get('folder'),
+      modId,
+      name: options.values.get('name'),
+      author: options.values.get('author'),
+      description: options.values.get('description'),
+      version: options.values.get('version'),
+      namespace: options.values.get('namespace'),
+      gameInstall: options.values.get('game'),
+      library: options.values.get('library'),
+      openAfterCreate: true,
+    })
+    if (asJson) print(JSON.stringify(result, null, 2))
+    else print(`Created ${result.modId} at ${result.root} and opened it.`)
     return 0
   }
 

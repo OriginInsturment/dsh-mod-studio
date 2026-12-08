@@ -1,10 +1,10 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-杀戮尖塔 2 mod 创作页面（v1.0.16）。它会读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
+杀戮尖塔 2 mod 创作页面（v1.0.17）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
 
 ## 入口
 
-左侧栏「杀戮尖塔2创作台」图标 → 主面板。没有工程时先选择包含 `project.godot` 与 `.csproj` 的文件夹（也支持手动输入绝对路径）。当前工程会保存在 `$DSH_HOME/mod-studio/state.json`。顶部工程栏右侧的「移除当前工程」只从创作台卸载，不删除工程文件，便于切换或新建工程。
+左侧栏「杀戮尖塔2创作台」图标 → 主面板。没有工程时先选择包含 `project.godot` 与 `.csproj` 的文件夹（也支持手动输入绝对路径），或按「新建 Godot 工程」创建 Godot 4.5.1 Mono 工程。当前工程会保存在 `$DSH_HOME/mod-studio/state.json`。顶部工程栏右侧的「移除当前工程」只从创作台卸载，不删除工程文件，便于切换或新建工程。
 
 ## 基础库与外部依赖
 
@@ -318,12 +318,34 @@
 - 群体卡牌写作「对所有敌人造成伤害并施加状态」时，状态效果会跟随卡牌目标，不再只命中单个目标。
 - 补全「所有友方单位 / 一名友方单位 / 任意友方单位」等目标别名。
 
+## 1.0.17 新建 Godot 4.5.1 Mono 工程
+
+- 新增「新建 Godot 工程」向导，可从欢迎页或工程页顶部按钮打开。
+- 向导字段：显示名称、Mod ID、根命名空间、文件夹名、作者、版本、父目录、游戏安装目录、基础库（无 / BaseLib）、.sln、.gitignore。
+- 自动检测 Steam / 常见 SteamLibrary 目录中的 `Slay the Spire 2` 安装（要求存在 `data_sts2_windows_x86_64/sts2.dll`）。
+- 生成：
+  - `project.godot`：Godot 4.5、C#、Mobile 渲染；
+  - `<ModId>.csproj`：`Godot.NET.Sdk/4.5.1`、`net9.0`、游戏 DLL 引用、BaseLib 包、构建后复制；
+  - `<ModId>.sln`、`.gitignore`、`icon.svg`、`README.md`；
+  - `<ModId>.json` Mod 清单；
+  - `Script/MainFile.cs` 入口类；
+  - `localization/zhs` 与 `images` 目录。
+- 目标目录必须不存在或为空；不会覆盖已有工程。
+- 创建后自动在创作台打开；无法打开时保留已创建目录并提示。
+- Agent 工具新增 `defaults`、`create`；CLI 新增 `defaults`、`new`：
+  ```bash
+  mod-studio defaults
+  mod-studio new --parent "C:\Projects" --mod-id MyMod --name "My Mod" --library base
+  ```
+- 当前 Godot 版本固定为 **4.5.1 Mono**。
+
 ## 验证
 
 ```bash
 node tools/mod-studio.test.mjs
 node tools/mod-studio.leiheng.test.mjs
 node tools/mod-studio.v3.test.mjs
+node tools/mod-studio.scaffold.test.mjs
 node tools/mod-studio.design.test.mjs
 node tools/mod-studio.cli.test.mjs
 node tools/mod-studio.client.test.mjs

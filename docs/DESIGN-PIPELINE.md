@@ -93,7 +93,7 @@
 heal 5
 maxhp 3
 gold 20
-power Vulnerable 2 x1 AllEnemies
+power 2 Vulnerable x1 AllEnemies
 ```
 
 行格式：`动作 数值 [状态类名] [x次数] [目标]`。
