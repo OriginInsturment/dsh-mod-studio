@@ -4339,7 +4339,12 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------------ */
 
     function CharacterPage({ t, character, characters, project, onChange, onCreate, onSave, onLoad, onDeletePreset, onGenerate, onRescan, state }) {
-      const projectCharacter = (project.characters || [])[0] || null
+      // Prefer the project class that matches the active draft so a freshly
+      // generated character shows up even when the project already had one.
+      const projectCharacters = project.characters || []
+      const projectCharacter = projectCharacters.find((entry) => character?.className && entry.className === character.className)
+        || projectCharacters[0]
+        || null
       const savedList = Array.isArray(characters) ? characters : []
       const savedEntry = savedList.find((entry) => entry.uid === character?.uid) || null
       const [expanded, setExpanded] = useState(false)
@@ -7021,6 +7026,33 @@ window.__ModuleLoader__.load({
           if (mounted.current) setBusy(false)
         }
       }
+
+      // Detection, not generation: the project snapshot is refreshed whenever the
+      // panel regains attention, so classes added by hand (or by another tool)
+      // appear without pressing anything. It stays silent and never touches drafts.
+      const autoRescan = async () => {
+        if (operation.current || !projectRoot.current) return
+        const epoch = projectEpoch.current
+        try {
+          const result = await api('scan', { projectRoot: projectRoot.current })
+          if (mounted.current && epoch === projectEpoch.current && !operation.current) {
+            setState(result)
+            setActiveMedia(result.project)
+          }
+        } catch {
+          // A silent refresh must never surface an error over the user's drafts.
+        }
+      }
+
+      useEffect(() => {
+        const refresh = () => { if (document.visibilityState !== 'hidden') autoRescan() }
+        window.addEventListener('focus', refresh)
+        document.addEventListener?.('visibilitychange', refresh)
+        return () => {
+          window.removeEventListener('focus', refresh)
+          document.removeEventListener?.('visibilitychange', refresh)
+        }
+      }, [])
 
       const runSync = async () => {
         if (operation.current) return

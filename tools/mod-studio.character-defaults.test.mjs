@@ -86,6 +86,21 @@ try {
   check('defend adds four starting copies', defendCode.includes('[RegisterCharacterStarterCard(typeof(MyCharacter), 4)]'), defendCode.slice(0, 400))
   check('defend keeps vanilla numbers', defendCode.includes('new BlockVar(5') && defendCode.includes('GainBlock'), defendCode)
   check('generates the character beside its pool', files.has('Scripts/Characters/MyCharacter.cs'), [...files.keys()])
+
+  // Sync must publish the freshly generated character class into the project
+  // snapshot, so the character page shows it without waiting for a reload.
+  const synced = await call({ action: 'sync', drafts })
+  check('sync succeeds for the character preset', synced.ok === true, synced.report)
+  const projectCharacters = synced.project?.characters ?? []
+  check('generated character is listed in the project', projectCharacters.some((entry) => entry.className === 'MyCharacter'), projectCharacters)
+  check('generated character class is read from its standard folder', (synced.project?.characters ?? []).some((entry) => String(entry.file).replace(/\\/g, '/') === 'Scripts/Characters/MyCharacter.cs'), projectCharacters)
+  const generatedItems = (synced.scan?.items ?? []).filter((item) => item.className === 'MyCharacter')
+  check('generated character is flagged as generated', generatedItems.length > 0 && generatedItems.every((item) => item.isGenerated === true), generatedItems)
+  check('generated cards are flagged as generated', (synced.scan?.items ?? []).filter((item) => item.className === 'Defend').every((item) => item.isGenerated === true), (synced.scan?.items ?? []).filter((item) => item.className === 'Defend'))
+
+  // A rescan from a cold snapshot must reach the same conclusion.
+  const rescanned = await call({ action: 'scan' })
+  check('rescan also detects the generated character', rescanned.ok === true && (rescanned.project?.characters ?? []).some((entry) => entry.className === 'MyCharacter'), rescanned.project?.characters)
 } finally {
   // temp is the exact mkdtemp root created by this test.
   await fs.rm(temp, { recursive: true, force: true })

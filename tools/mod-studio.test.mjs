@@ -92,7 +92,7 @@ const drafts = {
 
 const synced = await call({ action: 'sync', drafts })
 check('sync succeeds', synced.ok === true && synced.report, synced.report)
-check('sync writes character/pool/card', synced.report?.written?.some((file) => file.includes('Characters/TestCharacter.cs')) && synced.report?.written?.some((file) => file.includes('Pools/TestCharacterCardPool.cs')) && synced.report?.written?.some((file) => file.includes('Cards/TestCard.cs')), synced.report?.written)
+check('sync writes character/pool/card', synced.report?.written?.some((file) => file.includes('Characters/TestCharacter.cs')) && synced.report?.written?.some((file) => file.includes('Characters/TestCharacterCardPool.cs')) && synced.report?.written?.some((file) => file.includes('Cards/TestCard.cs')), synced.report?.written)
 check('design docs survive sync', synced.drafts?.design?.length === 1 && synced.drafts.design[0].content.includes('测试基线'), synced.drafts?.design)
 
 const saved = await call({ action: 'save-drafts', drafts: { ...drafts, cards: [] } })

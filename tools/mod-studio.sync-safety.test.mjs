@@ -12,7 +12,7 @@ for (const candidate of [new URL('../index.js', import.meta.url), new URL('../in
   try { source = await fs.readFile(candidate, 'utf8'); break } catch {}
 }
 if (!source) throw new Error('index.js not found for sync-safety test')
-const names = ['inside', 'hashOf', 'readJsonObject', 'safeProjectPath', 'writeJsonFile', 'readManifest', 'validateSyncManifest', 'currentHash', 'writeSyncFile', 'recoverSyncJournal', 'syncProject']
+const names = ['inside', 'hashOf', 'readJsonObject', 'safeProjectPath', 'writeJsonFile', 'readManifest', 'validateSyncManifest', 'currentHash', 'writeSyncFile', 'pruneEmptyDirectories', 'recoverSyncJournal', 'syncProject']
 const functions = names.map((name) => {
   const start = source.search(new RegExp(`(?:async )?function ${name}\\(`))
   assert.ok(start >= 0, name)
@@ -322,4 +322,30 @@ test('deleted localization values are treated as user modifications', async (t) 
   assert.equal((await f.sync()).conflicts[0].reason, 'user-edited')
   assert.deepEqual(JSON.parse(await f.get(locPath)), {})
   assert.ok((await f.manifest()).localization[locPath].key.hash)
+})
+
+// Migrating generated code out of Scripts/ModStudio/Generated leaves nothing
+// behind: the emptied folder chain is removed, but user files still protect theirs.
+test('retired generated paths prune their empty studio folders', async (t) => {
+  const f = await fixture(t)
+  f.context.files.set('Scripts/ModStudio/Generated/Cards/Old.cs', 'old')
+  await f.sync()
+  f.context.files.clear()
+  f.context.files.set('Scripts/Cards/Old.cs', 'new')
+  await f.sync()
+  await assert.rejects(fs.stat(path.join(f.root, 'Scripts', 'ModStudio')), { code: 'ENOENT' })
+  assert.equal(await f.get('Scripts/Cards/Old.cs'), 'new')
+})
+
+test('pruning stops at directories the user still fills', async (t) => {
+  const f = await fixture(t)
+  f.context.files.set('Scripts/ModStudio/Generated/Cards/Old.cs', 'old')
+  await f.sync()
+  await f.put('Scripts/ModStudio/Generated/notes.txt', 'keep me')
+  f.context.files.clear()
+  f.context.files.set('Scripts/Cards/Old.cs', 'new')
+  await f.sync()
+  assert.equal(await f.get('Scripts/ModStudio/Generated/notes.txt'), 'keep me')
+  await assert.rejects(fs.stat(path.join(f.root, 'Scripts', 'ModStudio', 'Generated', 'Cards')), { code: 'ENOENT' })
+  assert.equal(await f.get('Scripts/Cards/Old.cs'), 'new')
 })
