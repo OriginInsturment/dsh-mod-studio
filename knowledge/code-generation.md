@@ -152,3 +152,18 @@ public static class ModHoverTips
 4. 没有同时存在 `LocalStartingDeck` 与 `[RegisterCharacterStarterCard]`。
 5. 生成文件都已入库为「已同步」，没有 `user-edited` 冲突。
 6. 新建工程直接构建：`dotnet build` 应零错误；出现 CS0108/CS0507/CS7036 说明生成器契约漂移。
+
+## 9. 删除与归属
+
+- **删除角色**是「先删草稿、再同步」：属性文件与本地化键由所有权清单 retired，
+  手改过的文件不会被删，而是作为冲突保留。
+- 删除范围：角色类、三个池类、三个池里的卡牌/遗物/药水、指向它的初始卡组条目。
+- 手写文件里对角色类或池类的引用不会被自动改写；删除结果会把这类文件列出来供人工处理。
+- 独立池（`Scripts/Pools/*.cs`）不参与草稿驱动同步，因此由文件首行生成标记判定归属；
+  原版池（源码区内）永远不可删除。
+
+## 10. 编译测试
+
+- 概览的「编译测试」等价于 `dotnet build -t:Compile -v q --nologo`。
+- 只编译、不跑 `PostBuild`，因此不会把 DLL/json 复制进游戏 `mods` 目录。
+- 错误解析为 `{file, line, column, code, message}`，MSG 尾部 `[...csproj]` 会被去掉，便于阅读。

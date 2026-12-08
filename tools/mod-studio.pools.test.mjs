@@ -122,9 +122,9 @@ try {
     console.log('SKIP compile test: dotnet not on PATH')
   } else {
     const broken = await call({ action: 'compile-project' })
-    check('compile test returns diagnostics for a broken project', broken.ok === true && broken.ok === true && Array.isArray(broken.errors), broken)
-    check('compile test is not reported as clean', broken.ok === true && (broken.ok === true) && (broken.project?.root ? true : true))
-    check('compile failures carry a reason', broken.errors?.length > 0 && broken.errors.every((entry) => entry.code && entry.message), broken.errors?.slice(0, 3))
+    check('compile test answers with a diagnostics payload', broken.ok === true && Array.isArray(broken.errors), broken)
+    check('compile test is not reported as clean', broken.passed === false, broken)
+    check('compile failures carry file, code and reason', broken.errors?.length > 0 && broken.errors.every((entry) => entry.file && entry.code && entry.message), broken.errors?.slice(0, 3))
   }
 } finally {
   await fs.rm(tempRoot, { recursive: true, force: true })

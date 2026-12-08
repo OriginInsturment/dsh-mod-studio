@@ -3242,7 +3242,7 @@ window.__ModuleLoader__.load({
         case 'create-project':
           return data.modId ? `${t('project.created')}: ${data.modId}` : t('console.ok')
         case 'compile-project':
-          return data.ok
+          return data.passed
             ? fill(t('console.compileOk'), { seconds: ((data.durationMs ?? 0) / 1000).toFixed(1), warnings: data.warningCount ?? 0 })
             : fill(t('console.compileFail'), { errors: data.errorCount ?? 0, warnings: data.warningCount ?? 0 })
         case 'delete-character':
@@ -3314,7 +3314,7 @@ window.__ModuleLoader__.load({
         const errors = result.errors || []
         const warnings = result.warnings || []
         return {
-          ok: result.ok === true,
+          passed: result.passed === true,
           errorCount: errors.length,
           warningCount: warnings.length,
           durationMs: result.durationMs ?? 0,
