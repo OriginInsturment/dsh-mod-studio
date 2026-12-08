@@ -1,0 +1,175 @@
+# 杀戮尖塔2创作台 / StS2 Creation Studio
+
+杀戮尖塔 2 mod 创作页面（v1.0.0）。它会读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以直接吸收工程内外的 Markdown 文档；最后只在你按下「同步到代码」时写入 C# 与本地化。
+
+## 安装
+
+在 DeepSeek Harness 的 **Plugins** 页面选择 **Add plugin**，安装本包（npm 包名 `dsh-mod-studio`，或本仓库 Release 中的 `.tgz`），然后启用并刷新页面。插件自带卡框、默认卡图/图标、知识库和测试资源，不依赖其他社区插件。
+
+## 入口
+
+左侧栏「杀戮尖塔2创作台」图标 → 主面板。没有工程时先选择包含 `project.godot` 与 `.csproj` 的文件夹（也支持手动输入绝对路径）。当前工程会保存在 `$DSH_HOME/mod-studio/state.json`。
+
+## 子页面
+
+| 页面 | 作用 |
+|---|---|
+| 概览 | 顶部工作区使用工程角色的 `char_select_bg` / `CharacterSelectBg` 背景图（没有时回退渐变）；Mod 清单、基础库、卡牌基类、池、文档、本地化、入口检测、内容库统计、上次同步；快速操作（补全本地化、Enum、事件管理器） |
+| 设计文档 | 多份设计/合法性/基线文档；**吸收工程 Markdown/文本** 或 **引用 DOCX/PDF**；从当前草稿生成基线 |
+| 角色 | 大幅角色卡：图标、描述、HP/金币/性别、起始卡与起始遗物；「展开详情」查看类名、基类、池、本地化键与来源；可一键复制为创作台预设 |
+| 卡牌库 | 读取代码中全部卡牌（卡图、本地化描述、费用/类型/稀有度、代码数值）；`库 / 新增卡牌预设` 两个子模式；按稀有度 + 名称排序 |
+| 状态 | 读取代码中全部 `PowerModel` / `CustomPowerModel` / `ModPowerTemplate`；类型、叠层、图标、描述；可新增状态预设 |
+| 遗物库 | 读取代码中全部遗物；`库 / 新增遗物预设`；预设字段参考 `RelicModel`，可按效果生成描述 |
+| 事件 / 药水 / 附魔 | 读取工程现有内容 + 草稿；新增预设、编辑、删除 |
+| 代码结构 | 默认只显示 **Manager / 单例 / 事件管理器** 等关键结构；可切换全部；显示基类、注解、文件:行 |
+| 知识库 | 基础、RitsuLib 入门/总览/内容制作/玩法系统/模组工具、卡牌描述规范、遗物描述与字段 |
+| 更多 | 充能球、先古之民、怪物、时间线、音频等扩展位 |
+
+## 内容库与同步状态
+
+- 每张卡/状态/遗物都会合并两类来源：**代码中已有内容**（只读详细，可从该类创建草稿）和**创作台草稿**。
+- 状态标记：
+  - ✓ 已同步：生成文件记录在 `.modstudio/manifest.json`；
+  - 红色 ! 未同步：只是预设，按「同步到代码」后才会写入；
+  - 代码中：工程里已有该类，但不是创作台生成的文件。
+- 库列表只显示名称、费用、稀有度、状态等简要信息；点击后在右侧查看完整描述、数值、本地化键与 `文件:行`。
+
+## 卡牌预设
+
+- 结构化字段：类型/稀有度/目标/费用/卡池；攻击（伤害、次数、升级）；格挡；抽牌；能量；施加或获得状态（`Vulnerable`、`Weak`、`Strength`、项目自定义 Power 等）。
+- **描述生成**：按效果生成 `造成{Damage:diff()}点伤害。`、`获得{Block:diff()}点[gold]格挡[/gold]。`、`抽{Cards:diff()}张牌。`、`给出{...}` 等标准句式；可以手动改写，手动后不再自动覆盖。
+- 卡图/卡框路径支持 `res://` 或工程相对路径，并可从工程图片中下拉选择、实时预览。
+- 生成代码时，RitsuLib 工程写 `CardAssetProfile.PortraitPath` / `FramePath`；BaseLib 工程的卡框写入注释（基类没有公开的单卡卡框覆盖点）。
+
+## 卡牌库画面
+
+- 卡牌按游戏内卡牌比例（598×844）绘制：卡图、费用、名称缎带、类型角标、描述区。
+- 默认素材已内置：卡牌未指定卡图时使用原版「打击」卡图 `card-default.png`；状态、附魔、遗物、药水未指定图标时使用 `power-default.png`。
+- 卡框是插件内置素材（`assets/frames/` 的 attack/skill/power/ancient/quest/default 卡框与 banner/ancient-banner 缎带），不依赖源码区即可显示；技能/能力卡框会做色相区分。
+- 卡牌描述在服务端把富文本解析为纯文本与彩色富文本：`{Damage:diff()}` 等占位符按代码中的 `DamageVar`/`BlockVar`/`CardsVar`/`EnergyVar`/`PowerVar`/自定义 Var 求值，`[gold]`/`[blue]` 渲染成颜色，`[img]res://...[/img]` 会直接渲染为内联图标。
+- 无法静态求值的运行时变量显示为 `[gold]目标状态数[/gold]` 这类模糊描述，不会丢失语义。
+- 每张卡同时提供**升级前 / 升级后**描述，默认升级前；**库内**工具栏和**详情卡**各自有独立切换，互不覆盖。升级值来自 `OnUpgrade` 中的 `UpgradeValueBy`，升级新增/移除的关键词（固有、保留、消耗等）和费用变化也会体现在卡面与详情中。
+- 描述中的 `[gold]`/`[blue]` 关键内容会渲染成不同颜色；无法静态求值的变量会显示为 `[gold]目标状态数[/gold]` 之类的模糊描述，而不是空白或代码变量名。
+- 搜索支持名称、类名、基础描述、升级后描述。
+
+## 遗物预设
+
+- 字段对应遗物基类：类名、名称、稀有度、池、起始遗物、小图标/轮廓/大图标、风味文本、动态数值与触发时机。
+- 效果：抽牌、能量、格挡、治疗、最大生命、金币、状态、无；时机：回合开始、战斗结束、拾取时。
+- 描述生成使用遗物文案习惯（`[blue]{Cards}[/blue]`、`{Energy:energyIcons()}`、`{Heal}` 等），可手动改写。
+- 界面内附 `RelicModel` 字段参考；更详细说明见知识库「遗物描述与字段」。
+
+## 状态（Power）子页面
+
+- 扫描 `PowerModel`、`CustomPowerModel`、`ModPowerTemplate`，读取 `PowerType`、`PowerStackType`、`PowerInstanceType`、图标、描述与 `smartDescription`。
+- 新增状态预设可生成 RitsuLib `ModPowerTemplate` 或 BaseLib `CustomPowerModel` 骨架（钩子仍需手写）。
+
+## 一键翻译 zhs → en
+
+概览页的「一键翻译 zhs → en」会：
+
+- 读取 `<modid>/localization/zhs/` 下的 JSON 文本与 `.md/.markdown/.txt`；
+- 保留 `{Damage:diff()}`、`[gold]`、`[img]...[/img]` 等占位符/标记，只翻译可见文字；
+- 写入 `<modid>/localization/en/` 对应文件；
+- 默认只补 en 中缺失的键，已有 en 文本不会被覆盖；再次点击会跳过；
+- 优先使用批量机器翻译，网络不可用时用备用翻译接口；结果按文本缓存到 `$DSH_HOME/mod-studio/translation-cache.json`。
+
+无法访问翻译服务时会报告失败条数，不会删除已有 en 文件。翻译会把 zhs 文本发送给第三方机器翻译服务（Google / MyMemory），仅用于生成 en 文件。
+
+## 卡牌库（1.0.0）
+
+- 稀有度与游戏 `CardRarity` 对齐：Basic / Common / Uncommon / Rare / Ancient / Event / Token / Status / Curse / Quest；不再使用 Special。筛选、排序、预设和生成代码同步使用这些值。
+- 稀有度卡框：Ancient 使用原版远古卡框，Quest 使用原版任务卡框，其余按类型；`banner` / `ancient-banner` 也从原版图集提取为插件内置素材。
+- 卡牌库、状态库、遗物库、药水库、附魔库、事件库、关键词/变量页和悬浮提示库在筛选后都会显示「总数 · 当前筛选数」。
+- 卡面描述整体上下、左右居中；超出描述区域时自动缩小字号直到完整显示，悬停仍可看纯文本全文。
+- 升级前后变化的数字、追加句和关键词会用不同颜色标出（升级后绿色、升级前琥珀色），不再用下划线点。
+- 卡牌大小支持「小图标 / 大图标 / 超大图标 / 详细信息」四种模式，选择会保存到 localStorage；右侧详情可一键隐藏，让卡网格占满宽度。
+- 能量描述按角色图标渲染：≤3 个显示多个图标，>3 用“数字 + 图标”；自动检测 `text_energy.png` / `*_energy_icon.png`。
+- 概览的 Mod 清单等容器每行最多三个，超出自动换行；路径/依赖不再省略。
+- 关键词按游戏 `CardKeywordOrder` 分为前序（描述上方：虚无、奇巧、保留、固有、不能被打出）和后序（描述下方：消耗、永恒），同类按英文名首字母排序。自定义关键词使用 `KeywordProperties(AutoKeywordPosition.Before/After)` 的位置。
+- 卡牌库新增「关键词与变量」子页：合并源码区原版 `card_keywords.json` / `static_hover_tips.json`、当前 mod 同文件、工程中的 `[CustomEnum]` 关键词和 `DynamicVar` 类，并支持新增/编辑创作台预设。
+- 卡牌预设新增关键词、升级追加/移除关键词、动态变量三组编辑器；缺少目标时可直接弹窗新增关键词预设、动态变量预设，或新增状态并同步进状态库。
+- 导航新增「悬浮提示库」子页：查看所有自定义悬浮提示、引用次数（卡牌/遗物）、新增/编辑/删除；卡牌与遗物预设可直接引用或就地新增。
+- 自定义提示同步写入 `static_hover_tips.json` 并生成 `HoverTips/ModHoverTips.cs`：BaseLib 用 `[CustomEnum]`，RitsuLib 用 `DynamicEnumValueRegistry<StaticHoverTip>`；卡牌/遗物通过 `HoverTipFactory.Static(ModHoverTips.X)` 引用，不直接 `new HoverTip`。
+- 同步时会生成 `Scripts/ModStudio/Generated/Keywords/<类名>.cs`、`DynamicVars/<类名>.cs`，并把关键词/变量标题与描述写入 `card_keywords.json` / `static_hover_tips.json`；卡牌代码会写 `CanonicalKeywords`、`AddKeyword`/`RemoveKeyword`、费用升级和自定义变量。
+
+## 药水 / 附魔
+
+- 两个子页面已按卡牌库/遗物库的结构重做：图标网格、稀有度/使用方式筛选、详情大图、富文本描述、数值与来源信息、预设编辑和实时预览。
+- 药水代码会写 `PotionUsage`、`TargetType`、图片/轮廓路径和 `CardsVar`/`EnergyVar`/`HealVar`；附魔代码会写 `ShowAmount` 与图标路径。
+
+## 描述与富文本
+
+- 支持 `[gold]`、`[blue]`、`[red]`、`[green]`、`[purple]`、`[orange]`、`[aqua]`、`[pink]`、`[img]...[/img]`；预览按 RichTextLabel 渲染。
+- 支持 `{Damage:diff()}`、`{Block:diff()}`、`{Cards:diff()}`、`{Energy:energyIcons()}`、`{Stars:starIcons()}`、`{IfUpgraded:show:...|...}`、`{X:cond:>0?...|...}`、`{X:choose(1|2|3):...}` 等占位/格式化写法。
+- 工程里有 `text_energy.png` 或 `*_energy_icon.png` 时，能量描述按游戏规则显示图标：≤3 个重复图标，>3 用“数字 + 图标”；辉星同理。
+- 卡牌/遗物预设可勾选静态悬浮提示，也可新增自定义悬浮提示预设；同步时写入 `static_hover_tips.json` 并生成 `ExtraHoverTips`（RitsuLib 为 `AdditionalHoverTips`）：能量使用 `HoverTipFactory.ForEnergy(this)`，格挡/铸造/召唤等使用 `HoverTipFactory.Static(StaticHoverTip.X)`，状态使用 `HoverTipFactory.FromPower<T>()`，自定义提示使用 `HoverTipFactory.Static(ModHoverTips.X)`。
+- 关键词写入 `CanonicalKeywords`，自定义动态变量写入 `CanonicalVars`；卡牌/遗物/药水的自动描述在同步时保留占位符与富文本标记。
+- 卡面描述区域会自动缩放字号，确保文字完整显示；描述整体上下、左右居中。
+
+## 源码区
+
+- 创作台导航第一项「源码区」整合了原独立源码区面板，位于「概览」上方；文件树、只读预览、类/信号/资源搜索、换目录和清除都在这里完成。
+- **新增或指定 mod 工程前必须先挂载源码区**（包含 `project.godot` 的原游戏目录）；未挂载时引导页只显示源码区选择，服务端 `set-project` 也会拒绝。
+- 源码区始终只读，不复制、不修改原游戏工程；路径保存在 `$DSH_HOME/source-area.json`。
+- 原独立源码区插件已从 profile 移除；源码区完全由创作台管理，代理不再获得全局 `source_area` 工具，避免其他项目误用源码。
+- 卡框素材和知识库已内置到插件包（`assets/frames/`、`knowledge/`），移植插件后不依赖源码区或网站。
+
+## 设计文档
+
+- 工程文档列表来自 `.md / .markdown / .txt / .docx / .pdf`；也支持在「外部文档」输入绝对路径或 `~/...`，吸收外部 Markdown/文本，或把外部 DOCX/PDF 登记为来源引用。
+- Markdown/文本可直接「吸收」为新设计文档，或「追加到当前」文档；DOCX/PDF 登记为来源引用并保留路径/大小。
+- 设计文档支持类型、版本、状态（草稿/待审/已定稿）、Markdown 正文、审查/验收要点。
+- 文档随草稿保存到 `$DSH_HOME/mod-studio/drafts/<工程哈希>.json`，并在浏览器 localStorage 保留镜像。
+
+## 知识库
+
+- 来源：杀戮尖塔 2 Mod 制作教程 RitsuLib 章节 <https://tutorials.sts2modding.com/docs/04-ritsulib/>（CC BY-NC-SA 4.0）。
+- 已按主题整理为 `knowledge/` 下的多份文档：入门、内容制作、玩法系统、模组工具、卡牌描述规范、遗物字段与文案、变量与富文本描述；BaseLib 专题页已移除（BaseLib 代码生成仍保留以兼容使用 BaseLib 的工程）。
+- 页面内支持标题、列表、代码块、表格、引用和链接渲染。
+
+## 快速操作
+
+- **补全本地化**：只写 `<modid>/localization/zhs/*.json`，不写代码。
+- **创建 Enum**：`Scripts/ModStudio/Generated/Enums/`。
+- **创建事件管理器**：`Scripts/ModStudio/Generated/Managers/` 的 `SingletonModel` 骨架。
+
+## 草稿与同步
+
+- 草稿保存在 `$DSH_HOME/mod-studio/drafts/<工程哈希>.json`，编辑后约 1 秒自动保存。
+- 「同步到代码」是唯一的批量代码写入入口，点击后需要二次确认。
+- 生成路径：`Scripts/ModStudio/Generated/{Characters,Cards,Powers,Relics,Potions,Events,Enchantments,Pools,Keywords,DynamicVars}/`；本地化写入 `<modid>/localization/zhs/{cards,powers,relics,potions,events,enchantments,card_keywords,static_hover_tips}.json`。
+- `.modstudio/manifest.json` 记录插件拥有的文件与本地化键：未改动的生成文件可更新/删除；手动改过（哈希不一致）会跳过并报告 `user-edited`；同名用户类会报告 `class-already-exists`。
+- 本地化只增删自己生成的键，保留手写键。
+
+## 生成代码说明
+
+生成的是**可编译的骨架**：
+
+- 攻击牌：`DamageVar` + `DamageCmd.Attack`（多段 `.WithHitCount(n)`，全体 `.TargetingAllOpponents`）。
+- 格挡：`BlockVar` + `CreatureCmd.GainBlock`。
+- 抽牌/能量：`CardsVar` + `CardPileCmd.Draw`、`EnergyVar` + `PlayerCmd.GainEnergy`。
+- 状态：`PowerVar<T>` + `PowerCmd.Apply<T>`；升级写 `UpgradeValueBy`。
+- 遗物：`CanonicalVars` + `AfterPlayerTurnStart` / `AfterCombatVictory` / `AfterObtained` 骨架。
+- 药水/事件/附魔：RitsuLib 生成最小骨架；BaseLib 下事件/药水/附魔仍标注 `base-*-manual`（只写草稿与本地化）。
+- 角色：RitsuLib 用 `Ironclad` 占位资源；BaseLib 在三个池都存在时生成 `PlaceholderCharacterModel`。
+- 生成后请在 Rider/VS Code 编译；游戏处于抢先体验，API 可能变化。
+
+## 限制
+
+- 只扫描 C#；不解析 GDScript / tscn 资源。
+- 不生成图片/PCK；只写代码与本地化。
+- 代码结构使用正则扫描，不做 Roslyn 语义分析。
+- 卡牌/遗物描述生成是模板化的，复杂条件、动态公式仍需手写；创作台只生成自定义关键词/动态变量的**定义类**，实际战斗逻辑仍要在卡牌/状态里实现。
+- 关键词位置默认取游戏源码 `CardKeywordOrder`：虚无在描述上方，消耗在描述下方；如需改位置，请使用自定义关键词预设的 `before/after`。
+- 自定义关键词目前生成新的持有类；要往已有 `xxxKeyword` 类里追加字段，需要手动合并（同名类会被 `class-already-exists` 跳过）。
+- 富文本解析覆盖常见变量与 `IfUpgraded`/`InCombat`/`choose`，无法静态求值的运行时变量会保留变量名。
+- BaseLib 的事件/药水/附魔代码骨架尚未实现。
+- 一个工程只管理一个角色；多角色需要后续扩展。
+
+## 素材与许可
+
+- 导航/状态图标来自 [Lucide](https://lucide.dev/)（ISC）。
+- 卡框预览 PNG 已内置在插件 `assets/frames/` 中，版权归 Mega Crit，仅用于本地预览；插件移植后无需源码区也能显示。
+- 知识库文本整理自教程站点（CC BY-NC-SA 4.0），仅用于个人非商业 mod 开发参考。
+- 详见 [NOTICE.md](NOTICE.md)。
