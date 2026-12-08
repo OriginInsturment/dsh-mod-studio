@@ -7,7 +7,11 @@ import vm from 'node:vm'
 import test from 'node:test'
 
 // Execute the actual sync functions with isolated draft producers and temp projects.
-const source = await fs.readFile(new URL('../index.js', import.meta.url), 'utf8')
+let source
+for (const candidate of [new URL('../index.js', import.meta.url), new URL('../index.js', import.meta.url)]) {
+  try { source = await fs.readFile(candidate, 'utf8'); break } catch {}
+}
+if (!source) throw new Error('index.js not found for sync-safety test')
 const names = ['inside', 'hashOf', 'readJsonObject', 'safeProjectPath', 'writeJsonFile', 'readManifest', 'validateSyncManifest', 'currentHash', 'writeSyncFile', 'recoverSyncJournal', 'syncProject']
 const functions = names.map((name) => {
   const start = source.search(new RegExp(`(?:async )?function ${name}\\(`))

@@ -76,16 +76,16 @@ try {
   const preview = await call({ action: 'preview-generation', drafts })
   check('generation succeeds', preview.ok === true, preview.error)
   const files = new Map((preview.files || []).map((file) => [file.path, file.content || '']))
-  const strikeCode = files.get('Scripts/ModStudio/Generated/Cards/MyCharacterStrike.cs') || ''
-  const defendCode = files.get('Scripts/ModStudio/Generated/Cards/Defend.cs') || ''
-  check('generates the character card pool', files.has('Scripts/ModStudio/Generated/Pools/MyCharacterCardPool.cs'), [...files.keys()])
+  const strikeCode = files.get('Scripts/Cards/MyCharacterStrike.cs') || ''
+  const defendCode = files.get('Scripts/Cards/Defend.cs') || ''
+  check('generates the character card pool', files.has('Scripts/Characters/MyCharacterCardPool.cs'), [...files.keys()])
   check('strike registers into the character pool', strikeCode.includes('[RegisterCard(typeof(MyCharacterCardPool))]'), strikeCode.slice(0, 400))
   check('strike adds four starting copies', strikeCode.includes('[RegisterCharacterStarterCard(typeof(MyCharacter), 4)]'), strikeCode.slice(0, 400))
   check('strike keeps vanilla numbers', strikeCode.includes('new DamageVar(6') && strikeCode.includes('UpgradeValueBy(3'), strikeCode)
   check('defend registers into the character pool', defendCode.includes('[RegisterCard(typeof(MyCharacterCardPool))]'), defendCode.slice(0, 400))
   check('defend adds four starting copies', defendCode.includes('[RegisterCharacterStarterCard(typeof(MyCharacter), 4)]'), defendCode.slice(0, 400))
   check('defend keeps vanilla numbers', defendCode.includes('new BlockVar(5') && defendCode.includes('GainBlock'), defendCode)
-  check('generates the character beside its pool', files.has('Scripts/ModStudio/Generated/Characters/MyCharacter.cs'), [...files.keys()])
+  check('generates the character beside its pool', files.has('Scripts/Characters/MyCharacter.cs'), [...files.keys()])
 } finally {
   // temp is the exact mkdtemp root created by this test.
   await fs.rm(temp, { recursive: true, force: true })

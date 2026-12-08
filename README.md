@@ -115,7 +115,7 @@
 - 卡牌预设新增关键词、升级追加/移除关键词、动态变量三组编辑器；缺少目标时可直接弹窗新增关键词预设、动态变量预设，或新增状态并同步进状态库。
 - 导航新增「悬浮提示库」子页：查看所有自定义悬浮提示、引用次数（卡牌/遗物）、新增/编辑/删除；卡牌与遗物预设可直接引用或就地新增。
 - 自定义提示同步写入 `static_hover_tips.json` 并生成 `HoverTips/ModHoverTips.cs`：BaseLib 用 `[CustomEnum]`，RitsuLib 用 `DynamicEnumValueRegistry<StaticHoverTip>`；卡牌/遗物通过 `HoverTipFactory.Static(ModHoverTips.X)` 引用，不直接 `new HoverTip`。
-- 同步时会生成 `Scripts/ModStudio/Generated/Keywords/<类名>.cs`、`DynamicVars/<类名>.cs`，并把关键词/变量标题与描述写入 `card_keywords.json` / `static_hover_tips.json`；卡牌代码会写 `CanonicalKeywords`、`AddKeyword`/`RemoveKeyword`、费用升级和自定义变量。
+- 同步时会生成 `Scripts/Keywords/<类名>.cs`、`Scripts/DynamicVars/<类名>.cs`，并把关键词/变量标题与描述写入 `card_keywords.json` / `static_hover_tips.json`；卡牌代码会写 `CanonicalKeywords`、`AddKeyword`/`RemoveKeyword`、费用升级和自定义变量。
 
 ## 事件预设
 
@@ -172,13 +172,13 @@
 
 - **补全本地化**：只写 `<modid>/localization/zhs/*.json`，不写代码；结果写入控制台。
 - **一键翻译 zhs → en**：写入 `localization/en`，翻译/跳过/失败数量写入控制台。
-- **创建 Enum**：弹出字段编辑窗口，可增删字段名和对应值，生成 `Scripts/ModStudio/Generated/Enums/<Name>.cs`。
+- **创建 Enum**：弹出字段编辑窗口，可增删字段名和对应值，生成 `Scripts/Enums/<Name>.cs`。
 
 ## 草稿与同步
 
 - 草稿保存在 `$DSH_HOME/mod-studio/drafts/<工程哈希>.json`，编辑后约 1 秒自动保存。
 - 「同步到代码」是唯一的批量代码写入入口，点击后需要二次确认。
-- 生成路径：`Scripts/ModStudio/Generated/{Characters,Cards,Powers,Relics,Potions,Events,Enchantments,Pools,Keywords,DynamicVars}/`；本地化写入 `<modid>/localization/zhs/{cards,powers,relics,potions,events,enchantments,card_keywords,static_hover_tips}.json`。
+- 生成路径：`Scripts/{Characters,Cards,Powers,Relics,Potions,Events,Enchantments,Keywords,DynamicVars,HoverTips,Enums}/`；本地化写入 `<modid>/localization/zhs/{cards,powers,relics,potions,events,enchantments,card_keywords,static_hover_tips}.json`。
 - `.modstudio/manifest.json` 记录插件拥有的文件与本地化键：未改动的生成文件可更新/删除；手动改过（哈希不一致）会跳过并报告 `user-edited`；同名用户类会报告 `class-already-exists`。
 - 本地化只增删自己生成的键，保留手写键。
 

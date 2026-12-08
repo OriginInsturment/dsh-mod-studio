@@ -277,6 +277,8 @@ window.__ModuleLoader__.load({
       'character.savedNone': 'No saved character presets yet. Fill in the form and press Save preset.',
       'character.loadPreset': 'Load',
       'character.unsaved': 'Unsaved',
+      'character.detect': 'Rescan project',
+      'character.detectHint': 'Rescan the project to pick up generated or manually added character classes.',
       'character.deletePreset': 'Delete saved preset',
       'preset.generate': 'Generate',
       'preset.generating': 'Generating…',
@@ -989,6 +991,8 @@ window.__ModuleLoader__.load({
       'character.savedNone': '还没有保存的角色预设。填写表单后点「保存预设」。',
       'character.loadPreset': '载入',
       'character.unsaved': '未保存',
+      'character.detect': '重新检测',
+      'character.detectHint': '重新扫描工程，检测到刚生成或手动加入的角色类。',
       'character.deletePreset': '删除已保存预设',
       'preset.generate': '生成',
       'preset.generating': '生成中…',
@@ -4334,7 +4338,7 @@ window.__ModuleLoader__.load({
     /* Character                                                          */
     /* ------------------------------------------------------------------ */
 
-    function CharacterPage({ t, character, characters, project, onChange, onCreate, onSave, onLoad, onDeletePreset, onGenerate, state }) {
+    function CharacterPage({ t, character, characters, project, onChange, onCreate, onSave, onLoad, onDeletePreset, onGenerate, onRescan, state }) {
       const projectCharacter = (project.characters || [])[0] || null
       const savedList = Array.isArray(characters) ? characters : []
       const savedEntry = savedList.find((entry) => entry.uid === character?.uid) || null
@@ -4434,7 +4438,8 @@ window.__ModuleLoader__.load({
           ),
         ) : null,
         h('section', { className: 'ms2-card ms2-charSaved' },
-          h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'user', size: 16 }), t('character.savedList'), h('span', { className: 'ms2-pill muted' }, String(savedList.length))),
+          h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'user', size: 16 }), t('character.savedList'), h('span', { className: 'ms2-pill muted' }, String(savedList.length)),
+            h('button', { type: 'button', className: 'ms2-btn tiny', onClick: onRescan, title: t('character.detectHint') }, h(Icon, { name: 'refresh', size: 12 }), t('character.detect'))),
           savedList.length === 0
             ? h('p', { className: 'ms2-hint' }, t('character.savedNone'))
             : h('div', { className: 'ms2-savedList' }, savedList.map((entry) => h('div', { key: entry.uid, className: 'ms2-savedRow' },
@@ -7092,6 +7097,7 @@ window.__ModuleLoader__.load({
             character: previous.character?.uid === entry.uid ? null : previous.character,
           })),
           onGenerate: generatePreset,
+          onRescan: rescan,
         })
         if (tab === 'cards') return h(CardsPage, {
           t, drafts, presets: cardArchetypes(t), project: state.project, state, images, settings: drafts.settings || {}, onGenerate: generatePreset,
