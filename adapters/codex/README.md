@@ -11,9 +11,26 @@ Set `STUDIO_WORKSPACE` to the absolute workspace allowed for project creation.
 the DSH profile or its selected project. Optional `STUDIO_EXCLUDED_ROOTS` is a
 JSON array of paths that must not be opened. Local settings are never published.
 
+For a local install, run `node build.mjs --workspace <absolute-workspace>`,
+then `codex plugin marketplace add ./dist` and
+`codex plugin add dsh-mod-studio-codex@master-studio-local`.
+The generated local manifest binds that workspace; it is ignored by Git.
+Reload the plugin or start a new Codex chat if the current chat has not loaded
+its tools. Open it from the plugin entry or ask to open the Creation Studio.
+
+`mod_studio` provides read/preview and dry-run operations. Mutating operations
+use `mod_studio_write`; import/sync still require explicit `write: true`.
+The original UI confirms synchronization before requesting the write.
+
 Upstream version and source commit are pinned in `upstream.json`. Check upstream
 changes with `node update-upstream.mjs --check`; merge and rebuild explicitly.
 Do not replace an installed plugin with unverified remote code.
+
+After reviewing an upstream update, merge the reported branch explicitly.
+Run `node update-upstream.mjs --record origin/main` to pin that merged source,
+then rebuild, run tests and reinstall. Recording rejects core files that do
+not match the selected Git revision. DSH startup never triggers an automatic
+Codex adapter update. Keep contributions on a feature branch and submit a PR.
 
 Code retains the repository MIT license. Game artwork, Lucide icons and knowledge
 pages retain the distinct terms in the root `NOTICE.md`.
