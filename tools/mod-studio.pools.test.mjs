@@ -95,6 +95,13 @@ try {
 
   const deleted = await call({ action: 'delete-character', className: 'PoolHero', drafts })
   check('deletes the character', deleted.ok === true && deleted.drafts?.character === null, deleted.report)
+  // Regression: the response must carry the project snapshot. Without it the panel
+  // rebuilt itself with an empty project root and looked like the project was gone.
+  check('delete keeps the project open in the response', deleted.project?.root && path.resolve(deleted.project.root) === path.resolve(projectRoot), deleted.project?.root)
+  const afterDelete = await call({ action: 'state' })
+  check('the project is still loaded afterwards', afterDelete.project?.root && path.resolve(afterDelete.project.root) === path.resolve(projectRoot), afterDelete.project?.root)
+  check('the project still scans after deletion', (await call({ action: 'scan' })).ok === true)
+  check('unrelated classes survive the cascade', (await exists('Scripts/Cards/ExtraCard.cs')) === true)
   check('removes the character class file', (await exists('Scripts/Characters/PoolHero.cs')) === false, 'still present')
   check('removes all three pool files', (await exists('Scripts/Characters/PoolHeroCardPool.cs')) === false && (await exists('Scripts/Characters/PoolHeroRelicPool.cs')) === false && (await exists('Scripts/Characters/PoolHeroPotionPool.cs')) === false)
   check('removes cards from the character pool', (await exists('Scripts/Cards/PoolStrike.cs')) === false)

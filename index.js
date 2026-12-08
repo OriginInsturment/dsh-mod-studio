@@ -5820,7 +5820,10 @@ export function apply(ctx) {
             }
             if (action === 'delete-character') {
               const result = await store.deleteCharacter({ className: body.className, drafts: body.drafts })
-              return json(200, { ok: true, ...result })
+              // The full summary matters: the client rebuilds its project root from
+              // it, and a response without `project` would look like the project
+              // was unloaded.
+              return json(200, { ok: true, ...result, ...summary(store) })
             }
             if (action === 'pools') {
               const pools = await store.listPools(body.kind)

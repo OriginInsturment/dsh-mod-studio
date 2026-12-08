@@ -321,7 +321,7 @@ window.__ModuleLoader__.load({
       'preset.generateHint': 'Generate code and localization for this preset.',
       'character.delete': 'Delete character',
       'character.deleteWarn': 'Deleting a character can change the whole project in ways you cannot undo.',
-      'character.deleteScope': 'This also removes its card pool, relic pool and potion pool, every card, relic and potion that lives in those pools, and the starting-deck entries that point at it. Files you edited by hand are left alone and reported instead.',
+      'character.deleteScope': 'Only that character class and the classes that belong to it are removed: its card pool, relic pool and potion pool, plus every card, relic and potion registered in those pools. Your project, its other classes and hand-written files stay; presets of the deleted character are dropped from the preset list.',
       'character.deleteConfirm': 'Delete permanently',
       'character.deleteDone': 'Character deleted',
       'character.deleteReferences': 'Still referenced by hand-written files (left untouched)',
@@ -1076,7 +1076,7 @@ window.__ModuleLoader__.load({
       'preset.generateHint': '生成该预设的代码与本地化。',
       'character.delete': '删除角色',
       'character.deleteWarn': '删除角色可能会导致整个工程发生不可逆的重大改变。',
-      'character.deleteScope': '这会一并删除它的卡牌池、遗物池、药水池，三个池里的所有卡牌、遗物、药水，以及指向它的初始卡组条目。你手工改过的文件不会被删除，而是列出来供你处理。',
+      'character.deleteScope': '只删除该角色类以及属于它的类：它的卡牌池、遗物池、药水池，以及注册进这三个池的所有卡牌、遗物、药水。工程本身、其它类与手写文件都不动；该角色的预设会从预设列表移除。',
       'character.deleteConfirm': '永久删除',
       'character.deleteDone': '角色已删除',
       'character.deleteReferences': '以下手写文件仍引用该角色（未改动）',
@@ -4563,7 +4563,6 @@ window.__ModuleLoader__.load({
           actions: h('div', { className: 'ms2-actionsRow' },
             h('button', { type: 'button', className: 'ms2-btn', onClick: onCreate }, h(Icon, { name: 'plus', size: 14 }), t('character.create')),
             character ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: onSave }, h(Icon, { name: 'save', size: 14 }), t('character.savePreset')) : null,
-            character ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: () => { setDeleteResult(null); setConfirmDelete(true) } }, h(Icon, { name: 'trash', size: 14 }), t('character.delete')) : null,
           ),
         }),
         !character ? h('p', { className: 'ms2-hint' }, t('character.defaultsHint')) : null,
@@ -4589,6 +4588,14 @@ window.__ModuleLoader__.load({
               h('div', { className: 'ms2-actionsRow' },
                 h('button', { type: 'button', className: 'ms2-btn accent', onClick: applyProject }, h(Icon, { name: 'download', size: 14 }), character ? t('character.applyProject') : t('character.fromProject')),
                 h('button', { type: 'button', className: 'ms2-btn', onClick: () => setExpanded((value) => !value) }, h(Icon, { name: expanded ? 'back' : 'chevron', size: 14 }), expanded ? t('character.collapse') : t('character.expand')),
+                // Deleting acts on this project class, so it lives on the class card
+                // rather than next to the preset buttons.
+                onDeleteCharacter
+                  ? h('button', {
+                    type: 'button', className: 'ms2-btn danger',
+                    onClick: () => { setDeleteResult(null); setConfirmDelete(true) },
+                  }, h(Icon, { name: 'trash', size: 14 }), t('character.delete'))
+                  : null,
                 character ? h(StatusDot, { t, status: statusFor(state, 'character', character.className, true) }) : null,
               ),
             ),
@@ -7382,7 +7389,11 @@ window.__ModuleLoader__.load({
 
       const deleteCharacter = async (className) => {
         const result = await runHostAction('delete-character', { className, drafts: latestDrafts.current }, `${t('character.deleteDone')}: ${className}`)
-        if (result?.drafts) acceptProject(result, { ...emptyDrafts(), ...result.drafts })
+        if (!result) return null
+        // Never rebuild the panel from a partial payload: acceptProject derives the
+        // project root from result.project, and losing it ejects the whole project.
+        if (result.project) acceptProject(result, { ...emptyDrafts(), ...(result.drafts || {}) })
+        else await loadState()
         return result
       }
 
@@ -8415,3 +8426,4 @@ window.__ModuleLoader__.load({
     }
   },
 })
+
