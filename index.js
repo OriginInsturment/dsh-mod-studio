@@ -59,6 +59,7 @@ const GENERATED_DIRS = Object.freeze({
   dynamicVars: 'Scripts/DynamicVars',
   hoverTips: 'Scripts/HoverTips',
   enums: 'Scripts/Enums',
+  pools: 'Scripts/Pools',
 })
 
 function generatedPath(kind, ...segments) {
@@ -443,6 +444,39 @@ async function sourceAreaRoot() {
 }
 
 const SOURCE_STATE_FILE = path.join(resolveHome(), 'source-area.json')
+// Vanilla pools are compiled into the game, so they never appear in a project
+// scan. They are read from the mounted read-only source area instead of being
+// hard-coded; the fallback only covers a studio without a source area.
+const VANILLA_POOL_DIRS = Object.freeze({ card: 'CardPools', relic: 'RelicPools', potion: 'PotionPools' })
+const VANILLA_POOL_FALLBACK = Object.freeze({
+  card: [],
+  relic: ['SharedRelicPool'],
+  potion: ['SharedPotionPool'],
+})
+let vanillaPoolCache = null
+
+async function loadVanillaPools() {
+  if (vanillaPoolCache) return vanillaPoolCache
+  const result = { card: [...VANILLA_POOL_FALLBACK.card], relic: [...VANILLA_POOL_FALLBACK.relic], potion: [...VANILLA_POOL_FALLBACK.potion] }
+  const root = await sourceAreaRoot()
+  if (root) {
+    for (const [kind, dir] of Object.entries(VANILLA_POOL_DIRS)) {
+      const base = path.join(root, 'src', 'Core', 'Models', dir)
+      let entries = []
+      try { entries = await fs.readdir(base) } catch { entries = [] }
+      const names = []
+      for (const entry of entries) {
+        if (!entry.endsWith('.cs')) continue
+        const name = entry.slice(0, -3)
+        if (!/Pool$/.test(name) || /^(Mock|Deprecated)/.test(name)) continue
+        names.push(name)
+      }
+      if (names.length > 0) result[kind] = names.sort()
+    }
+  }
+  vanillaPoolCache = result
+  return result
+}
 const SOURCE_IGNORED_DIRS = new Set([...SKIP_DIRS, '.import', '.svn', '.hg', '.cache'])
 const SOURCE_TEXT_EXTENSIONS = new Set([
   '.gd', '.cs', '.tscn', '.tres', '.godot', '.cfg', '.import', '.json', '.md', '.txt',
@@ -1949,6 +1983,7 @@ async function enrichProject(project, scan) {
   const characterPools = items.filter((item) => item.kind === 'character' && !item.abstract)
   const characterCardPools = new Set(characterPools.map((item) => item.cardPool).filter(Boolean))
   const characterRelicPools = new Set(characterPools.map((item) => item.relicPool).filter(Boolean))
+  const characterPotionPools = new Set(characterPools.map((item) => item.potionPool).filter(Boolean))
   const poolItems = items.filter((item) => ['pool', 'relicPool', 'potionPool'].includes(item.kind))
   const cardPoolName = (card) => inheritedPool(card, 'pool')
   const cardItems = items.filter((item) => item.kind === 'card' && !item.abstract)
@@ -2009,16 +2044,36 @@ async function enrichProject(project, scan) {
     if (/Event|Ancient|Boss|Shop/i.test(name)) return 'event'
     return 'other'
   }
-  const cardPools = cardPoolNames.map((name) => ({
+  // Vanilla pools live in the game assembly, so the project scan can never see
+  // them. They come from the mounted read-only source area instead, which keeps
+  // the list honest across game versions.
+  const vanilla = await loadVanillaPools()
+  const vanillaKind = (name, kinds) => kinds.find(([list]) => list.includes(name))?.[1] ?? null
+  const mergePools = (modPools, vanillaLists, countOf) => {
+    const seen = new Set(modPools.map((pool) => pool.className))
+    const merged = [
+      ...modPools.map((pool) => ({ ...pool, source: 'mod', vanilla: false })),
+      ...vanillaLists
+        .filter(([list]) => list.length > 0)
+        .flatMap(([list, kind]) => list.filter((name) => !seen.has(name)).map((name) => ({
+          className: name, kind, count: countOf(name), source: 'vanilla', vanilla: true,
+        }))),
+    ]
+    return merged.sort((left, right) => (left.vanilla === right.vanilla ? 0 : left.vanilla ? 1 : -1)
+      || String(left.className).localeCompare(String(right.className)))
+  }
+  const cardPools = mergePools(cardPoolNames.map((name) => ({
     className: name,
     kind: cardPoolKind(name),
     count: cards.filter((card) => card.pool === name).length,
-  })).sort((left, right) => ['character', 'colorless', 'derived', 'other'].indexOf(left.kind) - ['character', 'colorless', 'derived', 'other'].indexOf(right.kind) || left.className.localeCompare(right.className))
-  const relicPools = relicPoolNames.map((name) => ({
+  })).sort((left, right) => ['character', 'colorless', 'derived', 'other'].indexOf(left.kind) - ['character', 'colorless', 'derived', 'other'].indexOf(right.kind) || left.className.localeCompare(right.className)),
+  [[vanilla.card, 'colorless']], (name) => cards.filter((card) => card.pool === name).length)
+  const relicPools = mergePools(relicPoolNames.map((name) => ({
     className: name,
     kind: relicPoolKind(name),
     count: relics.filter((relic) => relic.pool === name).length,
-  })).sort((left, right) => ['character', 'shared', 'event', 'other'].indexOf(left.kind) - ['character', 'shared', 'event', 'other'].indexOf(right.kind) || left.className.localeCompare(right.className))
+  })).sort((left, right) => ['character', 'shared', 'event', 'other'].indexOf(left.kind) - ['character', 'shared', 'event', 'other'].indexOf(right.kind) || left.className.localeCompare(right.className)),
+  [[vanilla.relic, 'shared']], (name) => relics.filter((relic) => relic.pool === name).length)
 
   const powers = contentItems
     .filter((item) => item.kind === 'power' && !item.abstract)
@@ -2044,6 +2099,20 @@ async function enrichProject(project, scan) {
     .filter((item) => item.kind === 'character' && !item.abstract)
     .map((item) => decorate('characters', item, {}))
 
+  const potionPoolNames = [...new Set([
+    ...poolItems.filter((item) => item.kind === 'potionPool').map((item) => item.className),
+    ...potions.map((potion) => potion.pool).filter(Boolean),
+  ])]
+  const potionPools = mergePools(
+    potionPoolNames.map((name) => ({
+      className: name,
+      kind: characterPotionPools.has(name) ? 'character' : /Shared|Common/i.test(name) ? 'shared' : 'other',
+      count: potions.filter((potion) => potion.pool === name).length,
+    })),
+    [[vanilla.potion, 'shared']],
+    (name) => potions.filter((potion) => potion.pool === name).length,
+  )
+
   return {
     ...project,
     cardBase,
@@ -2063,6 +2132,7 @@ async function enrichProject(project, scan) {
     characters,
     cardPools,
     relicPools,
+    potionPools,
     powerNamespaces: Object.fromEntries(powers.map((power) => [power.className, power.namespace])),
     keywordLibrary,
     keywordOrder: KEYWORD_ORDER,
@@ -4181,6 +4251,63 @@ async function syncProject(store, drafts) {
   }
 }
 
+function standalonePoolCode(kind, className, project) {
+  const namespace = project.namespace ?? 'ModStudio.Generated'
+  const energy = csString(project.modId ?? 'mod')
+  if (kind === 'card') {
+    return `// <auto-generated by Mod Studio. Standalone card pool; replace colours and ids.
+using Godot;
+using STS2RitsuLib.Scaffolding.Content;
+
+namespace ${namespace};
+
+public sealed class ${className} : TypeListCardPoolModel
+{
+    public override string Title => ${csString(className)};
+    public override string EnergyColorName => ${energy};
+    public override Color DeckEntryCardColor => new(0.62f, 0.62f, 0.66f);
+    public override bool IsColorless => false;
+}
+`
+  }
+  const base = kind === 'relic' ? 'TypeListRelicPoolModel' : 'TypeListPotionPoolModel'
+  return `// <auto-generated by Mod Studio. Standalone ${kind} pool; replace ids.
+using STS2RitsuLib.Scaffolding.Content;
+
+namespace ${namespace};
+
+public sealed class ${className} : ${base}
+{
+    public override string EnergyColorName => ${energy};
+}
+`
+}
+
+// Files the studio does not own still reference the character after a cascade
+// delete; they cannot be rewritten safely, so the caller gets them as a report.
+async function findCharacterReferences(root, names) {
+  const files = []
+  await walkFiles(root, '', 0, files)
+  const needles = names.filter(Boolean)
+  if (needles.length === 0) return []
+  const found = []
+  for (const relative of files) {
+    if (!/\.(cs|gd|tscn|tres|json)$/i.test(relative)) continue
+    const absolute = path.join(root, relative)
+    const stat = await fs.stat(absolute).catch(() => null)
+    if (!stat?.isFile() || stat.size > 1024 * 1024) continue
+    const text = await fs.readFile(absolute, 'utf8').catch(() => '')
+    if (!text) continue
+    for (const needle of needles) {
+      const index = text.indexOf(needle)
+      if (index < 0) continue
+      found.push({ file: relative, name: needle, line: text.slice(0, index).split('\n').length })
+      break
+    }
+  }
+  return found
+}
+
 function collectDraftDiagnostics(project, drafts) {
   const diagnostics = []
   const add = (level, kind, className, message) => diagnostics.push({ level, kind, className, message })
@@ -4550,6 +4677,147 @@ export function createStore() {
     return snapshot()
   }
 
+  // Deleting a character removes its generated pools and everything registered
+  // into them. The drafts are the source of truth: once the entries are gone the
+  // normal sync retires exactly the files and localization keys it owns, so a
+  // hand-edited file stays put and is reported as a conflict instead of vanishing.
+  async function deleteCharacter(input = {}) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const className = String(input.className ?? '').trim()
+    if (!/^[A-Za-z_]\w*$/.test(className)) throw new StudioError('mod-studio/bad-request', 'Character class name is invalid.')
+    const pools = characterPoolNames(className)
+    const next = normalizeDrafts(input.drafts ?? drafts)
+    const removed = { cards: [], relics: [], potions: [], pools: [pools.cardPool, pools.relicPool, pools.potionPool] }
+    const poolSet = new Set(removed.pools)
+    next.character = next.character?.className === className ? null : next.character
+    next.characters = (next.characters || []).filter((entry) => entry.className !== className)
+    next.cards = (next.cards || []).filter((card) => {
+      if (card.starterFor === className || poolSet.has(card.pool)) { removed.cards.push(card.className); return false }
+      return true
+    })
+    next.relics = (next.relics || []).filter((relic) => {
+      if (poolSet.has(relic.pool)) { removed.relics.push(relic.className); return false }
+      return true
+    })
+    next.potions = (next.potions || []).filter((potion) => {
+      if (poolSet.has(potion.pool)) { removed.potions.push(potion.className); return false }
+      return true
+    })
+    await saveDrafts(next)
+    const report = await sync(next)
+    // Report only references that survived the sync; owned files were just removed.
+    const references = []
+    for (const entry of await findCharacterReferences(root, [className, ...removed.pools])) {
+      const survives = await fs.stat(path.join(root, entry.file)).catch(() => null)
+      if (survives?.isFile()) references.push(entry)
+    }
+    return { report, removed, references, drafts: next }
+  }
+
+  async function listPools(kind) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const key = kind === 'relics' ? 'relicPools' : kind === 'potions' ? 'potionPools' : 'cardPools'
+    return project[key] || []
+  }
+
+  async function createPool(input = {}) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const kind = ['card', 'relic', 'potion'].includes(input.kind) ? input.kind : null
+    if (!kind) throw new StudioError('mod-studio/bad-request', 'Pool kind must be card, relic or potion.')
+    const className = String(input.className ?? '').trim()
+    if (!/^[A-Za-z_]\w*$/.test(className)) throw new StudioError('mod-studio/bad-request', 'Pool class name is invalid.')
+    const vanilla = await loadVanillaPools()
+    const vanillaName = kind === 'card' ? vanilla.card : kind === 'relic' ? vanilla.relic : vanilla.potion
+    if (vanillaName.includes(className)) throw new StudioError('mod-studio/bad-request', `${className} is a base-game pool.`)
+    if ((scan?.items ?? []).some((item) => item.className === className)) {
+      throw new StudioError('mod-studio/bad-request', `${className} already exists in the project.`)
+    }
+    const relative = await writeQuickFile(root, generatedPath('pools', `${className}.cs`), standalonePoolCode(kind, className, project))
+    scan = await scanProject(root, project?.modId)
+    project = await enrichProject(project, scan)
+    await refreshManifest()
+    return { file: relative, pools: await listPools(kind === 'card' ? 'cards' : kind === 'relic' ? 'relics' : 'potions') }
+  }
+
+  async function deletePool(input = {}) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const kind = ['card', 'relic', 'potion'].includes(input.kind) ? input.kind : null
+    if (!kind) throw new StudioError('mod-studio/bad-request', 'Pool kind must be card, relic or potion.')
+    const className = String(input.className ?? '').trim()
+    const vanilla = await loadVanillaPools()
+    const vanillaName = kind === 'card' ? vanilla.card : kind === 'relic' ? vanilla.relic : vanilla.potion
+    if (vanillaName.includes(className)) throw new StudioError('mod-studio/pool-is-vanilla', `${className} is a base-game pool and cannot be deleted.`)
+    const inUse = [
+      ...(drafts.cards || []).filter((entry) => entry.pool === className).map((entry) => entry.className),
+      ...(drafts.relics || []).filter((entry) => entry.pool === className).map((entry) => entry.className),
+      ...(drafts.potions || []).filter((entry) => entry.pool === className).map((entry) => entry.className),
+    ]
+    if (inUse.length > 0) throw new StudioError('mod-studio/pool-in-use', `${className} is still used by ${inUse.length} preset(s); move them to another pool first.`)
+    const owned = Object.keys(manifest.files).find((file) => file.replace(/\\/g, '/').endsWith(`/${className}.cs`))
+    const relative = owned || generatedPath('pools', `${className}.cs`)
+    const absolute = await safeProjectPath(root, relative)
+    const exists = await fs.stat(absolute).catch(() => null)
+    if (!exists) throw new StudioError('mod-studio/not-found', `${className} was not generated by the studio.`)
+    // Standalone pools are not part of the drafts-driven ownership manifest (a
+    // sync would otherwise retire them), so the generation banner stands in for it.
+    const banner = await fs.readFile(absolute, 'utf8').then((text) => /^\/\/ <auto-generated by/.test(text.replace(/^\uFEFF/, ''))).catch(() => false)
+    const isStudioPool = !owned && relative.startsWith(`${GENERATED_DIRS.pools}/`) && banner
+    if (!owned && !isStudioPool) throw new StudioError('mod-studio/not-owned', `${className} is not owned by the studio; edit that file manually.`)
+    await fs.rm(absolute, { force: true })
+    await pruneEmptyDirectories(root, relative)
+    if (owned) {
+      const nextManifest = { ...manifest, files: { ...manifest.files } }
+      delete nextManifest.files[relative]
+      await writeJsonFile(path.join(root, MANIFEST_DIR, MANIFEST_FILE), nextManifest)
+    }
+    await refreshManifest()
+    scan = await scanProject(root, project?.modId)
+    project = await enrichProject(project, scan)
+    return { removed: relative, pools: await listPools(kind === 'card' ? 'cards' : kind === 'relic' ? 'relics' : 'potions') }
+  }
+
+  // Compile-only build: it must report code errors without running the project's
+  // post-build copy into the game install, so the Compile target is used.
+  async function compileProject(input = {}) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const timeout = Math.min(Math.max(Number(input.timeoutMs) || 180000, 10000), 600000)
+    const started = Date.now()
+    let stdout = ''
+    let stderr = ''
+    let exitCode = 0
+    try {
+      const result = await execFileAsync('dotnet', ['build', '-t:Compile', '-v', 'q', '--nologo'], {
+        cwd: root, timeout, windowsHide: true, maxBuffer: 16 * 1024 * 1024,
+      })
+      stdout = result.stdout ?? ''
+      stderr = result.stderr ?? ''
+    } catch (error) {
+      stdout = error.stdout ?? ''
+      stderr = error.stderr ?? ''
+      exitCode = typeof error.code === 'number' ? error.code : 1
+      if (error.killed) throw new StudioError('mod-studio/compile-timeout', `Compile exceeded ${Math.round(timeout / 1000)}s.`)
+      if (error.code === 'ENOENT') throw new StudioError('mod-studio/no-dotnet', 'dotnet was not found on PATH.')
+    }
+    const diagnostics = []
+    const pattern = /^(?<file>.+?)\((?<line>\d+),(?<column>\d+)\):\s*(?<level>error|warning)\s+(?<code>[A-Za-z]+\d+):\s*(?<message>.+)$/
+    for (const line of `${stdout}\n${stderr}`.split(/\r?\n/)) {
+      const match = pattern.exec(line.trim())
+      if (!match?.groups) continue
+      diagnostics.push({
+        level: match.groups.level,
+        code: match.groups.code,
+        file: path.relative(root, match.groups.file.trim()).replace(/\\/g, '/'),
+        line: Number(match.groups.line),
+        column: Number(match.groups.column),
+        message: match.groups.message.trim().replace(/\s*\[[^\]]*\]$/, ''),
+      })
+    }
+    const errors = diagnostics.filter((entry) => entry.level === 'error')
+    const warnings = diagnostics.filter((entry) => entry.level === 'warning')
+    const tail = `${stdout}\n${stderr}`.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(-40).join('\n')
+    return { passed: errors.length === 0 && exitCode === 0, exitCode, errors, warnings, tail, durationMs: Date.now() - started }
+  }
+
   async function parseDesign(input) {
     if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
     const document = await readDesignDocument(root, drafts, input)
@@ -4698,7 +4966,7 @@ export function createStore() {
     return { ...result, opened: true, ...summary({ snapshot }) }
   }
 
-  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, parseConcept, saveConcept, clearConcept }
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, parseConcept, saveConcept, clearConcept, deleteCharacter, listPools, createPool, deletePool, compileProject }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -5550,6 +5818,26 @@ export function apply(ctx) {
               await store.clearProject()
               return json(200, { ok: true, ...summary(store) })
             }
+            if (action === 'delete-character') {
+              const result = await store.deleteCharacter({ className: body.className, drafts: body.drafts })
+              return json(200, { ok: true, ...result })
+            }
+            if (action === 'pools') {
+              const pools = await store.listPools(body.kind)
+              return json(200, { ok: true, pools })
+            }
+            if (action === 'create-pool') {
+              const result = await store.createPool({ kind: body.kind, className: body.className })
+              return json(200, { ok: true, ...result, ...summary(store) })
+            }
+            if (action === 'delete-pool') {
+              const result = await store.deletePool({ kind: body.kind, className: body.className })
+              return json(200, { ok: true, ...result, ...summary(store) })
+            }
+            if (action === 'compile-project') {
+              const result = await store.compileProject({ timeoutMs: body.timeoutMs })
+              return json(200, { ok: true, ...result })
+            }
             if (action === 'concept') {
               const value = await store.conceptSnapshot()
               return json(200, { ok: true, concept: value, reference: value ? conceptReferenceMarkdown(value.brief) : '' })
@@ -5732,7 +6020,3 @@ export function apply(ctx) {
     )
   })
 }
-
-
-
-

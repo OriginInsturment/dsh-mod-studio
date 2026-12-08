@@ -182,6 +182,20 @@ window.__ModuleLoader__.load({
       'console.error': 'Error',
       'console.ok': 'Completed',
       'console.failed': 'Failed',
+      'console.compileOk': 'Build clean in {seconds}s · {warnings} warning(s)',
+      'console.compileFail': 'Build failed · {errors} error(s), {warnings} warning(s)',
+      'console.deleteCharacter': 'Deleted {character}: {pools} pool(s), {cards} card(s), {relics} relic(s), {potions} potion(s)',
+      'console.poolCreated': 'Pool {name} created at {file}',
+      'console.poolDeleted': 'Pool {name} removed ({file})',
+      'console.removed': 'Removed',
+      'console.stillReferenced': 'Still referenced by hand-written files (left untouched):',
+      'console.prompt': 'mod-studio',
+      'batch.title': 'Batch edit',
+      'batch.selectAll': 'Select all',
+      'batch.applied': 'Moved {count} item(s) to {pool}',
+      'batch.deleted': 'Deleted {count} preset(s)',
+      'pool.vanillaForbidden': 'Base-game pools cannot be deleted',
+      'pool.default': 'Character / default pool',
       'console.localizeResult': 'Filled {count} localization file(s)',
       'console.translateResult': '{translated} translated · {skipped} skipped · {failed} failed',
       'console.syncResult': '{written} written · {updated} updated · {removed} removed · {conflicts} conflicts',
@@ -242,6 +256,27 @@ window.__ModuleLoader__.load({
       'overview.entryMissing': 'No [ModInitializer] entry detected',
       'overview.drafts': 'Drafts',
       'overview.scan': 'Code classes',
+      'overview.compile': 'Compile test',
+      'overview.compileHint': 'Builds the whole project with dotnet to surface code errors; results are written to the console.',
+      'overview.compileRunning': 'Compiling…',
+      'overview.compileOk': 'Compile test passed',
+      'overview.compileFail': 'Compile test found errors — see the console',
+      'pool.subtab': 'Pools',
+      'pool.hint': 'Base-game pools come from the mounted source area and cannot be deleted. Studio pools live in Scripts/Pools/.',
+      'pool.empty': 'No pools of this kind yet.',
+      'pool.create': 'New pool',
+      'pool.createHint': 'Class name only, for example HeroCardPool',
+      'pool.delete': 'Delete pool',
+      'pool.vanilla': 'Base game',
+      'pool.mod': 'Mod pool',
+      'pool.used': '{count} in use',
+      'pool.inUse': 'Still referenced by presets — move them first',
+      'batch.selected': '{count} selected',
+      'batch.moveTo': 'Move to pool',
+      'batch.removeFromPool': 'Remove from pool',
+      'batch.delete': 'Delete selected',
+      'batch.clear': 'Clear selection',
+      'batch.deleteConfirm': 'Delete {count} preset(s)? Generated files and localization entries owned by the studio are removed on the next sync.',
       'overview.keyStructures': 'Managers / singletons / event managers',
       'overview.lastSync': 'Last sync',
       'overview.noLastSync': 'Not synced yet',
@@ -285,6 +320,11 @@ window.__ModuleLoader__.load({
       'preset.generated': 'Generated {count} file(s).',
       'preset.generateHint': 'Generate code and localization for this preset.',
       'character.delete': 'Delete character',
+      'character.deleteWarn': 'Deleting a character can change the whole project in ways you cannot undo.',
+      'character.deleteScope': 'This also removes its card pool, relic pool and potion pool, every card, relic and potion that lives in those pools, and the starting-deck entries that point at it. Files you edited by hand are left alone and reported instead.',
+      'character.deleteConfirm': 'Delete permanently',
+      'character.deleteDone': 'Character deleted',
+      'character.deleteReferences': 'Still referenced by hand-written files (left untouched)',
       'character.project': 'Project character',
       'character.projectHint': 'Read from the C# class and localization in this project.',
       'character.fromProject': 'Create preset from this character',
@@ -896,6 +936,20 @@ window.__ModuleLoader__.load({
       'console.error': '失败',
       'console.ok': '完成',
       'console.failed': '失败',
+      'console.compileOk': '编译通过，用时 {seconds} 秒 · {warnings} 条警告',
+      'console.compileFail': '编译失败 · {errors} 个错误，{warnings} 条警告',
+      'console.deleteCharacter': '已删除角色 {character}：{pools} 个池、{cards} 张卡牌、{relics} 个遗物、{potions} 瓶药水',
+      'console.poolCreated': '已新增池子 {name}（{file}）',
+      'console.poolDeleted': '已删除池子 {name}（{file}）',
+      'console.removed': '已移除',
+      'console.stillReferenced': '以下手写文件仍引用该角色（未改动）：',
+      'console.prompt': 'mod-studio',
+      'batch.title': '批量编辑',
+      'batch.selectAll': '全选',
+      'batch.applied': '已把 {count} 项移动到 {pool}',
+      'batch.deleted': '已删除 {count} 个预设',
+      'pool.vanillaForbidden': '原版池子不可删除',
+      'pool.default': '角色 / 默认池',
       'console.localizeResult': '补全了 {count} 个本地化文件',
       'console.translateResult': '翻译 {translated} 条 · 跳过 {skipped} 条 · 失败 {failed} 条',
       'console.syncResult': '写入 {written} · 更新 {updated} · 删除 {removed} · 冲突 {conflicts}',
@@ -957,6 +1011,27 @@ window.__ModuleLoader__.load({
       'overview.entryMissing': '未检测到 [ModInitializer] 入口',
       'overview.drafts': '草稿',
       'overview.scan': '代码类',
+      'overview.compile': '编译测试',
+      'overview.compileHint': '用 dotnet 编译整个工程，检查代码层面的错误；结果写入控制台。',
+      'overview.compileRunning': '编译中…',
+      'overview.compileOk': '编译测试通过',
+      'overview.compileFail': '编译测试发现错误，详见控制台',
+      'pool.subtab': '池子',
+      'pool.hint': '原版池子来自已挂载的源码区，不可删除；创作台新增的池子位于 Scripts/Pools/。',
+      'pool.empty': '还没有该类池子。',
+      'pool.create': '新增池子',
+      'pool.createHint': '只填类名，例如 HeroCardPool',
+      'pool.delete': '删除池子',
+      'pool.vanilla': '原版',
+      'pool.mod': 'Mod 池',
+      'pool.used': '被 {count} 项使用',
+      'pool.inUse': '仍被预设引用，请先移出',
+      'batch.selected': '已选 {count} 项',
+      'batch.moveTo': '移动到池子',
+      'batch.removeFromPool': '移出池子',
+      'batch.delete': '删除所选',
+      'batch.clear': '取消选择',
+      'batch.deleteConfirm': '删除 {count} 个预设？下次同步会移除创作台拥有的生成文件与本地化条目。',
       'overview.keyStructures': '管理器 / 单例 / 事件管理器',
       'overview.lastSync': '上次同步',
       'overview.noLastSync': '尚未同步',
@@ -1000,6 +1075,11 @@ window.__ModuleLoader__.load({
       'preset.generated': '已生成 {count} 个文件。',
       'preset.generateHint': '生成该预设的代码与本地化。',
       'character.delete': '删除角色',
+      'character.deleteWarn': '删除角色可能会导致整个工程发生不可逆的重大改变。',
+      'character.deleteScope': '这会一并删除它的卡牌池、遗物池、药水池，三个池里的所有卡牌、遗物、药水，以及指向它的初始卡组条目。你手工改过的文件不会被删除，而是列出来供你处理。',
+      'character.deleteConfirm': '永久删除',
+      'character.deleteDone': '角色已删除',
+      'character.deleteReferences': '以下手写文件仍引用该角色（未改动）',
       'character.project': '工程角色',
       'character.projectHint': '从本工程的 C# 类和本地化读取。',
       'character.fromProject': '基于该角色创建预设',
@@ -3161,6 +3241,19 @@ window.__ModuleLoader__.load({
           return fill(t('console.previewResult'), { count: data.generated ?? 0, diagnostics: data.diagnostics ?? 0 })
         case 'create-project':
           return data.modId ? `${t('project.created')}: ${data.modId}` : t('console.ok')
+        case 'compile-project':
+          return data.ok
+            ? fill(t('console.compileOk'), { seconds: ((data.durationMs ?? 0) / 1000).toFixed(1), warnings: data.warningCount ?? 0 })
+            : fill(t('console.compileFail'), { errors: data.errorCount ?? 0, warnings: data.warningCount ?? 0 })
+        case 'delete-character':
+          return fill(t('console.deleteCharacter'), {
+            character: data.character || '', pools: data.pools ?? 0,
+            cards: data.cards ?? 0, relics: data.relics ?? 0, potions: data.potions ?? 0,
+          })
+        case 'create-pool':
+          return data.file ? fill(t('console.poolCreated'), { name: data.poolName || '', file: data.file }) : t('console.ok')
+        case 'delete-pool':
+          return data.file ? fill(t('console.poolDeleted'), { name: data.poolName || '', file: data.file }) : t('console.ok')
         default:
           return t('console.ok')
       }
@@ -3175,6 +3268,22 @@ window.__ModuleLoader__.load({
       if (entry.action === 'create-enum' && Array.isArray(data.fields) && data.fields.length) return data.fields.join(', ')
       if (entry.action === 'parse-design' && Array.isArray(data.candidateList) && data.candidateList.length) return data.candidateList.join('\n')
       if (entry.action === 'preview-generation' && Array.isArray(data.fileList) && data.fileList.length) return data.fileList.join('\n')
+      if (entry.action === 'compile-project') {
+        const lines = []
+        if (Array.isArray(data.errorList) && data.errorList.length) lines.push(...data.errorList.map((line) => `error   ${line}`))
+        if (Array.isArray(data.warningList) && data.warningList.length) lines.push(...data.warningList.map((line) => `warning ${line}`))
+        if (lines.length) return lines.join('\n')
+        return data.tail || ''
+      }
+      if (entry.action === 'delete-character') {
+        const lines = []
+        if (Array.isArray(data.removedList) && data.removedList.length) lines.push(`${t('console.removed')}: ${data.removedList.join(', ')}`)
+        if (Array.isArray(data.referenceList) && data.referenceList.length) {
+          lines.push(t('console.stillReferenced'))
+          lines.push(...data.referenceList)
+        }
+        return lines.join('\n')
+      }
       return data.detail || ''
     }
 
@@ -3201,6 +3310,35 @@ window.__ModuleLoader__.load({
       if (action === 'import-presets') return { imported: result.imported?.length ?? 0, skipped: result.skipped?.length ?? 0, detail: (result.imported || []).map((entry) => `${entry.kind}/${entry.className}`).join(', ') }
       if (action === 'preview-generation') return { generated: result.totalGenerated ?? 0, diagnostics: result.diagnostics?.length ?? 0, fileList: (result.files || []).map((file) => file.path) }
       if (action === 'create-project') return { modId: result.modId, detail: result.root }
+      if (action === 'compile-project') {
+        const errors = result.errors || []
+        const warnings = result.warnings || []
+        return {
+          ok: result.ok === true,
+          errorCount: errors.length,
+          warningCount: warnings.length,
+          durationMs: result.durationMs ?? 0,
+          errorList: errors.slice(0, 40).map((entry) => `${entry.file}:${entry.line} · ${entry.code} · ${entry.message}`),
+          warningList: warnings.slice(0, 20).map((entry) => `${entry.file}:${entry.line} · ${entry.code} · ${entry.message}`),
+          tail: result.tail || '',
+        }
+      }
+      if (action === 'delete-character') {
+        const removed = result.removed || {}
+        return {
+          character: payload?.className || '',
+          cards: (removed.cards || []).length,
+          relics: (removed.relics || []).length,
+          potions: (removed.potions || []).length,
+          pools: (removed.pools || []).length,
+          removedList: [...(removed.cards || []), ...(removed.relics || []), ...(removed.potions || []), ...(removed.pools || [])],
+          referenceList: (result.references || []).map((entry) => `${entry.file}:${entry.line} · ${entry.name}`),
+          sync: result.report || {},
+        }
+      }
+      if (action === 'create-pool') return { file: result.file, poolName: payload?.className, poolKind: payload?.kind }
+      if (action === 'delete-pool') return { file: result.removed, poolName: payload?.className, poolKind: payload?.kind }
+      if (action === 'pools') return { pools: (result.pools || []).length }
       return {}
     }
 
@@ -3356,6 +3494,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ms2-subtabs' },
         h('button', { type: 'button', className: value === 'library' ? 'is-active' : '', onClick: () => onChange('library') }, h(Icon, { name: 'library', size: 14 }), t('page.library')),
         h('button', { type: 'button', className: value === 'preset' ? 'is-active' : '', onClick: () => onChange('preset') }, h(Icon, { name: 'plus', size: 14 }), presetLabel),
+        h('button', { type: 'button', className: value === 'pools' ? 'is-active' : '', onClick: () => onChange('pools') }, h(Icon, { name: 'package', size: 14 }), t('pool.subtab')),
       )
     }
 
@@ -3780,7 +3919,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function OverviewPage({ t, state, drafts, onSaveSettings, onCreateEnum }) {
+    function OverviewPage({ t, state, drafts, onSaveSettings, onCreateEnum, onCompile, compiling }) {
       const project = state.project || {}
       const scan = state.scan || {}
       const counts = scan.counts || {}
@@ -3920,6 +4059,16 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'ms2-btn', disabled: quickBusy, onClick: fillLocalization }, h(Icon, { name: 'scroll', size: 14 }), t('quick.localize')),
               h('button', { type: 'button', className: 'ms2-btn', disabled: quickBusy, onClick: translateLocalization }, h(Icon, { name: 'download', size: 14 }), t('quick.translate')),
               h('button', { type: 'button', className: 'ms2-btn', disabled: quickBusy, onClick: createEnum }, h(Icon, { name: 'code', size: 14 }), t('quick.enum')),
+            ),
+            h('div', { className: 'ms2-compile' },
+              h('h4', { className: 'ms2-quickSub' }, t('overview.compile')),
+              h('p', { className: 'ms2-hint' }, t('overview.compileHint')),
+              h('div', { className: 'ms2-actionsRow' },
+                h('button', {
+                  type: 'button', className: 'ms2-btn accent', disabled: compiling || !project.root,
+                  onClick: () => onCompile?.(),
+                }, h(Icon, { name: 'refresh', size: 14 }), compiling ? t('overview.compileRunning') : t('overview.compile')),
+              ),
             ),
             quickMessage ? h('p', { className: 'ms2-hint' }, quickMessage) : null,
             h('h4', { className: 'ms2-quickSub' }, t('quick.docs')),
@@ -4349,7 +4498,7 @@ window.__ModuleLoader__.load({
     /* Character                                                          */
     /* ------------------------------------------------------------------ */
 
-    function CharacterPage({ t, character, characters, project, onChange, onCreate, onSave, onLoad, onDeletePreset, onGenerate, onRescan, state }) {
+    function CharacterPage({ t, character, characters, project, onChange, onCreate, onSave, onLoad, onDeletePreset, onGenerate, onRescan, onDeleteCharacter, state }) {
       // Prefer the project class that matches the active draft so a freshly
       // generated character shows up even when the project already had one.
       const projectCharacters = project.characters || []
@@ -4359,6 +4508,18 @@ window.__ModuleLoader__.load({
       const savedList = Array.isArray(characters) ? characters : []
       const savedEntry = savedList.find((entry) => entry.uid === character?.uid) || null
       const [expanded, setExpanded] = useState(false)
+      const [confirmDelete, setConfirmDelete] = useState(false)
+      const [deleting, setDeleting] = useState(false)
+      const [deleteResult, setDeleteResult] = useState(null)
+      const deleteTarget = projectCharacter || character || null
+      const runDelete = async () => {
+        if (!deleteTarget || !onDeleteCharacter) return
+        setDeleting(true)
+        const result = await onDeleteCharacter(deleteTarget.className)
+        setDeleting(false)
+        setConfirmDelete(false)
+        setDeleteResult(result || { removed: {}, references: [] })
+      }
       // Renaming the class also renames its generated pools, unless the author had
       // typed a pool name that is not the derived one.
       const update = (patch) => {
@@ -4402,7 +4563,7 @@ window.__ModuleLoader__.load({
           actions: h('div', { className: 'ms2-actionsRow' },
             h('button', { type: 'button', className: 'ms2-btn', onClick: onCreate }, h(Icon, { name: 'plus', size: 14 }), t('character.create')),
             character ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: onSave }, h(Icon, { name: 'save', size: 14 }), t('character.savePreset')) : null,
-            character ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: () => onChange(null) }, h(Icon, { name: 'trash', size: 14 }), t('character.delete')) : null,
+            character ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: () => { setDeleteResult(null); setConfirmDelete(true) } }, h(Icon, { name: 'trash', size: 14 }), t('character.delete')) : null,
           ),
         }),
         !character ? h('p', { className: 'ms2-hint' }, t('character.defaultsHint')) : null,
@@ -4505,6 +4666,33 @@ window.__ModuleLoader__.load({
             )
             : h(Empty, { t }, t('character.empty')),
         ),
+        deleteResult ? h('section', { className: 'ms2-card' },
+          h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'alert', size: 16 }), t('character.deleteDone')),
+          h('p', { className: 'ms2-hint' }, fill(t('console.deleteCharacter'), {
+            character: deleteTarget?.className || '',
+            pools: (deleteResult.removed?.pools || []).length,
+            cards: (deleteResult.removed?.cards || []).length,
+            relics: (deleteResult.removed?.relics || []).length,
+            potions: (deleteResult.removed?.potions || []).length,
+          })),
+          (deleteResult.references || []).length
+            ? h('div', null,
+              h('span', { className: 'ms2-label' }, t('character.deleteReferences')),
+              h('div', { className: 'ms2-pills' }, deleteResult.references.map((entry) => h('code', { key: `${entry.file}:${entry.line}` }, `${entry.file}:${entry.line}`))),
+            )
+            : null,
+        ) : null,
+        confirmDelete ? h(Modal, { title: t('character.delete'), onClose: () => { if (!deleting) setConfirmDelete(false) } },
+          h(React.Fragment, null,
+            h('p', { className: 'ms2-warnBanner' }, h(Icon, { name: 'alert', size: 16 }), t('character.deleteWarn')),
+            h('p', { className: 'ms2-hint' }, t('character.deleteScope')),
+            deleteTarget ? h('div', { className: 'ms2-kv' }, h('span', null, t('field.className')), h('code', null, deleteTarget.className)) : null,
+            h('div', { className: 'ms2-modalActions' },
+              h('button', { type: 'button', className: 'ms2-btn', disabled: deleting, onClick: () => setConfirmDelete(false) }, t('common.cancel')),
+              h('button', { type: 'button', className: 'ms2-btn danger', disabled: deleting, onClick: runDelete }, h(Icon, { name: 'trash', size: 14 }), t('character.deleteConfirm')),
+            ),
+          ),
+        ) : null,
       )
     }
 
@@ -5202,7 +5390,114 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function CardsPage({ t, drafts, presets, project, state, images, onChange, onKeywordsChange, onVariablesChange, onPowersChange, onTipsChange, settings, onSettings, onGenerate }) {
+    // Shared pool management + batch editor for the card, relic and potion
+    // libraries. The presets are the source of truth: everything here edits drafts,
+    // and the next sync retires the files and localization keys it owns.
+    function PoolsAndBatchPage({ t, kind, items, pools, onChangeItems, onCreatePool, onDeletePool, busy, defaultPoolLabel }) {
+      const [selected, setSelected] = useState(() => new Set())
+      const [moveTo, setMoveTo] = useState('')
+      const [newPool, setNewPool] = useState('')
+      const [confirmDelete, setConfirmDelete] = useState(false)
+      const [message, setMessage] = useState(null)
+      const list = Array.isArray(items) ? items : []
+      const poolList = Array.isArray(pools) ? pools : []
+      const selectedItems = list.filter((item) => selected.has(item.uid))
+      const toggle = (uid) => setSelected((previous) => {
+        const next = new Set(previous)
+        if (next.has(uid)) next.delete(uid); else next.add(uid)
+        return next
+      })
+      const poolNameOf = (item) => item.pool || defaultPoolLabel
+      const applyPool = (pool) => {
+        if (selectedItems.length === 0) return
+        const ids = new Set(selectedItems.map((item) => item.uid))
+        onChangeItems(list.map((item) => ids.has(item.uid) ? { ...item, pool } : item))
+        setMessage(fill(t('batch.applied'), { count: ids.size, pool: pool || defaultPoolLabel }))
+        setSelected(new Set())
+      }
+      const deleteSelected = () => {
+        const ids = new Set(selectedItems.map((item) => item.uid))
+        onChangeItems(list.filter((item) => !ids.has(item.uid)))
+        setMessage(fill(t('batch.deleted'), { count: ids.size }))
+        setSelected(new Set())
+        setConfirmDelete(false)
+      }
+      const createPool = async () => {
+        const name = newPool.trim()
+        if (!name) return
+        await onCreatePool(kind, name)
+        setNewPool('')
+      }
+      return h('div', { className: 'ms2-page ms2-scroll' },
+        h('div', { className: 'ms2-card' },
+          h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'package', size: 16 }), t('pool.subtab'), h('span', { className: 'ms2-pill muted' }, String(poolList.length))),
+          h('p', { className: 'ms2-hint' }, t('pool.hint')),
+          h('div', { className: 'ms2-actionsRow' },
+            h(TextInput, { value: newPool, placeholder: t('pool.createHint'), onChange: (event) => setNewPool(event.target.value) }),
+            h('button', { type: 'button', className: 'ms2-btn accent', disabled: busy || !newPool.trim(), onClick: createPool }, h(Icon, { name: 'plus', size: 14 }), t('pool.create')),
+          ),
+          poolList.length === 0
+            ? h('p', { className: 'ms2-hint' }, t('pool.empty'))
+            : h('div', { className: 'ms2-poolList' }, poolList.map((pool) => h('div', { key: pool.className, className: 'ms2-poolRow' },
+              h('div', { className: 'ms2-poolMain' },
+                h('code', null, pool.className),
+                h('span', { className: `ms2-pill${pool.vanilla ? ' muted' : ''}` }, pool.vanilla ? t('pool.vanilla') : t('pool.mod')),
+                h('span', { className: 'ms2-hint' }, fill(t('pool.used'), { count: pool.count ?? 0 })),
+                h('span', { className: 'ms2-hint' }, poolKindLabel(t, kind === 'cards' ? 'card' : kind === 'relics' ? 'relic' : 'potion', pool.kind)),
+              ),
+              h('button', {
+                type: 'button', className: 'ms2-btn tiny danger',
+                disabled: busy || pool.vanilla || (pool.count ?? 0) > 0,
+                title: pool.vanilla ? t('pool.vanillaForbidden') : (pool.count ?? 0) > 0 ? t('pool.inUse') : '',
+                onClick: () => onDeletePool(kind, pool.className),
+              }, h(Icon, { name: 'trash', size: 12 }), t('pool.delete')),
+            ))),
+        ),
+        h('div', { className: 'ms2-card' },
+          h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'docs', size: 16 }), t('batch.title'), h('span', { className: 'ms2-pill muted' }, String(list.length))),
+          list.length === 0
+            ? h('p', { className: 'ms2-hint' }, t('pool.empty'))
+            : h(React.Fragment, null,
+              h('div', { className: 'ms2-actionsRow' },
+                h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => setSelected(new Set(list.map((item) => item.uid))) }, t('batch.selectAll')),
+                h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => setSelected(new Set()) }, t('batch.clear')),
+                h('span', { className: 'ms2-hint' }, fill(t('batch.selected'), { count: selectedItems.length })),
+              ),
+              h('div', { className: 'ms2-actionsRow' },
+                h(SelectInput, {
+                  value: moveTo,
+                  options: ['', ...poolList.filter((pool) => !pool.vanilla || true).map((pool) => pool.className)],
+                  labels: Object.fromEntries([['', defaultPoolLabel], ...poolList.map((pool) => [pool.className, pool.className])]),
+                  onChange: (event) => setMoveTo(event.target.value),
+                }),
+                h('button', { type: 'button', className: 'ms2-btn', disabled: busy || selectedItems.length === 0, onClick: () => applyPool(moveTo) }, h(Icon, { name: 'package', size: 13 }), t('batch.moveTo')),
+                h('button', { type: 'button', className: 'ms2-btn', disabled: busy || selectedItems.length === 0, onClick: () => applyPool('') }, t('batch.removeFromPool')),
+                h('button', { type: 'button', className: 'ms2-btn danger', disabled: busy || selectedItems.length === 0, onClick: () => setConfirmDelete(true) }, h(Icon, { name: 'trash', size: 13 }), t('batch.delete')),
+              ),
+              message ? h('p', { className: 'ms2-hint' }, message) : null,
+              h('div', { className: 'ms2-savedList' }, list.map((item) => h('label', { key: item.uid, className: 'ms2-savedRow' },
+                h('div', { className: 'ms2-savedMain' },
+                  h('input', { type: 'checkbox', checked: selected.has(item.uid), onChange: () => toggle(item.uid) }),
+                  h('strong', null, item.title || item.className),
+                  h('code', null, item.className),
+                  h('span', { className: 'ms2-hint' }, poolNameOf(item)),
+                ),
+              ))),
+            ),
+        ),
+        confirmDelete ? h(Modal, { title: t('batch.delete'), onClose: () => setConfirmDelete(false) },
+          h(React.Fragment, null,
+            h('p', null, fill(t('batch.deleteConfirm'), { count: selectedItems.length })),
+            h('div', { className: 'ms2-modalActions' },
+              h('button', { type: 'button', className: 'ms2-btn', onClick: () => setConfirmDelete(false) }, t('common.cancel')),
+              h('button', { type: 'button', className: 'ms2-btn danger', onClick: deleteSelected }, t('batch.delete')),
+            ),
+          ),
+        ) : null,
+      )
+    }
+
+    function CardsPage({ t, drafts, presets, project, state, images, onChange, onKeywordsChange, onVariablesChange, onPowersChange, onTipsChange, settings, onSettings, onGenerate, onCreatePool, onDeletePool, busy }) {
       onKeywordsChange = onKeywordsChange || (() => {})
       onVariablesChange = onVariablesChange || (() => {})
       onPowersChange = onPowersChange || (() => {})
@@ -5382,11 +5677,17 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: mode === 'library' ? 'is-active' : '', onClick: () => setMode('library') }, h(Icon, { name: 'library', size: 14 }), t('page.library')),
               h('button', { type: 'button', className: mode === 'preset' ? 'is-active' : '', onClick: () => { if (!presetDraft) startPreset('blank'); else setMode('preset') } }, h(Icon, { name: 'plus', size: 14 }), t('card.newPreset')),
               h('button', { type: 'button', className: mode === 'keywords' ? 'is-active' : '', onClick: () => setMode('keywords') }, h(Icon, { name: 'scroll', size: 14 }), t('card.keywordLibrary')),
+              h('button', { type: 'button', className: mode === 'pools' ? 'is-active' : '', onClick: () => setMode('pools') }, h(Icon, { name: 'package', size: 14 }), t('pool.subtab')),
             ),
             mode === 'library' ? h('div', { className: 'ms2-presetRow' }, Object.entries(presets).map(([key, preset]) => h('button', { key, type: 'button', className: 'ms2-chip', onClick: () => startPreset(key) }, preset.label))) : null,
           ),
         }),
-        mode === 'keywords'
+        mode === 'pools'
+          ? h(PoolsAndBatchPage, {
+            t, kind: 'cards', items: drafts.cards || [], pools: project.cardPools || [],
+            onChangeItems: onChange, onCreatePool, onDeletePool, busy, defaultPoolLabel: t('pool.default'),
+          })
+          : mode === 'keywords'
           ? h(KeywordLibraryPage, {
             t, project, keywords: keywordDrafts, variables: variableDrafts, tips: tipDrafts,
             onKeywordsChange, onVariablesChange, onTipsChange,
@@ -5797,7 +6098,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function RelicsPage({ t, drafts, project, state, images, onChange, onVariablesChange, onTipsChange, onGenerate }) {
+    function RelicsPage({ t, drafts, project, state, images, onChange, onVariablesChange, onTipsChange, onGenerate, onCreatePool, onDeletePool, busy }) {
       onVariablesChange = onVariablesChange || (() => {})
       onTipsChange = onTipsChange || (() => {})
       const [mode, setMode] = useState('library')
@@ -5899,7 +6200,12 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: start }, h(Icon, { name: 'plus', size: 14 }), t('relic.newPreset')),
           ),
         }),
-        mode === 'preset' && presetDraft
+        mode === 'pools'
+          ? h(PoolsAndBatchPage, {
+            t, kind: 'relics', items: drafts.relics || [], pools: project.relicPools || [],
+            onChangeItems: onChange, onCreatePool, onDeletePool, busy, defaultPoolLabel: 'SharedRelicPool',
+          })
+          : mode === 'preset' && presetDraft
           ? h(RelicPresetForm, { t, draft: presetDraft, setDraft: setPresetDraft, project, images, variables: drafts.variables, tips: drafts.tips, onNewVariable: () => setVariableEditor({ value: newVariableDraft() }), onNewTip: () => setTipEditor({ value: newTipDraft(project.modId) }), onSave: save, onCancel: () => { setMode('library'); setPresetDraft(null) }, editing })
           : h(React.Fragment, null,
             h('div', { className: 'ms2-poolSummary' },
@@ -6057,7 +6363,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function PotionsPage({ t, drafts, project, state, images, onChange, onGenerate }) {
+    function PotionsPage({ t, drafts, project, state, images, onChange, onGenerate, onCreatePool, onDeletePool, busy }) {
       const [mode, setMode] = useState('library')
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
@@ -6118,7 +6424,12 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: start }, h(Icon, { name: 'plus', size: 14 }), t('potion.newPreset')),
           ),
         }),
-        mode === 'preset' && presetDraft
+        mode === 'pools'
+          ? h(PoolsAndBatchPage, {
+            t, kind: 'potions', items: drafts.potions || [], pools: project.potionPools || [],
+            onChangeItems: onChange, onCreatePool, onDeletePool, busy, defaultPoolLabel: 'SharedPotionPool',
+          })
+          : mode === 'preset' && presetDraft
           ? h(PotionPresetForm, { t, draft: presetDraft, setDraft: setPresetDraft, project, images, onSave: save, onCancel: () => { setMode('library'); setPresetDraft(null) }, editing })
           : h(React.Fragment, null,
             h('div', { className: 'ms2-toolbar' },
@@ -6708,17 +7019,22 @@ window.__ModuleLoader__.load({
           ),
         }),
         h('div', { className: 'ms2-console' },
+          h('div', { className: 'ms2-termBar' },
+            h('span', { className: 'ms2-termDots' }, h('i', null), h('i', null), h('i', null)),
+            h('span', { className: 'ms2-termTitle' }, `PS ${t('console.prompt')} >`),
+            h('span', { className: 'ms2-termMeta' }, `${filtered.length}/${logs.length}`),
+          ),
           filtered.length === 0
-            ? h(Empty, { t }, t('console.empty'))
-            : filtered.map((entry) => h('div', { key: entry.id, className: `ms2-consoleRow level-${entry.level}` },
-              h('div', { className: 'ms2-consoleMeta' },
-                h('span', { className: `ms2-consoleLevel level-${entry.level}` }, entry.level === 'error' ? t('console.error') : t('console.success')),
-                h('strong', null, consoleActionLabel(t, entry.action)),
-                h('time', null, formatTime(entry.at)),
-              ),
-              h('p', { className: 'ms2-consoleSummary' }, consoleSummary(t, entry)),
-              consoleDetail(entry) ? h('pre', { className: 'ms2-consoleDetail' }, consoleDetail(entry)) : null,
+            ? h('div', { className: 'ms2-termLine muted' }, h('span', { className: 'ms2-termPrompt' }, '>'), t('console.empty'))
+            : filtered.map((entry) => h('div', { key: entry.id, className: `ms2-termLine level-${entry.level}` },
+              h('span', { className: 'ms2-termPrompt' }, entry.level === 'error' ? '!!' : '>'),
+              h('span', { className: 'ms2-termTime' }, formatTime(entry.at)),
+              h('span', { className: 'ms2-termLevel' }, entry.level === 'error' ? t('console.error') : t('console.success')),
+              h('span', { className: 'ms2-termAction' }, consoleActionLabel(t, entry.action)),
+              h('span', { className: 'ms2-termText' }, consoleSummary(t, entry)),
+              consoleDetail(entry) ? h('pre', { className: 'ms2-termDetail' }, consoleDetail(entry)) : null,
             )),
+          h('div', { className: 'ms2-termLine muted' }, h('span', { className: 'ms2-termPrompt' }, '>'), h('span', { className: 'ms2-termCaret' }, '█')),
         ),
       )
     }
@@ -6820,6 +7136,7 @@ window.__ModuleLoader__.load({
       const [saveState, setSaveState] = useState('saved')
       const [dirty, setDirty] = useState(false)
       const [confirmSync, setConfirmSync] = useState(false)
+      const [compiling, setCompiling] = useState(false)
       const [confirmRemove, setConfirmRemove] = useState(false)
       const [enumOpen, setEnumOpen] = useState(false)
       const [newProjectOpen, setNewProjectOpen] = useState(false)
@@ -7030,6 +7347,60 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // Pool and character mutations go through the host: they touch project files
+      // and the ownership manifest, not just the draft.
+      const runHostAction = async (action, body, noticeText) => {
+        if (operation.current) return null
+        operation.current = true
+        setBusy(true); setError(null)
+        try {
+          await flushDrafts()
+          const result = await api(action, { ...body, projectRoot: projectRoot.current })
+          if (!mounted.current) return result
+          if (result.project) setState(result)
+          if (noticeText) setNotice(noticeText)
+          loadImages()
+          return result
+        } catch (err) {
+          if (mounted.current) setError(err.message)
+          return null
+        } finally {
+          operation.current = false
+          if (mounted.current) setBusy(false)
+        }
+      }
+
+      const createPool = async (kind, className) => {
+        const result = await runHostAction('create-pool', { kind, className }, `${t('pool.create')}: ${className}`)
+        return result
+      }
+
+      const deletePool = async (kind, className) => {
+        const result = await runHostAction('delete-pool', { kind, className }, `${t('pool.delete')}: ${className}`)
+        return result
+      }
+
+      const deleteCharacter = async (className) => {
+        const result = await runHostAction('delete-character', { className, drafts: latestDrafts.current }, `${t('character.deleteDone')}: ${className}`)
+        if (result?.drafts) acceptProject(result, { ...emptyDrafts(), ...result.drafts })
+        return result
+      }
+
+      const compileProject = async () => {
+        setCompiling(true); setError(null)
+        try {
+          const result = await api('compile-project', { projectRoot: projectRoot.current })
+          if (!mounted.current) return result
+          setNotice(result.passed ? t('overview.compileOk') : t('overview.compileFail'))
+          return result
+        } catch (err) {
+          if (mounted.current) setError(err.message)
+          return null
+        } finally {
+          if (mounted.current) setCompiling(false)
+        }
+      }
+
       const rescan = async () => {
         if (operation.current) return
         operation.current = true
@@ -7132,7 +7503,7 @@ window.__ModuleLoader__.load({
         if (!state || !state.project) return null
         if (tab === 'source') return h(SourceAreaPage, { t, status: source, pickDirectory, onStatus: (next) => { setSource(next); if (state.project) loadState() } })
         if (tab === 'tips') return h(HoverTipsPage, { t, project: state.project, drafts, onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })) })
-        if (tab === 'overview') return h(OverviewPage, { t, state, drafts, onSaveSettings: async (settings) => { const next = await api('project-settings', settings); setState(next) }, onCreateEnum: () => setEnumOpen(true) })
+        if (tab === 'overview') return h(OverviewPage, { t, state, drafts, compiling, onCompile: compileProject, onSaveSettings: async (settings) => { const next = await api('project-settings', settings); setState(next) }, onCreateEnum: () => setEnumOpen(true) })
         if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onImported: importDesignPresets, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: typeof items === 'function' ? items(previous.design || []) : items })) })
         if (tab === 'character') return h(CharacterPage, {
           t, character: drafts.character, characters: drafts.characters || [], project: state.project, state,
@@ -7155,9 +7526,11 @@ window.__ModuleLoader__.load({
           })),
           onGenerate: generatePreset,
           onRescan: rescan,
+          onDeleteCharacter: deleteCharacter,
         })
         if (tab === 'cards') return h(CardsPage, {
           t, drafts, presets: cardArchetypes(t), project: state.project, state, images, settings: drafts.settings || {}, onGenerate: generatePreset,
+          onCreatePool: createPool, onDeletePool: deletePool, busy,
           onChange: (items) => updateDrafts((previous) => ({ ...previous, cards: items })),
           onKeywordsChange: (items) => updateDrafts((previous) => ({ ...previous, keywords: items })),
           onVariablesChange: (items) => updateDrafts((previous) => ({ ...previous, variables: items })),
@@ -7166,8 +7539,8 @@ window.__ModuleLoader__.load({
           onSettings: (patch) => updateDrafts((previous) => ({ ...previous, settings: { ...(previous.settings || {}), ...patch } })),
         })
         if (tab === 'powers') return h(PowersPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, powers: items })) })
-        if (tab === 'relics') return h(RelicsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onVariablesChange: (items) => updateDrafts((previous) => ({ ...previous, variables: items })), onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })), onChange: (items) => updateDrafts((previous) => ({ ...previous, relics: items })) })
-        if (tab === 'potions') return h(PotionsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, potions: items })) })
+        if (tab === 'relics') return h(RelicsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onCreatePool: createPool, onDeletePool: deletePool, busy, onVariablesChange: (items) => updateDrafts((previous) => ({ ...previous, variables: items })), onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })), onChange: (items) => updateDrafts((previous) => ({ ...previous, relics: items })) })
+        if (tab === 'potions') return h(PotionsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onCreatePool: createPool, onDeletePool: deletePool, busy, onChange: (items) => updateDrafts((previous) => ({ ...previous, potions: items })) })
         if (tab === 'events') return h(SimpleLibraryPage, { t, kind: 'events', title: t('tab.events'), items: drafts.events, projectEntries: state.project.events, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, events: items })) })
         if (tab === 'enchantments') return h(EnchantmentsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, enchantments: items })) })
         if (tab === 'code') return h(CodePage, { t, scan: state.scan })
@@ -7624,6 +7997,10 @@ window.__ModuleLoader__.load({
 .ms2-charInfo h3{font-size:16px;margin:0;}
 .ms2-charInfo code{font-size:11px;color:var(--dsw-alias-label-secondary);}
 .ms2-charInfo p{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);margin:2px 0 5px;}
+.ms2-warnBanner{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary,#e5484d) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#e5484d) 12%,transparent);color:var(--dsw-alias-state-error-primary,#e5484d);font-size:13px;font-weight:600;}
+.ms2-poolList{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
+.ms2-poolRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);flex-wrap:wrap;}
+.ms2-poolMain{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;}
 .ms2-charHero{position:relative;display:flex;gap:22px;align-items:center;padding:24px;border:1px solid var(--dsw-alias-border-l1);border-radius:18px;overflow:hidden;flex:0 0 auto;min-height:188px;background:linear-gradient(120deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1) 62%);box-shadow:0 12px 30px rgba(0,0,0,.12);}
 .ms2-charHeroGlow{position:absolute;right:-40px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent),transparent 65%);filter:blur(6px);pointer-events:none;}
 .ms2-charHeroPortrait{position:relative;z-index:1;width:140px;height:140px;flex:0 0 auto;border-radius:22px;overflow:hidden;background:linear-gradient(145deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-base));border:1px solid var(--dsw-alias-border-l2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary);box-shadow:0 10px 24px rgba(0,0,0,.24);}
@@ -7717,7 +8094,28 @@ window.__ModuleLoader__.load({
 .ms2-table th,.ms2-table td{border:1px solid var(--dsw-alias-border-l1);padding:6px 9px;text-align:left;}
 .ms2-table th{background:var(--dsw-alias-bg-layer-2);font-weight:600;}
 .ms2-codeSplit{display:flex;gap:14px;flex:1 1 auto;min-height:0;}
-.ms2-console{display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0;padding-bottom:12px;}
+.ms2-console{display:flex;flex-direction:column;gap:0;overflow:auto;min-height:0;padding:0;border:1px solid #2b3038;border-radius:10px;background:#0c0f13;font-family:ui-monospace,Consolas,"Cascadia Mono",monospace;font-size:12px;line-height:1.6;color:#c9d1d9;}
+.ms2-termBar{display:flex;align-items:center;gap:10px;padding:7px 12px;background:#161b22;border-bottom:1px solid #2b3038;position:sticky;top:0;z-index:1;}
+.ms2-termDots{display:flex;gap:5px;}
+.ms2-termDots i{width:9px;height:9px;border-radius:50%;background:#3d444d;}
+.ms2-termDots i:nth-child(1){background:#ff5f57;}
+.ms2-termDots i:nth-child(2){background:#febc2e;}
+.ms2-termDots i:nth-child(3){background:#28c840;}
+.ms2-termTitle{color:#8b949e;font-size:11.5px;letter-spacing:.02em;}
+.ms2-termMeta{margin-left:auto;color:#6e7681;font-size:11px;}
+.ms2-termLine{display:flex;align-items:baseline;gap:8px;padding:3px 12px;border-bottom:1px solid #161b22;}
+.ms2-termLine.muted{color:#6e7681;}
+.ms2-termLine.level-error{background:rgba(229,72,77,.10);color:#ffb4b4;}
+.ms2-termPrompt{color:#3fb950;flex:0 0 auto;font-weight:700;}
+.ms2-termLine.level-error .ms2-termPrompt{color:#f85149;}
+.ms2-termTime{color:#6e7681;flex:0 0 auto;}
+.ms2-termLevel{flex:0 0 auto;color:#8b949e;text-transform:uppercase;font-size:10.5px;}
+.ms2-termAction{color:#58a6ff;flex:0 0 auto;}
+.ms2-termText{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;}
+.ms2-termDetail{margin:2px 0 2px 26px;padding:6px 10px;border-left:2px solid #30363d;background:#11151b;color:#9da7b3;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11.5px;}
+.ms2-termCaret{color:#3fb950;animation:ms2blink 1.1s step-end infinite;}
+@keyframes ms2blink{0%,100%{opacity:1}50%{opacity:0}}
+.ms2-compile{margin-top:12px;padding-top:10px;border-top:1px solid var(--dsw-alias-border-l1);}
 .ms2-consoleRow{border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-state-success-primary);border-radius:9px;background:var(--dsw-alias-bg-layer-1);padding:9px 11px;}
 .ms2-consoleRow.level-error{border-left-color:var(--dsw-alias-state-error-primary);}
 .ms2-consoleMeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
@@ -7946,7 +8344,11 @@ window.__ModuleLoader__.load({
   .ms2-library,.ms2-split,.ms2-codeSplit,.ms2-presetGrid,.ms2-knowledge{flex-direction:column;}
   .ms2-grid{max-height:42vh;}
   .ms2-detailPane,.ms2-presetSide,.ms2-split .ms2-list,.ms2-codeSplit .ms2-list{flex-basis:auto;max-height:46vh;}
-  .ms2-charHero{flex-direction:column;align-items:flex-start;padding:18px;}
+  .ms2-warnBanner{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary,#e5484d) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#e5484d) 12%,transparent);color:var(--dsw-alias-state-error-primary,#e5484d);font-size:13px;font-weight:600;}
+.ms2-poolList{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
+.ms2-poolRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);flex-wrap:wrap;}
+.ms2-poolMain{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;}
+.ms2-charHero{flex-direction:column;align-items:flex-start;padding:18px;}
   .ms2-charDetailGrid{grid-template-columns:1fr;}
   .ms2-externalDoc{flex-wrap:wrap;}
   .ms2-charGrid{grid-template-columns:1fr;}
@@ -8013,7 +8415,3 @@ window.__ModuleLoader__.load({
     }
   },
 })
-
-
-
-
