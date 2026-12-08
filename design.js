@@ -870,4 +870,313 @@ export function summarizeCandidates(candidates) {
   return stats
 }
 
+/* ------------------------------------------------------------------ */
+/* Concept design reference                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * A concept document is not a content list. It explains why a character
+ * exists: its pillars, its economy and the ideas that are still unsettled.
+ * The brief below is deliberately evidence-based: every derived statement
+ * points at source lines, and nothing is upgraded into a requirement.
+ */
+export const CONCEPT_GUIDANCE = Object.freeze({
+  role: 'concept-reference',
+  authority: 'advisory',
+  binding: false,
+  mutable: true,
+  statement: '概念设计只作为项目内设计参考：帮助理解创作意图、取舍与不变量，不要求实现逐字对应；文档会随开发推进修订，冲突时以最新草稿、工程代码和作者决定为准。',
+})
+
+const PHILOSOPHY_LABELS = Object.freeze({
+  summary: ['设计理念', '核心理念', '设计哲学', '核心体验', '体验目标', '设计目标', '设计愿景', 'philosophy', 'design philosophy', 'core experience', 'vision', 'goals'],
+  pillars: ['设计支柱', '核心支柱', '设计支点', 'pillars', 'design pillars'],
+  principles: ['设计原则', '原则', 'principles', 'design principles'],
+  themes: ['主题', '题材', '基调', '风格', '美术风格', '叙事基调', 'themes', 'tone', 'theme'],
+  nonGoals: ['非目标', '不做', '不追求', 'non-goals', 'non goals', 'out of scope'],
+})
+
+const PHILOSOPHY_LOOKUP = new Map()
+for (const [field, labels] of Object.entries(PHILOSOPHY_LABELS)) {
+  for (const label of labels) PHILOSOPHY_LOOKUP.set(label.toLowerCase(), field)
+}
+
+const CONCEPT_SECTION_WORDS = new Set([
+  '词条', '通用词条', '基础词条', '特殊效果', '特殊ui', '术式类型', '器具池', '初始卡组', '初始遗物',
+  '基础遗物', '升级遗物', '特殊事件', '普通事件', '资源', '体系', '机制', '玩法', '概述', '总览',
+])
+
+const CONCEPT_EXCLUDED_TERMS = /^(?:初始|附属|特殊附属|来源|版本|作者|说明|描述|选项|第.体系|特殊ui|词条|卡池|稀有度)|(?:类型|档位|上限|数量)$/
+
+function conceptLines(text) {
+  return String(text ?? '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((value, index) => ({ text: value, line: index + 1 }))
+}
+
+function conceptText(value) {
+  return String(value ?? '').replace(/^\s*(?:[-*+>]+|\d+[.)])\s*/, '').replace(/[*_`]/g, '').trim()
+}
+
+function conceptHeading(entry) {
+  const match = /^(#{1,6})\s+(.+)$/.exec(entry.text.trim())
+  return match ? { level: match[1].length, title: conceptText(match[2]) } : null
+}
+
+function philosophyField(value) {
+  return PHILOSOPHY_LOOKUP.get(conceptText(value).replace(/[：:]\s*$/, '').toLowerCase()) || null
+}
+
+function collectStatedPhilosophy(lines) {
+  const stated = { summary: [], pillars: [], principles: [], themes: [], nonGoals: [] }
+  for (let index = 0; index < lines.length; index += 1) {
+    const entry = lines[index]
+    const heading = conceptHeading(entry)
+    const raw = heading ? heading.title : conceptText(entry.text)
+    const inline = /^(.{1,24}?)[：:]\s*(.+)$/.exec(raw)
+    const field = philosophyField(heading ? heading.title : (inline ? inline[1] : raw))
+    if (!field) continue
+    const direct = heading ? '' : (inline ? inline[2].trim() : '')
+    const values = []
+    if (direct) values.push(direct)
+    if (!direct || heading) {
+      for (let cursor = index + 1; cursor < lines.length; cursor += 1) {
+        const next = lines[cursor]
+        const nextHeading = conceptHeading(next)
+        if (nextHeading && nextHeading.level <= (heading?.level ?? 1)) break
+        if (!next.text.trim()) {
+          if (values.length) break
+          continue
+        }
+        if (!heading && /^.{1,20}[：:]/.test(next.text.trim()) && values.length) break
+        values.push(conceptText(next.text))
+      }
+    }
+    for (const value of values) {
+      if (!value) continue
+      if (field === 'pillars' || field === 'principles') {
+        const split = /^([^：:]{1,16})[：:]\s*(.+)$/.exec(value)
+        stated[field].push({
+          name: split ? split[1].trim() : '',
+          statement: split ? split[2].trim() : value,
+          basis: 'stated',
+          evidence: [entry.line],
+        })
+      } else {
+        stated[field].push(value)
+      }
+    }
+  }
+  return stated
+}
+
+function detectSystems(lines) {
+  const systems = []
+  const seen = new Set()
+  for (const entry of lines) {
+    const text = conceptText(entry.text)
+    const explicit = /^第\s*[一二三四五六七八九十百千0-9]+\s*体系(?:机制)?\s*[：:]\s*(.+)$/.exec(text)
+    const heading = conceptHeading(entry) && /^(.{2,24}?)体系$/.exec(conceptText(entry.text))
+    const name = explicit ? explicit[1] : (heading ? heading[1] : '')
+    const clean = conceptText(name)
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    systems.push({ name: clean, line: entry.line })
+  }
+  return systems
+}
+
+function detectResources(lines) {
+  const resources = []
+  for (const entry of lines) {
+    const match = /^(?:特殊附属法?力?|附属法?力?|资源(?:类型|体系)?)\s*[：:]\s*(.+)$/.exec(conceptText(entry.text))
+    if (!match) continue
+    for (const part of match[1].split(/[、,，/|]/)) {
+      const name = conceptText(part)
+      if (!name || name.length > 8) continue
+      if (!resources.some((resource) => resource.name === name)) resources.push({ name, line: entry.line })
+    }
+  }
+  return resources
+}
+
+function detectDefinitions(lines) {
+  const definitions = []
+  for (const entry of lines) {
+    const text = conceptText(entry.text)
+    const match = /^([\u3400-\u9fffA-Za-z][\u3400-\u9fffA-Za-z0-9\-－·]{1,17})\s*[：:]\s*(.{4,})$/.exec(text)
+    if (!match) continue
+    const term = match[1].trim()
+    const definition = match[2].trim()
+    if (CONCEPT_SECTION_WORDS.has(term.toLowerCase()) || CONCEPT_EXCLUDED_TERMS.test(term)) continue
+    if (definitions.some((entry) => entry.term === term)) continue
+    definitions.push({ term, definition: definition.slice(0, 160), line: entry.line })
+  }
+  return definitions
+}
+
+function systemMechanics(system, index, systems, definitions) {
+  const start = system.line
+  const end = systems[index + 1]?.line ?? Number.POSITIVE_INFINITY
+  return definitions.filter((entry) => entry.line > start && entry.line < end).slice(0, 8)
+}
+
+function pillarStatement(system, mechanics) {
+  if (mechanics.length === 0) return '文档把它作为一条独立体系展开，并有配套内容与卡牌。'
+  const terms = mechanics.slice(0, 4).map((entry) => `「${entry.term}」`).join('')
+  return `通过${terms}等 ${mechanics.length} 条词条，把该体系写成可结算的资源规则。`
+}
+
+/**
+ * Parse a free-form concept design document into an advisory design brief.
+ *
+ * Explicit 设计理念/非目标 sections are used when present. Otherwise the brief
+ * is derived from documented structure (systems, resources, vocabulary) and
+ * marks every derived statement as such. No text is ever turned into a
+ * requirement: `guidance.binding` is always false.
+ *
+ * @param {string} text
+ * @param {{path?: string, title?: string, sourceFormat?: string}} [options]
+ */
+export function parseConceptDesign(text, options = {}) {
+  const lines = conceptLines(text)
+  const nonEmpty = lines.filter((entry) => entry.text.trim())
+  const stated = collectStatedPhilosophy(lines)
+  const systems = detectSystems(lines)
+  const resources = detectResources(lines)
+  const definitions = detectDefinitions(lines)
+  const firstLine = nonEmpty[0] ? conceptText(nonEmpty[0].text) : ''
+  const title = String(options.title ?? '').trim() || (firstLine.length <= 40 ? firstLine : '') || '概念设计'
+  const allText = nonEmpty.map((entry) => entry.text).join('\n')
+
+  const derivedPillars = systems.map((system, index) => {
+    const mechanics = systemMechanics(system, index, systems, definitions)
+    return { name: system.name, statement: pillarStatement(system, mechanics), basis: 'derived', evidence: [system.line] }
+  })
+  const pillars = stated.pillars.length ? stated.pillars : derivedPillars
+
+  const principles = [...stated.principles]
+  const addPrinciple = (statement, pattern) => {
+    const evidence = nonEmpty.filter((entry) => pattern.test(entry.text)).slice(0, 2).map((entry) => entry.line)
+    if (evidence.length) principles.push({ name: '', statement, basis: 'derived', evidence })
+  }
+  addPrinciple('资源即决策：把资源类型切换限制为每回合一次，避免无限重排。', /每(?:个)?回合.{0,10}切换|每回合仅可切换/)
+  addPrinciple('框架优先：优先复用 RitsuLib 的次要资源、多角标与自定义目标能力。', /(?:RitsuLib|Ritsulib|框架|内置).{0,30}(?:允许|适配|复用|沿用)/i)
+  addPrinciple('分阶段落地：先完成一个可验证的体系，再扩展其余内容。', /^(?:先做|首先|先实现|第一版先)/)
+
+  const phases = nonEmpty.map((entry) => conceptText(entry.text)).filter((value) => /^(?:先做|首先|先实现|第一版先)/.test(value)).slice(0, 6)
+  const openQuestions = []
+  for (const entry of nonEmpty) {
+    const value = conceptText(entry.text)
+    if (!/(?:可以尝试|或许|待定|仍不确定|尚未决定|？|\?)/.test(value)) continue
+    if (/^选项|选项\d|^(?:稀有|普通|罕见|稀有度)/.test(value)) continue
+    if (value.length > 160 || openQuestions.includes(value)) continue
+    openQuestions.push(value)
+  }
+  const frameworkReuse = nonEmpty
+    .map((entry) => ({ text: conceptText(entry.text), line: entry.line }))
+    .filter((entry) => /(?:RitsuLib|Ritsulib|框架|内置|原版).{0,30}(?:允许|适配|复用|沿用)/i.test(entry.text))
+    .slice(0, 6)
+
+  const coreLoop = []
+  if (/回合开始时[\s\S]{0,24}?(?:切换|获得)|每个回合开始后可切换/.test(allText)) coreLoop.push('回合开始：结算法力获取，并决定是否切换当前法力类型。')
+  if (/构造/.test(allText)) coreLoop.push('打出卡牌：消耗对应法力构造器具，或按术式类型释放术式。')
+  if (/维持/.test(allText)) coreLoop.push('回合结束：支付领域、结界与器具的维持；可决定是否释放解放术式。')
+  if (/损毁/.test(allText)) coreLoop.push('失去维持或被替换时损毁器具，触发回收与损毁效果。')
+
+  const vocabulary = { total: definitions.length, samples: definitions.slice(0, 16) }
+  const summaryParts = []
+  if (systems.length) summaryParts.push(`以「${systems.map((system) => system.name).join('」「')}」${systems.length} 条体系为骨架`)
+  else if (title) summaryParts.push(`围绕「${title}」展开`)
+  if (resources.length) summaryParts.push(`用${resources.map((resource) => resource.name).join('/')} ${resources.length} 种资源形成取舍`)
+  if (vocabulary.total >= 6) summaryParts.push(`以 ${vocabulary.total} 条可命名词条统一机制语言`)
+  if (frameworkReuse.length) summaryParts.push('优先复用框架既有能力')
+  if (phases.length) summaryParts.push('按原文顺序分阶段落地')
+  const summary = stated.summary.length
+    ? stated.summary.join(' ')
+    : (summaryParts.length ? `${summaryParts.join('，')}。` : '')
+
+  const mode = stated.summary.length ? (derivedPillars.length && !stated.pillars.length ? 'mixed' : 'stated') : 'derived'
+  const warnings = []
+  if (mode !== 'stated') warnings.push('文档没有单列设计理念章节；设计理念由体系、资源与词条结构推断，属于参考性归纳。')
+  if (!stated.nonGoals.length) warnings.push('文档没有写明非目标；解析不会替作者补造非目标。')
+  if (nonEmpty.length > 400) warnings.push(`文档较长（${nonEmpty.length} 行），仅对结构与词条做归纳。`)
+
+  return {
+    format: 'mod-studio/concept-brief',
+    version: 1,
+    parsedAt: nowIso(),
+    title,
+    sourcePath: String(options.path ?? ''),
+    sourceFormat: String(options.sourceFormat ?? ''),
+    philosophy: {
+      mode,
+      summary,
+      pillars,
+      principles,
+      themes: stated.themes,
+      nonGoals: stated.nonGoals,
+    },
+    coreLoop,
+    systems: systems.map((system, index) => ({
+      name: system.name,
+      line: system.line,
+      mechanics: systemMechanics(system, index, systems, definitions),
+    })),
+    resources,
+    vocabulary,
+    phases,
+    frameworkReuse,
+    openQuestions,
+    guidance: { ...CONCEPT_GUIDANCE },
+    stats: {
+      lines: nonEmpty.length,
+      definitions: definitions.length,
+      systems: systems.length,
+      resources: resources.length,
+    },
+    warnings,
+  }
+}
+
+/** Render a brief as compact Markdown for the agent, CLI and UI preview. */
+export function conceptReferenceMarkdown(brief) {
+  if (!brief || typeof brief !== 'object') return ''
+  const philosophy = brief.philosophy || {}
+  const blocks = []
+  blocks.push(`## 概念设计参考（仅参考）：${brief.title || '概念设计'}`)
+  blocks.push('> 参考性材料，不是验收标准。实现可以偏离，概念设计会随开发推进修订。')
+  if (philosophy.summary) {
+    blocks.push(`**设计理念（${philosophy.mode === 'stated' ? '原文陈述' : '由结构推断'}）**：${philosophy.summary}`)
+  }
+  if ((philosophy.pillars || []).length) {
+    blocks.push(['### 体系支柱', ...philosophy.pillars.map((pillar) => `- **${pillar.name || '支柱'}**：${pillar.statement}`)].join('\n'))
+  }
+  if ((brief.coreLoop || []).length) {
+    blocks.push(['### 核心循环', ...brief.coreLoop.map((step, index) => `${index + 1}. ${step}`)].join('\n'))
+  }
+  if ((brief.resources || []).length) {
+    blocks.push(`### 资源层\n${brief.resources.map((resource) => resource.name).join(' / ')}`)
+  }
+  if ((philosophy.principles || []).length) {
+    blocks.push(['### 设计原则', ...philosophy.principles.map((principle) => `- ${principle.statement}`)].join('\n'))
+  }
+  if ((philosophy.nonGoals || []).length) {
+    blocks.push(['### 非目标', ...philosophy.nonGoals.map((goal) => `- ${goal}`)].join('\n'))
+  }
+  if (brief.vocabulary?.samples?.length) {
+    blocks.push([
+      `### 机制词条（共 ${brief.vocabulary.total} 条，节选）`,
+      ...brief.vocabulary.samples.slice(0, 10).map((entry) => `- ${entry.term}：${entry.definition}`),
+    ].join('\n'))
+  }
+  if ((brief.openQuestions || []).length) {
+    blocks.push(['### 待定方向', ...brief.openQuestions.slice(0, 8).map((question) => `- ${question}`)].join('\n'))
+  }
+  if (brief.sourcePath) blocks.push(`来源：${brief.sourcePath}`)
+  return blocks.join('\n\n')
+}
+
 export { KIND_LABELS, CARD_TYPES, CARD_RARITIES, RELIC_RARITIES, CARD_TARGETS, parseAmount, cleanPowerName, POWER_ALIASES, titleCase }

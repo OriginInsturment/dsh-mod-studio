@@ -411,6 +411,29 @@ window.__ModuleLoader__.load({
       'design.parseNoneSelected': 'Select at least one candidate.',
       'design.parseImported': 'Imported {count} preset(s); skipped {skipped}.',
       'design.parseGeneration': 'Generation pipeline',
+      'concept.title': 'Concept reference',
+      'concept.advisory': 'Reference only, never a requirement. The implementation may diverge, and this concept can change as development continues.',
+      'concept.empty': 'No concept reference yet. Pick a concept design document to keep its intent next to this project.',
+      'concept.use': 'Use as concept reference',
+      'concept.refresh': 'Refresh from source',
+      'concept.remove': 'Remove reference',
+      'concept.revision': 'Revision {n}',
+      'concept.stale': 'Source changed; refresh to update',
+      'concept.sourceMissing': 'Source file is missing; stored reference unchanged',
+      'concept.saved': 'Stored concept reference (revision {n}).',
+      'concept.removed': 'Concept reference removed.',
+      'concept.philosophy': 'Design philosophy',
+      'concept.derived': 'derived from structure',
+      'concept.stated': 'stated in the document',
+      'concept.pillars': 'Pillars',
+      'concept.coreLoop': 'Core loop',
+      'concept.resources': 'Resources',
+      'concept.principles': 'Principles',
+      'concept.nonGoals': 'Non-goals',
+      'concept.open': 'Open directions',
+      'concept.source': 'Source',
+      'concept.previewOnly': 'This only reads and summarizes the document; nothing is written to the mod project.',
+      'concept.externalHint': 'A DOCX or Markdown concept document can be linked from anywhere on this machine.',
       'design.kind.character': 'Character', 'design.kind.cards': 'Cards', 'design.kind.relics': 'Relics',
       'design.kind.powers': 'Powers', 'design.kind.potions': 'Potions', 'design.kind.events': 'Events',
       'design.kind.enchantments': 'Enchantments',
@@ -1086,6 +1109,29 @@ window.__ModuleLoader__.load({
       'design.parseNoneSelected': '请至少选择一个候选。',
       'design.parseImported': '已导入 {count} 个预设；跳过 {skipped} 个。',
       'design.parseGeneration': '生成管线',
+      'concept.title': '概念设计参考',
+      'concept.advisory': '仅供参考，不作强制。实现可以偏离，概念设计也会随开发推进调整。',
+      'concept.empty': '还没有概念设计参考。选择一份概念设计文档，把它的创作意图记录在本工程旁边。',
+      'concept.use': '设为概念参考',
+      'concept.refresh': '从来源刷新',
+      'concept.remove': '移除参考',
+      'concept.revision': '修订 {n}',
+      'concept.stale': '来源已变化，刷新后更新',
+      'concept.sourceMissing': '来源文件已不存在，已存参考不变',
+      'concept.saved': '已保存概念参考（修订 {n}）。',
+      'concept.removed': '已移除概念参考。',
+      'concept.philosophy': '设计理念',
+      'concept.derived': '由结构推断',
+      'concept.stated': '原文陈述',
+      'concept.pillars': '体系支柱',
+      'concept.coreLoop': '核心循环',
+      'concept.resources': '资源层',
+      'concept.principles': '设计原则',
+      'concept.nonGoals': '非目标',
+      'concept.open': '待定方向',
+      'concept.source': '来源',
+      'concept.previewOnly': '该操作只读取与归纳文档，不会写入 mod 工程。',
+      'concept.externalHint': '可以引用本机任意位置的 DOCX 或 Markdown 概念设计。',
       'design.kind.character': '角色', 'design.kind.cards': '卡牌', 'design.kind.relics': '遗物',
       'design.kind.powers': '状态', 'design.kind.potions': '药水', 'design.kind.events': '事件',
       'design.kind.enchantments': '附魔',
@@ -3778,6 +3824,45 @@ window.__ModuleLoader__.load({
       const [parseBusy, setParseBusy] = useState(false)
       const [parseNotice, setParseNotice] = useState(null)
       const [generation, setGeneration] = useState(null)
+      const [concept, setConcept] = useState(null)
+      const [conceptBusy, setConceptBusy] = useState(false)
+      const [conceptNotice, setConceptNotice] = useState(null)
+      useEffect(() => {
+        let cancelled = false
+        setConcept(null)
+        setConceptNotice(null)
+        api('concept').then((result) => { if (!cancelled) setConcept(result.concept || null) }).catch(() => {})
+        return () => { cancelled = true }
+      }, [project?.root])
+      const useAsConcept = async (path, title) => {
+        if (!path || conceptBusy) return
+        setConceptBusy(true)
+        setConceptNotice(null)
+        try {
+          const result = await api('save-concept', { path, title })
+          setConcept(result.concept || null)
+          setConceptNotice(fill(t('concept.saved'), { n: result.concept?.revision ?? 1 }))
+        } catch (err) {
+          setConceptNotice(err.message)
+        } finally {
+          setConceptBusy(false)
+        }
+      }
+      const refreshConcept = () => { if (concept?.sourcePath) useAsConcept(concept.sourcePath, concept.title) }
+      const removeConcept = async () => {
+        if (conceptBusy) return
+        setConceptBusy(true)
+        setConceptNotice(null)
+        try {
+          await api('clear-concept')
+          setConcept(null)
+          setConceptNotice(t('concept.removed'))
+        } catch (err) {
+          setConceptNotice(err.message)
+        } finally {
+          setConceptBusy(false)
+        }
+      }
       useEffect(() => {
         if (selected && !docs.some((doc) => doc.uid === selected)) setSelected(null)
       }, [docs, selected])
@@ -3977,6 +4062,7 @@ window.__ModuleLoader__.load({
                 !/\.(md|markdown|txt)$/i.test(doc.path)
                   ? h('button', { type: 'button', className: 'ms2-btn tiny', disabled: busy, onClick: () => importDoc(doc, 'absorb') }, t('design.reference'))
                   : null,
+                h('button', { type: 'button', className: 'ms2-btn tiny', disabled: conceptBusy, onClick: () => useAsConcept(doc.path, doc.name.replace(/\.[^.]+$/, '')) }, h(Icon, { name: 'book', size: 12 }), t('concept.use')),
               ),
             ))),
           h('div', { className: 'ms2-externalDoc' },
@@ -3990,8 +4076,65 @@ window.__ModuleLoader__.load({
             }),
             h('button', { type: 'button', className: 'ms2-btn tiny', disabled: busy || !externalPath.trim(), onClick: () => importExternal(false) }, t('design.absorbExternal')),
             h('button', { type: 'button', className: 'ms2-btn tiny', disabled: busy || !externalPath.trim(), onClick: () => importExternal(true) }, t('design.referenceExternal')),
+            h('button', { type: 'button', className: 'ms2-btn tiny', disabled: conceptBusy || !externalPath.trim(), onClick: () => useAsConcept(externalPath.trim()) }, t('concept.use')),
           ),
           notice ? h('p', { className: 'ms2-noticeInline' }, notice) : null,
+        ),
+        h('section', { className: 'ms2-card ms2-concept' },
+          h('div', { className: 'ms2-cardTitle' },
+            h(Icon, { name: 'book', size: 16 }),
+            t('concept.title'),
+            concept ? h('span', { className: 'ms2-pill' }, fill(t('concept.revision'), { n: concept.revision })) : null,
+            concept?.stale ? h('span', { className: 'ms2-pill warn' }, t('concept.stale')) : null,
+            concept?.sourceMissing ? h('span', { className: 'ms2-pill warn' }, t('concept.sourceMissing')) : null,
+          ),
+          h('p', { className: 'ms2-hint' }, t('concept.advisory')),
+          concept
+            ? h('div', { className: 'ms2-conceptBody' },
+              h('div', { className: 'ms2-conceptHead' },
+                h('strong', null, concept.title),
+                concept.brief?.philosophy
+                  ? h('span', { className: 'ms2-pill muted' }, concept.brief.philosophy.mode === 'stated' ? t('concept.stated') : t('concept.derived'))
+                  : null,
+                concept.sourcePath ? h('span', { className: 'ms2-hint', title: concept.sourcePath }, `${t('concept.source')}: ${concept.sourceFormat || 'file'}`) : null,
+              ),
+              concept.brief?.philosophy?.summary ? h('p', { className: 'ms2-conceptSummary' }, concept.brief.philosophy.summary) : null,
+              (concept.brief?.philosophy?.pillars || []).length
+                ? h('div', { className: 'ms2-conceptPillars' }, concept.brief.philosophy.pillars.map((pillar, index) => h('div', { key: index, className: 'ms2-conceptPillar' },
+                  h('strong', null, pillar.name || `${t('concept.pillars')} ${index + 1}`),
+                  h('span', null, pillar.statement),
+                )))
+                : null,
+              (concept.brief?.coreLoop || []).length
+                ? h('div', null, h('h4', { className: 'ms2-conceptHead' }, t('concept.coreLoop')), h('ol', { className: 'ms2-conceptList' }, concept.brief.coreLoop.map((step, index) => h('li', { key: index }, step))))
+                : null,
+              (concept.brief?.resources || []).length
+                ? h('div', { className: 'ms2-actionsRow' },
+                  h('span', { className: 'ms2-hint' }, t('concept.resources')),
+                  concept.brief.resources.map((resource) => h('span', { key: resource.name, className: 'ms2-pill muted' }, resource.name)))
+                : null,
+              (concept.brief?.philosophy?.principles || []).length
+                ? h('div', null, h('h4', { className: 'ms2-conceptHead' }, t('concept.principles')), h('ul', { className: 'ms2-conceptList' }, concept.brief.philosophy.principles.map((principle, index) => h('li', { key: index }, principle.statement))))
+                : null,
+              (concept.brief?.philosophy?.nonGoals || []).length
+                ? h('div', null, h('h4', { className: 'ms2-conceptHead' }, t('concept.nonGoals')), h('ul', { className: 'ms2-conceptList' }, concept.brief.philosophy.nonGoals.map((goal, index) => h('li', { key: index }, goal))))
+                : null,
+              (concept.brief?.openQuestions || []).length
+                ? h('div', null, h('h4', { className: 'ms2-conceptHead' }, t('concept.open')), h('ul', { className: 'ms2-conceptList' }, concept.brief.openQuestions.slice(0, 6).map((question, index) => h('li', { key: index }, question))))
+                : null,
+              h('div', { className: 'ms2-actionsRow' },
+                concept.sourcePath ? h('button', { type: 'button', className: 'ms2-btn tiny', disabled: conceptBusy, onClick: refreshConcept }, h(Icon, { name: 'refresh', size: 13 }), t('concept.refresh')) : null,
+                h('button', { type: 'button', className: 'ms2-btn tiny danger', disabled: conceptBusy, onClick: removeConcept }, h(Icon, { name: 'trash', size: 13 }), t('concept.remove')),
+              ),
+            )
+            : h('div', { className: 'ms2-conceptBody' },
+              h('p', { className: 'ms2-hint' }, t('concept.empty')),
+              h('p', { className: 'ms2-hint' }, t('concept.previewOnly')),
+              current?.sourcePath
+                ? h('button', { type: 'button', className: 'ms2-btn tiny', disabled: conceptBusy, onClick: () => useAsConcept(current.sourcePath, current.title) }, h(Icon, { name: 'book', size: 13 }), t('concept.use'))
+                : null,
+            ),
+          conceptNotice ? h('p', { className: 'ms2-noticeInline' }, conceptNotice) : null,
         ),
         parseResult ? h('div', { className: 'ms2-card ms2-parsePanel' },
           h('div', { className: 'ms2-cardTitle' },
@@ -7268,6 +7411,16 @@ window.__ModuleLoader__.load({
 .ms2-externalDoc .ms2-input{flex:1;min-width:180px;}
 .ms2-externalDoc .ms2-icon{color:var(--dsw-alias-label-secondary);}
 .ms2-noticeInline{font-size:11.5px;color:var(--dsw-alias-state-success-primary);margin:0;}
+.ms2-concept{display:flex;flex-direction:column;gap:10px;}
+.ms2-conceptBody{display:flex;flex-direction:column;gap:10px;}
+.ms2-conceptHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;}
+.ms2-conceptSummary{margin:0;font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-primary);}
+.ms2-conceptPillars{display:grid;gap:8px;}
+.ms2-conceptPillar{padding:8px 10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);}
+.ms2-conceptPillar strong{display:block;font-size:12.5px;margin-bottom:2px;}
+.ms2-conceptPillar span{font-size:12px;color:var(--dsw-alias-label-secondary);}
+.ms2-conceptList{margin:0;padding-left:18px;display:grid;gap:4px;font-size:12px;color:var(--dsw-alias-label-secondary);}
+.ms2-pill.warn{background:color-mix(in srgb,#ffb454 16%,var(--dsw-alias-bg-base));border-color:color-mix(in srgb,#ffb454 45%,transparent);color:#ffcd87;}
 .ms2-parsePanel{flex:0 0 auto;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:9px;}
 .ms2-parsePanel .ms2-cardTitle{justify-content:flex-start;gap:8px;flex-wrap:wrap;}
 .ms2-parseList{display:flex;flex-direction:column;gap:5px;}

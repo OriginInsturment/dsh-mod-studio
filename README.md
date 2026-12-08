@@ -1,6 +1,6 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-杀戮尖塔 2 mod 创作页面（v1.0.21）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
+杀戮尖塔 2 mod 创作页面（v1.0.22）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；概念设计文档可以解析为项目专属的设计参考；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
 
 ## 入口
 
@@ -35,7 +35,7 @@
 | 页面 | 作用 |
 |---|---|
 | 概览 | 顶部工作区使用工程角色的 `char_select_bg` / `CharacterSelectBg` 背景图（没有时回退渐变）；Mod 清单、基础库、卡牌基类、池、文档、本地化、入口检测、内容库统计、上次同步；快速操作（补全本地化、翻译本地化、创建 Enum）；日志在「控制台」查看 |
-| 设计文档 | 多份设计/合法性/基线文档；**吸收工程 Markdown/文本** 或 **引用 DOCX/PDF**；从当前草稿生成基线 |
+| 设计文档 | 多份设计/合法性/基线文档；**吸收工程 Markdown/文本** 或 **引用 DOCX/PDF**；从当前草稿生成基线；把概念设计文档解析为项目专属的**设计参考（仅供参考）** |
 | 角色 | 大幅角色卡：图标、描述、HP/金币/性别、起始卡与起始遗物；「展开详情」查看类名、基类、池、本地化键与来源；可一键复制为创作台预设 |
 | 卡牌库 | 读取代码中全部卡牌（卡图、本地化描述、费用/类型/稀有度、代码数值）；`库 / 新增卡牌预设` 两个子模式；按稀有度 + 名称排序 |
 | 状态 | 读取代码中全部 `PowerModel` / `CustomPowerModel` / `ModPowerTemplate`；类型、叠层、图标、描述；可新增状态预设 |
@@ -375,6 +375,25 @@
   - RitsuLib 0.113.0 工程 0 warning / 0 error。
 - Agent 工具与 CLI 新增 `gameVersion` / `--game-version`，基础库支持 `ritsu`。
 
+## 1.0.22 概念设计参考
+
+- 新增「概念设计参考」：把自由格式的概念设计文档解析为**项目专属、仅供参考**的设计参考。
+  - 支持 `.docx`（直接解析正文与表格）、`.md`、`.markdown`、`.txt`；PDF 需先转换。
+  - 支持工程内文档、任意绝对路径或粘贴文本。
+- 解析内容：
+  - 设计理念：有「设计理念 / 核心体验 / 设计原则 / 非目标」章节时按原文提取；没有时由体系、资源、词条结构推断，并标注 `derived`。
+  - 体系支柱：识别「第 N 体系机制：…」，并为每条支柱保留原文行号证据。
+  - 核心循环、资源层、机制词条、设计原则、待定方向。
+  - 不替作者补造非目标，不把推断写成硬性要求。
+- 参考语义固定为 `authority: advisory`、`binding: false`、`mutable: true`：
+  - 不参与 Sync 的冲突检查与诊断，不会阻止任何生成或写入；
+  - 实现偏离概念设计时只需说明，不需要强制对齐；
+  - 文档修改后点「从来源刷新」生成新修订（revision +1），保留最近 20 次摘要历史。
+- 存储：`$DSH_HOME/mod-studio/concepts/<project-hash>.json`，按工程隔离；切换工程自动加载。
+- 来源变化检测：记录文件大小与修改时间，页面提示「来源已变化」；来源缺失时保留已存参考。
+- Agent 工具新增 `concept`、`concept-import`（`write=true` 才保存）；CLI 新增 `concept`、`concept-import --write`。
+- 详见 `docs/CONCEPT-REFERENCE.md`。
+
 ## 验证
 
 ```bash
@@ -389,6 +408,7 @@ node tools/mod-studio.sync-safety.test.mjs
 node tools/mod-studio.host-regressions.test.mjs
 node tools/mod-studio.client-races.test.mjs
 node tools/mod-studio.compat.test.mjs
+node tools/mod-studio.concept.test.mjs
 ```
 
 以上测试使用独立临时工程。`tools/mod-studio.leiheng.test.mjs` 是依赖本机 LeiHeng 工程路径的可选集成测试，不属于通用验证清单。
@@ -402,7 +422,7 @@ node tools/mod-studio.compat.test.mjs
 - 代码结构使用正则扫描，不做 Roslyn 语义分析。
 - 卡牌/遗物描述生成是模板化的，复杂条件、动态公式仍需手写；创作台只生成自定义关键词/动态变量的**定义类**，实际战斗逻辑仍要在卡牌/状态里实现。
 - 设计解析是**结构化解析**，不是通用自然语言理解：只识别文档列出的字段、表格、紧凑行和效果句式；无法识别的正文保留并给出 warning。
-- 设计文档中的 DOCX/PDF 不会被自动解析为预设；需要先吸收为 Markdown 或粘贴正文。
+- 设计文档中的 DOCX/PDF 不会被自动解析为预设；需要先吸收为 Markdown 或粘贴正文。概念设计参考可以直接解析 DOCX，但不解析 PDF。
 - 语义管线只生成已列出的动作；事件选项效果目前只保存/提示，不生成战斗命令。
 - Agent 工具和 CLI 的 `import`、`sync` 默认仅解析或预览；写入必须显式 `write=true` / `--write`，且同步仍受所有权清单约束。`create`、`open`、`localize` 按各自操作创建工程、保存选择或补全本地化。
 - 关键词位置默认取游戏源码 `CardKeywordOrder`：虚无在描述上方，消耗在描述下方；如需改位置，请使用自定义关键词预设的 `before/after`。

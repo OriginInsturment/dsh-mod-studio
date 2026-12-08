@@ -25,11 +25,15 @@ import {
   validateSemanticEffects,
 } from './semantic.js'
 import {
+  CONCEPT_GUIDANCE,
   DESIGN_KINDS,
   applyDesignCandidates,
+  conceptReferenceMarkdown,
+  parseConceptDesign,
   parseDesignText,
   summarizeCandidates,
 } from './design.js'
+import { extractDocxText } from './docx.js'
 import {
   ProjectScaffoldError,
   createGodotProject,
@@ -50,6 +54,7 @@ function resolveHome() {
 const HOME = path.join(resolveHome(), 'mod-studio')
 const GLOBAL_STATE = path.join(HOME, 'state.json')
 const DRAFTS_DIR = path.join(HOME, 'drafts')
+const CONCEPTS_DIR = path.join(HOME, 'concepts')
 const PROJECT_SETTINGS_DIR = path.join(HOME, 'projects')
 const PROJECT_LIBRARIES = new Set(['none', 'base', 'ritsu'])
 const FRAMES_DIR = fileURLToPath(new URL('./assets/frames/', import.meta.url))
@@ -4117,6 +4122,74 @@ export async function readDesignDocument(root, drafts, input) {
   return { text: text.slice(0, 400000), path: absolute, name: path.basename(absolute) }
 }
 
+function conceptRecordPath(root) {
+  return path.join(CONCEPTS_DIR, `${rootKey(root)}.json`)
+}
+
+function normalizeConceptRecord(value, root) {
+  if (!value || typeof value !== 'object') return null
+  const brief = value.brief
+  if (!brief || brief.format !== 'mod-studio/concept-brief') return null
+  return {
+    version: 1,
+    projectRoot: String(value.projectRoot || root),
+    title: String(value.title || brief.title || '概念设计'),
+    sourcePath: String(value.sourcePath || ''),
+    sourceFormat: String(value.sourceFormat || ''),
+    text: typeof value.text === 'string' ? value.text : '',
+    brief,
+    revision: Number.isFinite(Number(value.revision)) ? Math.max(1, Number(value.revision)) : 1,
+    createdAt: String(value.createdAt || ''),
+    updatedAt: String(value.updatedAt || ''),
+    fingerprint: value.fingerprint && typeof value.fingerprint === 'object'
+      ? { size: Number(value.fingerprint.size) || 0, mtimeMs: Number(value.fingerprint.mtimeMs) || 0 }
+      : null,
+    history: Array.isArray(value.history) ? value.history.slice(-20) : [],
+  }
+}
+
+/**
+ * Read a concept design document. Concept material is prose, so DOCX bodies are
+ * extracted directly instead of being rejected like content-list parsing.
+ */
+async function readConceptDocument(root, drafts, input = {}) {
+  if (typeof input.text === 'string' && input.text.trim()) {
+    return { text: input.text.slice(0, 400000), path: String(input.path ?? ''), name: String(input.name ?? 'pasted concept'), format: 'text' }
+  }
+  let absolute = ''
+  let fallbackText = ''
+  if (input.docUid) {
+    const doc = (drafts?.design || []).find((entry) => entry.uid === input.docUid)
+    if (!doc) throw new StudioError('mod-studio/not-found', 'Design document not found.')
+    if (doc.sourcePath) absolute = path.resolve(expandHome(doc.sourcePath))
+    else if (typeof doc.content === 'string' && doc.content.trim()) fallbackText = doc.content
+    else throw new StudioError('mod-studio/bad-request', 'That design document has no source file or text to read.')
+  }
+  if (!absolute && !fallbackText) {
+    const raw = String(input.path ?? '').trim()
+    if (!raw) throw new StudioError('mod-studio/bad-request', 'Pass a concept document path, text or a design document uid.')
+    absolute = path.isAbsolute(expandHome(raw)) ? path.resolve(expandHome(raw)) : await safeProjectPath(root, raw)
+  }
+  if (fallbackText) return { text: fallbackText.slice(0, 400000), path: '', name: 'design document', format: 'text' }
+  const stat = await fs.stat(absolute).catch(() => null)
+  if (!stat?.isFile()) throw new StudioError('mod-studio/not-found', `Concept document not found: ${absolute}`)
+  const name = path.basename(absolute)
+  const format = path.extname(absolute).slice(1).toLowerCase()
+  if (format === 'docx') {
+    const text = extractDocxText(await fs.readFile(absolute)).slice(0, 400000)
+    if (!text.trim()) throw new StudioError('mod-studio/bad-request', 'The DOCX body is empty.')
+    return { text, path: absolute, name, format }
+  }
+  if (format === 'pdf') {
+    throw new StudioError('mod-studio/bad-request', 'PDF concept documents are not parsed directly; convert the document to DOCX or Markdown first.')
+  }
+  if (!/^(md|markdown|txt)$/.test(format)) {
+    throw new StudioError('mod-studio/bad-request', 'Concept references support Markdown, text and DOCX documents.')
+  }
+  const text = await fs.readFile(absolute, 'utf8')
+  return { text: text.slice(0, 400000), path: absolute, name, format }
+}
+
 export function normalizeDrafts(value) {
   const base = { ...emptyDrafts(), ...(value ?? {}) }
   base.cards = Array.isArray(base.cards) ? base.cards : []
@@ -4161,9 +4234,10 @@ export function createStore() {
   let drafts = emptyDrafts()
   let lastSync = null
   let manifest = { version: 1, files: {}, localization: {} }
+  let concept = null
 
   function snapshot() {
-    return { root, project, scan, drafts, lastSync, manifest }
+    return { root, project, scan, drafts, lastSync, manifest, concept }
   }
 
   async function refreshManifest() {
@@ -4180,6 +4254,7 @@ export function createStore() {
         scan = await scanProject(root, project.modId)
         project = await enrichProject(project, scan)
         drafts = normalizeDrafts(await readJsonObject(path.join(DRAFTS_DIR, `${rootKey(root)}.json`), emptyDrafts()))
+        concept = await readConcept(root)
         await refreshManifest()
       } catch {
         root = null
@@ -4200,12 +4275,14 @@ export function createStore() {
     const nextScan = await scanProject(target, nextProject.modId)
     const enriched = await enrichProject(nextProject, nextScan)
     const nextDrafts = normalizeDrafts(await readJsonObject(path.join(DRAFTS_DIR, `${rootKey(target)}.json`), emptyDrafts()))
+    const nextConcept = await readConcept(target)
     const nextManifest = await readManifest(target)
     await writeJsonFile(GLOBAL_STATE, { root: target })
     root = target
     project = enriched
     scan = nextScan
     drafts = nextDrafts
+    concept = nextConcept
     manifest = nextManifest
     lastSync = null
     return snapshot()
@@ -4294,6 +4371,7 @@ export function createStore() {
     scan = null
     drafts = emptyDrafts()
     lastSync = null
+    concept = null
     manifest = { version: 1, files: {}, localization: {} }
     return snapshot()
   }
@@ -4318,6 +4396,99 @@ export function createStore() {
     await writeJsonFile(path.join(DRAFTS_DIR, `${rootKey(root)}.json`), next)
     drafts = next
     return { ...result, drafts }
+  }
+
+  async function readConcept(target) {
+    let stored = null
+    try {
+      stored = await readJsonObject(conceptRecordPath(target), null)
+    } catch {
+      stored = null
+    }
+    return normalizeConceptRecord(stored, target)
+  }
+
+  /**
+   * Report the stored concept reference plus whether its source moved on.
+   * The reference is advisory: `guidance.binding` is always false.
+   */
+  async function conceptSnapshot() {
+    if (!concept) return null
+    let stale = false
+    let sourceMissing = false
+    if (concept.sourcePath && path.isAbsolute(concept.sourcePath)) {
+      const stat = await fs.stat(concept.sourcePath).catch(() => null)
+      if (!stat?.isFile()) sourceMissing = true
+      else if (concept.fingerprint && (stat.size !== concept.fingerprint.size || Math.abs(stat.mtimeMs - concept.fingerprint.mtimeMs) > 1)) stale = true
+    }
+    const { text, ...rest } = concept
+    return { ...rest, textLength: text.length, stale, sourceMissing, guidance: { ...CONCEPT_GUIDANCE } }
+  }
+
+  async function parseConcept(input = {}) {
+    if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const document = await readConceptDocument(root, drafts, input)
+    const brief = parseConceptDesign(document.text, {
+      path: document.path || document.name,
+      title: input.title,
+      sourceFormat: document.format,
+    })
+    return { brief, document: { name: document.name, path: document.path, format: document.format } }
+  }
+
+  /**
+   * Store the concept reference for this project. Each save is a new revision
+   * and keeps a short digest history, because a concept design changes while
+   * development continues.
+   */
+  async function saveConcept(input = {}, options = {}) {
+    if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const document = await readConceptDocument(root, drafts, input)
+    const brief = options.brief || parseConceptDesign(document.text, {
+      path: document.path || document.name,
+      title: input.title,
+      sourceFormat: document.format,
+    })
+    const previous = concept
+    const now = new Date().toISOString()
+    const fingerprint = document.path && path.isAbsolute(document.path)
+      ? await fs.stat(document.path).then((stat) => ({ size: stat.size, mtimeMs: stat.mtimeMs })).catch(() => null)
+      : null
+    const record = {
+      version: 1,
+      projectRoot: root,
+      title: String(input.title || brief.title || previous?.title || '概念设计').trim(),
+      sourcePath: document.path || '',
+      sourceFormat: document.format || '',
+      text: document.text,
+      brief,
+      revision: (previous?.revision || 0) + 1,
+      createdAt: previous?.createdAt || now,
+      updatedAt: now,
+      fingerprint,
+      history: [
+        ...(previous?.history || []),
+        ...(previous
+          ? [{
+            revision: previous.revision,
+            title: previous.title,
+            updatedAt: previous.updatedAt,
+            sourcePath: previous.sourcePath,
+            summary: previous.brief?.philosophy?.summary || '',
+          }]
+          : []),
+      ].slice(-20),
+    }
+    await writeJsonFile(conceptRecordPath(root), record)
+    concept = record
+    return conceptSnapshot()
+  }
+
+  async function clearConcept() {
+    if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    await fs.rm(conceptRecordPath(root), { force: true })
+    concept = null
+    return null
   }
 
   function preview(value, options = {}) {
@@ -4349,7 +4520,7 @@ export function createStore() {
     return { ...result, opened: true, ...summary({ snapshot }) }
   }
 
-  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject }
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, parseConcept, saveConcept, clearConcept }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -4793,8 +4964,11 @@ const AGENT_TOOL_DESCRIPTION = [
   '- sync: write drafts to C# and localization; defaults to a dry-run preview, pass write=true to apply.',
   '- localize: fill missing zhs localization keys.',
   '- drafts: return the current draft document.',
+  '- concept: read this project\'s concept reference (design philosophy, pillars, resources, open directions). Advisory only: it is not an acceptance criterion and may change during development.',
+  '- concept-import: parse a concept design document (DOCX, Markdown or text) into a design brief; pass write=true to store it as this project\'s advisory reference.',
   '- knowledge: read a bundled modding topic (basics, ritsulib, card-text, relic-text, ...).',
   'Design parsing understands the documented headings, key/value lists and tables. Unrecognised prose is kept and reported; it is never turned into invented gameplay code.',
+  'A concept reference explains intent, not requirements. Never block a change because it diverges from the concept document; state the divergence and continue from the code and the author\'s latest decision.',
 ].join('\n')
 
 const AGENT_TOOL_PARAMETERS = {
@@ -4803,7 +4977,7 @@ const AGENT_TOOL_PARAMETERS = {
   properties: {
     action: {
       type: 'string',
-      enum: ['status', 'open', 'defaults', 'create', 'docs', 'parse', 'import', 'preview', 'sync', 'localize', 'drafts', 'knowledge'],
+      enum: ['status', 'open', 'defaults', 'create', 'docs', 'parse', 'import', 'preview', 'sync', 'localize', 'drafts', 'knowledge', 'concept', 'concept-import'],
       description: 'Operation to perform.',
     },
     project: { type: 'string', description: 'Absolute mod project folder for open.' },
@@ -4830,7 +5004,8 @@ const AGENT_TOOL_PARAMETERS = {
       items: { type: 'string', enum: DESIGN_KINDS },
       description: 'Limit parse/import to these content kinds.',
     },
-    write: { type: 'boolean', description: 'Persist drafts for import, or write files for sync. Defaults to false.' },
+    write: { type: 'boolean', description: 'Persist drafts for import, or write files for sync, or store the concept reference for concept-import. Defaults to false.' },
+    title: { type: 'string', description: 'Display title for concept-import; defaults to the document heading or first line.' },
     replaceCharacter: { type: 'boolean', description: 'Allow import to replace the single character preset.' },
     includeContent: { type: 'boolean', description: 'Include generated file contents in preview. Defaults to true.' },
     topic: { type: 'string', description: 'Knowledge topic for knowledge.' },
@@ -4886,6 +5061,19 @@ function resultText(action, value) {
   }
   if (action === 'localize') return `Localization files: ${(value.files || []).join(', ') || 'none'}`
   if (action === 'drafts') return `Draft document: ${(value.drafts?.cards || []).length} cards, ${(value.drafts?.relics || []).length} relics, ${(value.drafts?.design || []).length} design docs.`
+  if (action === 'concept') {
+    return value.reference || 'No concept reference is stored for this project.'
+  }
+  if (action === 'concept-import') {
+    const brief = value.brief || {}
+    const lines = [
+      `Concept reference: ${brief.title || '(untitled)'} · ${brief.philosophy?.mode || 'derived'} · revision ${value.concept?.revision ?? '-'}`,
+      brief.philosophy?.summary || '',
+      ...(brief.philosophy?.pillars || []).map((pillar) => `- ${pillar.name}: ${pillar.statement}`),
+      value.write === false ? 'Not stored. Call concept-import again with write=true to keep it for this project.' : 'Stored as this project\'s advisory concept reference.',
+    ]
+    return lines.filter(Boolean).join('\n')
+  }
   if (action === 'knowledge') return value.text || ''
   if (action === 'open') return value.project ? `Opened ${value.project.modId || value.project.root} (${value.project.library || 'none'}).` : 'Project not opened.'
   if (action === 'defaults') {
@@ -4938,7 +5126,7 @@ function registerAgentTool(ctx, store, serialize) {
         },
         render: (_args, value) => {
           const content = [{ type: 'text', text: value.text }]
-          if (value.action === 'preview' || value.action === 'drafts') {
+          if (value.action === 'preview' || value.action === 'drafts' || value.action === 'concept') {
             const detail = JSON.stringify(value.data, null, 2)
             const limit = 100000
             content.push({ type: 'text', text: detail.length <= limit ? detail : `${detail.slice(0, limit)}\n[Creation Studio output truncated at ${limit} characters; request a smaller preview or use the CLI for full output.]` })
@@ -4949,7 +5137,7 @@ function registerAgentTool(ctx, store, serialize) {
       presentCall: (args) => ({
         card: 'generic',
         title: `Creation Studio: ${String(args.action || 'status')}`,
-        kind: args.action === 'preview' || args.action === 'parse' ? 'read' : 'other',
+        kind: args.action === 'preview' || args.action === 'parse' || args.action === 'concept' || args.action === 'concept-import' ? 'read' : 'other',
         rawInput: args.path || args.project || args.topic || undefined,
       }),
       async execute(args, exec) {
@@ -5037,6 +5225,25 @@ function registerAgentTool(ctx, store, serialize) {
             const value = { drafts: store.snapshot().drafts }
             return { text: resultText(action, value), action, data: value }
           }
+          if (action === 'concept') {
+            const value = await store.conceptSnapshot()
+            const payload = { concept: value, reference: value ? conceptReferenceMarkdown(value.brief) : '' }
+            return { text: resultText(action, payload), action, data: payload }
+          }
+          if (action === 'concept-import') {
+            const parsed = await store.parseConcept({ text: args.text, path: args.path, docUid: args.docUid, title: args.title })
+            if (args.write !== true) {
+              const value = { ...parsed, write: false }
+              return { text: resultText(action, value), action, data: value }
+            }
+            exec?.signal?.throwIfAborted()
+            const saved = await store.saveConcept(
+              { text: args.text, path: args.path, docUid: args.docUid, title: args.title },
+              { brief: parsed.brief },
+            )
+            const value = { brief: parsed.brief, document: parsed.document, concept: saved, write: true }
+            return { text: resultText(action, value), action, data: value }
+          }
           if (action === 'knowledge') {
             const text = await store.knowledge(String(args.topic || 'basics'))
             return { text: resultText(action, { text }), action, data: { topic: args.topic || 'basics', text } }
@@ -5051,7 +5258,7 @@ function registerAgentTool(ctx, store, serialize) {
 
 const CLI_PATH = fileURLToPath(new URL('./bin/mod-studio.mjs', import.meta.url))
 
-export { DESIGN_KINDS, applyDesignCandidates, parseDesignText }
+export { CONCEPT_GUIDANCE, DESIGN_KINDS, applyDesignCandidates, conceptReferenceMarkdown, parseConceptDesign, parseDesignText }
 
 export const inject = []
 
@@ -5068,6 +5275,7 @@ export function apply(ctx) {
   const projectActions = new Set([
     'clear-project', 'save-drafts', 'scan', 'sync', 'assets', 'read-doc', 'localize',
     'translate-localization', 'create-enum', 'project-settings', 'parse-design', 'import-presets', 'preview-generation',
+    'concept', 'parse-concept', 'save-concept', 'clear-concept',
   ])
 
   ctx.inject(['tools'], (scoped) => {
@@ -5093,6 +5301,26 @@ export function apply(ctx) {
         ].join('\n')
       },
     }), 'mod-studio: scoped source context')
+  })
+
+  ctx.inject(['systemPrompt'], (scoped) => {
+    if (!scoped.systemPrompt || typeof scoped.systemPrompt.context !== 'function') return
+    scoped.effect(() => scoped.systemPrompt.context({
+      name: 'mod-studio-concept',
+      order: 55,
+      text: () => {
+        const { concept: stored } = store.snapshot()
+        if (!stored?.brief) return ''
+        const brief = stored.brief
+        const lines = [
+          `Creation Studio concept reference (advisory only, not an acceptance criterion): ${brief.title || stored.title}.`,
+          'It records design intent and may change as development continues. If code, tests or the author\'s latest instruction diverge from it, implement the newer decision and note the divergence instead of forcing the document.',
+        ]
+        if (brief.philosophy?.summary) lines.push(`Intent: ${brief.philosophy.summary}`)
+        for (const pillar of (brief.philosophy?.pillars || []).slice(0, 6)) lines.push(`- ${pillar.name}: ${pillar.statement}`)
+        return lines.join('\n')
+      },
+    }), 'mod-studio: concept reference context')
   })
 
   ctx.inject(['connection'], (scoped) => {
@@ -5140,6 +5368,32 @@ export function apply(ctx) {
             if (action === 'clear-project') {
               await store.clearProject()
               return json(200, { ok: true, ...summary(store) })
+            }
+            if (action === 'concept') {
+              const value = await store.conceptSnapshot()
+              return json(200, { ok: true, concept: value, reference: value ? conceptReferenceMarkdown(value.brief) : '' })
+            }
+            if (action === 'parse-concept') {
+              const result = await store.parseConcept({
+                text: body.text,
+                path: body.path,
+                docUid: body.docUid,
+                title: body.title,
+              })
+              return json(200, { ok: true, ...result })
+            }
+            if (action === 'save-concept') {
+              const value = await store.saveConcept({
+                text: body.text,
+                path: body.path,
+                docUid: body.docUid,
+                title: body.title,
+              })
+              return json(200, { ok: true, concept: value })
+            }
+            if (action === 'clear-concept') {
+              await store.clearConcept()
+              return json(200, { ok: true, concept: null })
             }
             if (action === 'save-drafts') {
               const saved = await store.saveDrafts(body.drafts)
