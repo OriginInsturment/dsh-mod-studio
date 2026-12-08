@@ -5,7 +5,7 @@
  * a draft until the explicit Sync action writes generated C# and localization.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-mod-studio',
+  id: 'dsh-mod-studio',
   factory(require) {
     const React = require('react')
     const h = React.createElement
