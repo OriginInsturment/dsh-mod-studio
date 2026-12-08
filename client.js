@@ -1341,8 +1341,21 @@ window.__ModuleLoader__.load({
     }
 
     let ACTIVE_MEDIA = { energyIconPath: '', starIconPath: '' }
+    let ACTIVE_PROJECT_ROOT = null
+    const PROJECT_ACTIONS = new Set(['save-drafts', 'sync', 'scan', 'assets', 'clear-project', 'read-doc', 'localize', 'create-enum', 'create-manager', 'translate-localization'])
+
+    // Serialize draft writes and retain the project/revision captured by each caller.
+    function createDraftSaveQueue(send) {
+      let tail = Promise.resolve()
+      return (snapshot) => {
+        const pending = tail.catch(() => {}).then(() => send(snapshot))
+        tail = pending
+        return pending
+      }
+    }
 
     function setActiveMedia(project) {
+      ACTIVE_PROJECT_ROOT = project?.root || null
       ACTIVE_MEDIA = {
         energyIconPath: project?.energyIconPath || '',
         starIconPath: project?.starIconPath || '',
@@ -2133,7 +2146,7 @@ window.__ModuleLoader__.load({
           credentials: 'include',
           cache: 'no-store',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action, ...(payload || {}) }),
+          body: JSON.stringify({ action, ...(PROJECT_ACTIONS.has(action) ? { projectRoot: ACTIVE_PROJECT_ROOT } : {}), ...(payload || {}) }),
         })
       } catch (error) {
         throw new ApiError(error?.message || 'Network request failed.', 'network', 0)
@@ -2436,6 +2449,9 @@ window.__ModuleLoader__.load({
       const [searchRegex, setSearchRegex] = useState(false)
       const [searching, setSearching] = useState(false)
       const [searchResult, setSearchResult] = useState(null)
+      const sourceRequests = useRef({ root: status?.root, tree: 0, doc: 0, search: 0 })
+      if (sourceRequests.current.root !== status?.root) sourceRequests.current = { root: status?.root, tree: 0, doc: 0, search: 0 }
+      const currentRequest = (scope, kind, id) => sourceRequests.current === scope && scope[kind] === id
 
       const configured = Boolean(status?.configured && status?.exists && status?.hasProject)
 
@@ -2474,19 +2490,22 @@ window.__ModuleLoader__.load({
         }
       }
       const loadTree = async (relative) => {
+        const scope = sourceRequests.current, id = ++scope.tree
         setTreeLoading(true); setError(null)
         try {
           const result = await api('source-list', { path: relative || '' })
+          if (!currentRequest(scope, 'tree', id)) return
           setEntries(result.entries || [])
           setTreePath(result.path || '')
           setSearchResult(null)
         } catch (err) {
-          setError(err.message)
+          if (currentRequest(scope, 'tree', id)) setError(err.message)
         } finally {
-          setTreeLoading(false)
+          if (currentRequest(scope, 'tree', id)) setTreeLoading(false)
         }
       }
       const openFile = async (relative, line) => {
+        const scope = sourceRequests.current, id = ++scope.doc
         setError(null)
         try {
           const result = await api('source-read', {
@@ -2494,34 +2513,38 @@ window.__ModuleLoader__.load({
             offset: line ? Math.max(1, line - 25) : 1,
             limit: 2000,
           })
-          setDoc(result)
+          if (currentRequest(scope, 'doc', id)) setDoc(result)
         } catch (err) {
-          setError(err.message)
+          if (currentRequest(scope, 'doc', id)) setError(err.message)
         }
       }
       const loadMore = async () => {
         if (!doc || doc.binary || doc.eof) return
+        const scope = sourceRequests.current, id = ++scope.doc
         try {
           const result = await api('source-read', { path: doc.path, offset: (doc.offset + doc.lines) || 1, limit: 2000 })
-          setDoc({ ...result, offset: doc.offset, lines: doc.lines + result.lines, text: `${doc.text}\n${result.text}`, eof: result.eof })
+          if (currentRequest(scope, 'doc', id)) setDoc({ ...result, offset: doc.offset, lines: doc.lines + result.lines, text: `${doc.text}\n${result.text}`, eof: result.eof })
         } catch (err) {
-          setError(err.message)
+          if (currentRequest(scope, 'doc', id)) setError(err.message)
         }
       }
       const runSearch = async () => {
         if (!searchQuery.trim()) return
+        const scope = sourceRequests.current, id = ++scope.search
         setSearching(true); setError(null)
         try {
           const result = await api('source-search', { query: searchQuery, glob: searchGlob, regex: searchRegex, limit: 100 })
-          setSearchResult(result)
+          if (currentRequest(scope, 'search', id)) setSearchResult(result)
         } catch (err) {
-          setError(err.message)
+          if (currentRequest(scope, 'search', id)) setError(err.message)
         } finally {
-          setSearching(false)
+          if (currentRequest(scope, 'search', id)) setSearching(false)
         }
       }
       useEffect(() => {
+        setDoc(null); setSearchResult(null); setSearching(false)
         if (configured) loadTree('')
+        return () => { const scope = sourceRequests.current; scope.tree++; scope.doc++; scope.search++ }
       }, [configured, status?.root])
 
       if (!configured) {
@@ -2828,7 +2851,7 @@ window.__ModuleLoader__.load({
               content: `# ${doc.name}\n\n> ${t('design.referenceHint')}\n\n- ${t('design.source')}: ${doc.path}\n- ${Math.round((result.size || doc.size || 0) / 1024)} KB`,
               acceptance: '', sourcePath: doc.path, createdAt: now, updatedAt: now,
             }
-            onChange([reference, ...docs])
+            onChange((latest) => [reference, ...latest])
             setSelected(reference.uid)
             setNotice(`${t('design.imported')}: ${doc.name}`)
             return
@@ -2836,13 +2859,13 @@ window.__ModuleLoader__.load({
           const text = result.text || ''
           const heading = /^#\s+(.+)$/m.exec(text)?.[1]?.trim()
           if (base) {
-            update({ content: `${base.content || ''}\n\n---\n\n${text}`, sourcePath: doc.path })
+            onChange((latest) => latest.map((entry) => entry.uid === base.uid ? { ...entry, content: `${entry.content || ''}\n\n---\n\n${text}`, sourcePath: doc.path, updatedAt: now } : entry))
           } else {
             const created = {
               uid: uid(), title: heading || doc.name.replace(/\.[^.]+$/, ''), kind: 'other', version: '0.1.0', status: 'draft',
               content: text, acceptance: '', sourcePath: doc.path, createdAt: now, updatedAt: now,
             }
-            onChange([created, ...docs])
+            onChange((latest) => [created, ...latest])
             setSelected(created.uid)
           }
           setPreview(false)
@@ -2867,7 +2890,7 @@ window.__ModuleLoader__.load({
               content: `# ${result.name}\n\n> ${t('design.referenceHint')}\n\n- ${t('design.source')}: ${result.path}\n- ${Math.round((result.size || 0) / 1024)} KB`,
               acceptance: '', sourcePath: result.path, createdAt: now, updatedAt: now,
             }
-            onChange([reference, ...docs])
+            onChange((latest) => [reference, ...latest])
             setSelected(reference.uid)
           } else {
             const heading = /^#\s+(.+)$/m.exec(result.text || '')?.[1]?.trim()
@@ -2875,7 +2898,7 @@ window.__ModuleLoader__.load({
               uid: uid(), title: heading || result.name.replace(/\.[^.]+$/, ''), kind: 'other', version: '0.1.0', status: 'draft',
               content: result.text || '', acceptance: '', sourcePath: result.path, createdAt: now, updatedAt: now,
             }
-            onChange([created, ...docs])
+            onChange((latest) => [created, ...latest])
             setSelected(created.uid)
           }
           setPreview(false)
@@ -5125,15 +5148,55 @@ window.__ModuleLoader__.load({
       const mounted = useRef(true)
       const latestDrafts = useRef(drafts)
       const revision = useRef(0)
+      const projectEpoch = useRef(0)
+      const projectRoot = useRef(null)
+      const operation = useRef(false)
+      const dirtyRef = useRef(false)
+      const saveQueue = useRef(null)
+      if (!saveQueue.current) saveQueue.current = createDraftSaveQueue(async (snapshot) => {
+        await api('save-drafts', { drafts: snapshot.drafts, projectRoot: snapshot.root })
+        if (mounted.current && projectEpoch.current === snapshot.epoch && revision.current === snapshot.revision) {
+          dirtyRef.current = false
+          setDirty(false); setSaveState('saved')
+        }
+      })
+      const flushDrafts = () => {
+        if (!dirtyRef.current || !projectRoot.current) return Promise.resolve()
+        return saveQueue.current({ drafts: latestDrafts.current, root: projectRoot.current, epoch: projectEpoch.current, revision: revision.current })
+      }
+      const acceptProject = (result, loaded, recovered = false) => {
+        projectEpoch.current += 1
+        projectRoot.current = result.project?.root || null
+        revision.current += 1
+        latestDrafts.current = loaded
+        dirtyRef.current = recovered
+        setDirty(recovered); setSaveState(recovered ? 'saving' : 'saved')
+        setState(result); setDrafts(loaded); setActiveMedia(result.project)
+      }
 
-      useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+      useEffect(() => {
+        mounted.current = true
+        const beforeUnload = (event) => {
+          if (!dirtyRef.current) return
+          event.preventDefault()
+          event.returnValue = ''
+        }
+        window.addEventListener('beforeunload', beforeUnload)
+        return () => {
+          mounted.current = false
+          window.removeEventListener('beforeunload', beforeUnload)
+          // Panel disposal does not destroy the page: finish the captured write.
+          flushDrafts().catch((err) => console.error('Mod Studio: draft save on disposal failed', err))
+        }
+      }, [])
 
       const loadImages = useCallback(async () => {
+        const epoch = projectEpoch.current
         try {
-          const result = await api('assets')
-          if (mounted.current) setImages(result.images || [])
+          const result = await api('assets', { projectRoot: projectRoot.current })
+          if (mounted.current && epoch === projectEpoch.current) setImages(result.images || [])
         } catch {
-          if (mounted.current) setImages([])
+          if (mounted.current && epoch === projectEpoch.current) setImages([])
         }
       }, [])
 
@@ -5148,19 +5211,24 @@ window.__ModuleLoader__.load({
 
       const loadState = useCallback(async () => {
         try {
+          const epoch = projectEpoch.current
+          const startedRevision = revision.current
           const result = await api('state')
-          if (!mounted.current) return
+          if (!mounted.current || epoch !== projectEpoch.current || startedRevision !== revision.current || operation.current) return
           const loaded = { ...emptyDrafts(), ...(result.drafts || {}) }
           const local = result.project?.root ? readLocalDesign(result.project.root) : []
           if (Array.isArray(result.drafts?.design) && result.drafts.design.length > 0) {
-            if (result.project?.root) writeLocalDesign(result.project.root, result.drafts.design)
+            if (result.project?.root && !dirtyRef.current) writeLocalDesign(result.project.root, result.drafts.design)
           } else if (local.length > 0) {
             loaded.design = local
             setDirty(true)
           }
-          setState(result)
-          setDrafts(loaded)
-          setActiveMedia(result.project)
+          // A source refresh must not replace unsaved local drafts.
+          if (dirtyRef.current && projectRoot.current === result.project?.root) {
+            setState(result)
+          } else {
+            acceptProject(result, loaded, local.length > 0 && !result.drafts?.design?.length)
+          }
           if (result.project?.root) loadImages()
         } catch (err) {
           if (mounted.current) setError(err.message)
@@ -5172,53 +5240,56 @@ window.__ModuleLoader__.load({
       useEffect(() => { latestDrafts.current = drafts }, [drafts])
 
       useEffect(() => {
-        if (!dirty) return
+        if (!dirty || busy) return
         setSaveState('saving')
-        const savedRevision = revision.current
+        const epoch = projectEpoch.current
         const timer = setTimeout(async () => {
+          if (operation.current || epoch !== projectEpoch.current) return
           try {
-            await api('save-drafts', { drafts: latestDrafts.current })
-            if (mounted.current && revision.current === savedRevision) {
-              setDirty(false); setSaveState('saved')
-            }
+            await flushDrafts()
           } catch (err) {
-            if (mounted.current) { setSaveState('error'); setError(err.message) }
+            if (mounted.current && epoch === projectEpoch.current) { setSaveState('error'); setError(err.message) }
           }
         }, 900)
         return () => clearTimeout(timer)
-      }, [drafts, dirty])
+      }, [drafts, dirty, busy])
 
+      const renderedEpoch = projectEpoch.current
       const updateDrafts = (updater) => {
+        if (operation.current || renderedEpoch !== projectEpoch.current) return
+        dirtyRef.current = true
         revision.current += 1
-        setDrafts((previous) => {
-          const next = typeof updater === 'function' ? updater(previous) : updater
-          latestDrafts.current = next
-          if (next.design && state?.project?.root) writeLocalDesign(state.project.root, next.design)
-          return next
-        })
+        const next = typeof updater === 'function' ? updater(latestDrafts.current) : updater
+        latestDrafts.current = next
+        if (next.design && projectRoot.current) writeLocalDesign(projectRoot.current, next.design)
+        setDrafts(next)
         setDirty(true)
         setNotice(null)
       }
 
       const setProject = async (root) => {
+        if (operation.current) return
+        operation.current = true
         setBusy(true); setError(null)
         try {
+          await flushDrafts()
           const result = await api('set-project', { root })
           if (!mounted.current) return
           const loaded = { ...emptyDrafts(), ...(result.drafts || {}) }
           const local = result.project?.root ? readLocalDesign(result.project.root) : []
           if (Array.isArray(result.drafts?.design) && result.drafts.design.length > 0) {
-            if (result.project?.root) writeLocalDesign(result.project.root, result.drafts.design)
+            if (result.project?.root && !dirtyRef.current) writeLocalDesign(result.project.root, result.drafts.design)
           } else if (local.length > 0) {
             loaded.design = local
             setDirty(true)
           }
-          setState(result); setDrafts(loaded); setTab('overview'); setManualOpen(false); setManual('')
-          setActiveMedia(result.project)
+          acceptProject(result, loaded, local.length > 0 && !result.drafts?.design?.length)
+          setTab('overview'); setManualOpen(false); setManual('')
           if (result.project?.root) loadImages()
         } catch (err) {
-          if (mounted.current) setError(err.message)
+          if (mounted.current) { setError(err.message); if (dirtyRef.current) setSaveState('error') }
         } finally {
+          operation.current = false
           if (mounted.current) setBusy(false)
         }
       }
@@ -5234,12 +5305,14 @@ window.__ModuleLoader__.load({
       }
 
       const removeProject = async () => {
+        if (operation.current) return
+        operation.current = true
         setBusy(true); setError(null)
         try {
-          const result = await api('clear-project')
+          await flushDrafts()
+          const result = await api('clear-project', { projectRoot: projectRoot.current })
           if (!mounted.current) return
-          setState(result)
-          setDrafts(emptyDrafts())
+          acceptProject(result, emptyDrafts())
           setImages([])
           setActiveMedia(null)
           setTab('overview')
@@ -5249,42 +5322,50 @@ window.__ModuleLoader__.load({
           setNotice(t('project.removeBody'))
           await loadSource()
         } catch (err) {
-          if (mounted.current) setError(err.message)
+          if (mounted.current) { setError(err.message); if (dirtyRef.current) setSaveState('error') }
         } finally {
+          operation.current = false
           if (mounted.current) setBusy(false)
         }
       }
 
       const rescan = async () => {
+        if (operation.current) return
+        operation.current = true
+        const epoch = projectEpoch.current
         setBusy(true)
         try {
-          const result = await api('scan')
-          if (mounted.current) {
-            setState((previous) => ({ ...previous, scan: result.scan }))
+          const result = await api('scan', { projectRoot: projectRoot.current })
+          if (mounted.current && epoch === projectEpoch.current) {
+            setState(result)
+            setActiveMedia(result.project)
+            // Keep the local editable draft; only refresh the server's project snapshot.
             setNotice(`${t('overview.scan')}: ${result.scan.filesScanned} files`)
             loadImages()
           }
         } catch (err) {
           if (mounted.current) setError(err.message)
         } finally {
+          operation.current = false
           if (mounted.current) setBusy(false)
         }
       }
 
       const runSync = async () => {
+        if (operation.current) return
+        operation.current = true
         setConfirmSync(false); setBusy(true); setError(null); setNotice(null)
         try {
-          const result = await api('sync', { drafts: latestDrafts.current })
+          await flushDrafts()
+          const result = await api('sync', { drafts: latestDrafts.current, projectRoot: projectRoot.current })
           if (!mounted.current) return
-          setState(result)
-          setDrafts({ ...emptyDrafts(), ...(result.drafts || latestDrafts.current) })
-          setActiveMedia(result.project)
-          setDirty(false); setSaveState('saved')
+          acceptProject(result, { ...emptyDrafts(), ...(result.drafts || latestDrafts.current) })
           setNotice(t('sync.report') + ': ' + formatTime(result.report?.at))
           loadImages()
         } catch (err) {
-          if (mounted.current) setError(err.message)
+          if (mounted.current) { setError(err.message); if (dirtyRef.current) setSaveState('error') }
         } finally {
+          operation.current = false
           if (mounted.current) setBusy(false)
         }
       }
@@ -5294,7 +5375,7 @@ window.__ModuleLoader__.load({
         if (tab === 'source') return h(SourceAreaPage, { t, status: source, pickDirectory, onStatus: (next) => { setSource(next); if (state.project) loadState() } })
         if (tab === 'tips') return h(HoverTipsPage, { t, project: state.project, drafts, onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })) })
         if (tab === 'overview') return h(OverviewPage, { t, state, drafts })
-        if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: items })) })
+        if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: typeof items === 'function' ? items(previous.design || []) : items })) })
         if (tab === 'character') return h(CharacterPage, { t, character: drafts.character, project: state.project, state, onChange: (value) => updateDrafts((previous) => ({ ...previous, character: value })) })
         if (tab === 'cards') return h(CardsPage, {
           t, drafts, presets: cardArchetypes(t), project: state.project, state, images, settings: drafts.settings || {},
@@ -5368,7 +5449,7 @@ window.__ModuleLoader__.load({
             h('code', null, state.project.root),
           ),
           h('div', { className: 'ms2-headerActions' },
-            h('span', { className: `ms2-saveState ${saveState}` }, dirty ? t('sync.dirty') : saveState === 'saving' ? t('sync.saving') : t('sync.saved')),
+            h('span', { className: `ms2-saveState ${saveState}` }, saveState === 'saving' ? t('sync.saving') : dirty ? t('sync.dirty') : t('sync.saved')),
             h('button', { type: 'button', className: 'ms2-iconBtn', title: t('project.choose'), onClick: choose, disabled: busy }, h(Icon, { name: 'folder', size: 16 })),
             h('button', { type: 'button', className: 'ms2-iconBtn', title: t('project.refresh'), onClick: rescan, disabled: busy }, h(Icon, { name: 'refresh', size: 16 })),
             h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('project.remove'), onClick: () => setConfirmRemove(true), disabled: busy }, h(Icon, { name: 'trash', size: 16 })),
@@ -5400,9 +5481,11 @@ window.__ModuleLoader__.load({
               ),
             ) : null,
             notice ? h('div', { className: 'ms2-notice' }, h(Icon, { name: 'checkCircle', size: 14 }), notice) : null,
-            error ? h('div', { className: 'ms2-errorBar' }, h(Icon, { name: 'alert', size: 14 }), error, h('button', { type: 'button', className: 'ms2-iconBtn', onClick: () => setError(null) }, h(Icon, { name: 'close', size: 14 }))) : null,
+            error ? h('div', { className: 'ms2-errorBar' }, h(Icon, { name: 'alert', size: 14 }), error,
+              dirty ? h('button', { type: 'button', className: 'ms2-btn', disabled: busy, onClick: async () => { try { setSaveState('saving'); await flushDrafts(); setError(null) } catch (err) { setSaveState('error'); setError(err.message) } } }, t('common.retry')) : null,
+              h('button', { type: 'button', className: 'ms2-iconBtn', onClick: () => setError(null) }, h(Icon, { name: 'close', size: 14 }))) : null,
             h(SyncReport, { t, report: state.lastSync }),
-            h('div', { className: 'ms2-body' }, renderTab()),
+            h('fieldset', { className: 'ms2-body', disabled: busy, style: { border: 0, margin: 0, padding: 0, minWidth: 0 } }, renderTab()),
           ),
         ),
       )

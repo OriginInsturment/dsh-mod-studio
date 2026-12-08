@@ -138,7 +138,7 @@ function expandHome(value) {
 
 function inside(root, target) {
   const relative = path.relative(root, target)
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
 }
 
 function hashOf(text) {
@@ -157,11 +157,58 @@ async function readJsonFile(file, fallback) {
   }
 }
 
+async function readJsonObject(file, fallback) {
+  let text
+  try { text = await fs.readFile(file, 'utf8') } catch (error) {
+    if (error.code === 'ENOENT') return fallback
+    throw error
+  }
+  let value
+  try { value = JSON.parse(text.replace(/^\uFEFF/, '')) } catch {
+    throw new StudioError('mod-studio/invalid-json', `Invalid JSON; file left unchanged: ${file}`)
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new StudioError('mod-studio/invalid-json', `Expected a JSON object: ${file}`)
+  }
+  return value
+}
+
+// Resolve existing ancestors as well as the leaf: lexical containment alone
+// does not protect against Windows junctions or symbolic links.
+async function safeProjectPath(root, relative) {
+  const canonicalRoot = await fs.realpath(root)
+  const absolute = path.resolve(canonicalRoot, relative)
+  if (!inside(canonicalRoot, absolute)) throw new StudioError('mod-studio/outside-project', 'Path leaves the project.')
+  let ancestor = absolute
+  while (true) {
+    try {
+      const real = await fs.realpath(ancestor)
+      if (!inside(canonicalRoot, real)) throw new StudioError('mod-studio/outside-project', 'A link leaves the project.')
+      const source = await sourceAreaRoot()
+      if (source && inside(source, real)) throw new StudioError('mod-studio/read-only-source', 'The game source area is read-only.')
+      break
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+      // Reject dangling links rather than following their future target.
+      const entry = await fs.lstat(ancestor).catch((e) => { if (e.code !== 'ENOENT') throw e; return null })
+      if (entry?.isSymbolicLink()) throw new StudioError('mod-studio/outside-project', 'Dangling project link.')
+      const parent = path.dirname(ancestor)
+      if (parent === ancestor) throw error
+      ancestor = parent
+    }
+  }
+  return absolute
+}
+
 async function writeJsonFile(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true })
-  const temporary = `${file}.${process.pid}.tmp`
-  await fs.writeFile(temporary, JSON.stringify(value, null, 2) + '\n', 'utf8')
-  await fs.rename(temporary, file)
+  const temporary = `${file}.${crypto.randomUUID()}.tmp`
+  try {
+    await fs.writeFile(temporary, JSON.stringify(value, null, 2) + '\n', { encoding: 'utf8', flag: 'wx' })
+    await fs.rename(temporary, file)
+  } finally {
+    await fs.rm(temporary, { force: true })
+  }
 }
 
 function pascal(value, fallback = 'Generated') {
@@ -1969,7 +2016,9 @@ function customTipStaticKey(tip, project) {
 }
 
 function hoverTipField(key, project) {
-  const { suffix } = customTipStaticKey({ key }, project)
+  const canonical = customTipStaticKey({ key }, project)
+  if (project.hoverTipFields?.has(canonical.key)) return project.hoverTipFields.get(canonical.key)
+  const { suffix } = canonical
   let field = suffix.toLowerCase().split(/[^a-z0-9]+/i).filter(Boolean).map((part) => `${part[0].toUpperCase()}${part.slice(1)}`).join('')
   if (!field) field = 'CustomTip'
   if (/^\d/.test(field)) field = `Tip${field}`
@@ -1989,6 +2038,7 @@ function hoverTipsCode(drafts, project) {
   const used = new Set()
   for (const tip of tips) {
     const { suffix } = customTipStaticKey(tip, project)
+    if (fields.some((entry) => entry.suffix === suffix)) continue
     let field = hoverTipField(tip.key, project)
     let n = 2
     while (used.has(field)) field = `${hoverTipField(tip.key, project)}${n++}`
@@ -2005,8 +2055,8 @@ function hoverTipsCode(drafts, project) {
 
 function cardVars(spec) {
   const vars = []
-  if (spec.hasAttack && spec.damage > 0) vars.push(`new DamageVar(${spec.damage}, ValueProp.Move)`)
-  if (spec.hasBlock && spec.block > 0) vars.push(`new BlockVar(${spec.block}, ValueProp.Move)`)
+  if (spec.hasAttack) vars.push(`new DamageVar(${spec.damage}, ValueProp.Move)`)
+  if (spec.hasBlock) vars.push(`new BlockVar(${spec.block}, ValueProp.Move)`)
   if (spec.draw > 0) vars.push(`new CardsVar(${spec.draw})`)
   if (spec.energy > 0) vars.push(`new EnergyVar(${spec.energy})`)
   for (const power of spec.powers) vars.push(`new PowerVar<${power.name}>(${power.amount})`)
@@ -2032,7 +2082,7 @@ function cardBody(spec, style) {
     return targetExpr
   }
   const body = []
-  if (spec.hasAttack && spec.damage > 0) {
+  if (spec.hasAttack) {
     const buildAttack = (indent, target) => {
       const pads = ' '.repeat(indent)
       const lines = []
@@ -2067,7 +2117,7 @@ function cardBody(spec, style) {
       body.push(...buildAttack(8, targetExpr))
     }
   }
-  if (spec.hasBlock && spec.block > 0) {
+  if (spec.hasBlock) {
     const blockTarget = spec.target === 'AllAllies'
       ? 'CombatState.Allies'
       : spec.target === 'AnyAlly' || spec.target === 'AnyPlayer' ? `cardPlay.Target${nullForgiving}` : 'Owner.Creature'
@@ -2083,8 +2133,7 @@ function cardBody(spec, style) {
   if (spec.draw > 0) body.push(`        await CardPileCmd.Draw(choiceContext, DynamicVars.Cards.BaseValue, Owner);`)
   if (spec.energy > 0) body.push(`        await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);`)
   for (const power of spec.powers) {
-    const short = power.name.replace(/Power$/, '')
-    body.push(`        await PowerCmd.Apply<${power.name}>(choiceContext, ${powerTarget(power)}, DynamicVars.${short}.BaseValue, Owner.Creature, this);`)
+    body.push(`        await PowerCmd.Apply<${power.name}>(choiceContext, ${powerTarget(power)}, DynamicVars[${csString(power.name)}].BaseValue, Owner.Creature, this);`)
   }
   if (body.length === 0) body.push(`        // TODO: implement the card effect.\n        await Task.CompletedTask;`)
   return body
@@ -2097,7 +2146,7 @@ function cardUpgradeBody(spec) {
   if (spec.draw > 0 && spec.upgradeDraw > 0) upgrade.push(`        DynamicVars.Cards.UpgradeValueBy(${spec.upgradeDraw});`)
   if (spec.energy > 0 && spec.upgradeEnergy > 0) upgrade.push(`        DynamicVars.Energy.UpgradeValueBy(${spec.upgradeEnergy});`)
   for (const power of spec.powers) {
-    if (power.upgrade > 0) upgrade.push(`        DynamicVars.${power.name.replace(/Power$/, '')}.UpgradeValueBy(${power.upgrade});`)
+    if (power.upgrade > 0) upgrade.push(`        DynamicVars[${csString(power.name)}].UpgradeValueBy(${power.upgrade});`)
   }
   for (const entry of spec.dynamicVars || []) {
     if (entry.upgrade > 0) upgrade.push(`        DynamicVars[${csString(entry.key)}].UpgradeValueBy(${entry.upgrade});`)
@@ -2779,6 +2828,18 @@ function localizationEntries(project, drafts) {
 }
 
 function draftFiles(project, drafts, scan) {
+  project = { ...project, hoverTipFields: new Map() }
+  const usedTipFields = new Set()
+  for (const tip of (drafts.tips || []).filter((entry) => entry.enabled !== false && entry.key)) {
+    const { key } = customTipStaticKey(tip, project)
+    if (project.hoverTipFields.has(key)) continue
+    const base = hoverTipField(key, project)
+    let field = base
+    let n = 2
+    while (usedTipFields.has(field)) field = `${base}${n++}`
+    usedTipFields.add(field)
+    project.hoverTipFields.set(key, field)
+  }
   const files = new Map()
   const skipped = []
   const used = new Set((scan?.items ?? []).filter((item) => !item.isGenerated).map((item) => item.className))
@@ -2884,95 +2945,246 @@ function draftFiles(project, drafts, scan) {
 }
 
 async function readManifest(root) {
-  return await readJsonFile(path.join(root, MANIFEST_DIR, MANIFEST_FILE), { version: 1, files: {}, localization: {} })
+  const file = await safeProjectPath(root, path.join(MANIFEST_DIR, MANIFEST_FILE))
+  const manifest = await readJsonObject(file, { version: 2, files: {}, localization: {} })
+  validateSyncManifest(manifest)
+  return manifest
+}
+
+function validateSyncManifest(manifest) {
+  const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
+  if (!object(manifest) || !object(manifest.files) || !object(manifest.localization)
+    || (manifest.recoveryConflicts !== undefined && (!object(manifest.recoveryConflicts)
+      || Object.values(manifest.recoveryConflicts).some((record) => !object(record)
+        || ![record.before, record.after].every((hash) => hash === null || typeof hash === 'string'))))
+    || Object.values(manifest.files).some((hash) => typeof hash !== 'string')
+    || Object.values(manifest.localization).some((entries) => Array.isArray(entries)
+      ? entries.some((key) => typeof key !== 'string')
+      : !object(entries) || Object.values(entries).some((record) => record !== null && (!object(record) || typeof record.hash !== 'string')))) {
+    throw new StudioError('mod-studio/invalid-manifest', 'Invalid ownership manifest; project left unchanged.')
+  }
+  return manifest
 }
 
 async function currentHash(file) {
   try {
     return hashOf(await fs.readFile(file, 'utf8'))
-  } catch {
-    return null
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
   }
+}
+
+// A journal records ownership intent, never an instruction to replay file writes.
+// Recovery adopts only complete atomic writes whose bytes still match that intent.
+async function writeSyncFile(file, content) {
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  const temporary = `${file}.${crypto.randomUUID()}.tmp`
+  try {
+    await fs.writeFile(temporary, content, { encoding: 'utf8', flag: 'wx' })
+    await fs.rename(temporary, file)
+  } finally {
+    await fs.rm(temporary, { force: true })
+  }
+}
+
+async function recoverSyncJournal(root) {
+  const journalFile = await safeProjectPath(root, path.join(MANIFEST_DIR, 'sync-journal.json'))
+  const journal = await readJsonObject(journalFile, null)
+  if (!journal) return []
+  const manifestFile = await safeProjectPath(root, path.join(MANIFEST_DIR, MANIFEST_FILE))
+  const manifest = await readManifest(root)
+  const invalid = () => { throw new StudioError('mod-studio/invalid-journal', 'Invalid sync journal; project left unchanged.') }
+  if (journal.version !== 1 || typeof journal.id !== 'string' || !journal.id
+    || !(journal.beforeManifestHash === null || typeof journal.beforeManifestHash === 'string')
+    || !Array.isArray(journal.operations)) invalid()
+  validateSyncManifest(journal.nextManifest)
+  if (journal.nextManifest.syncTransaction !== journal.id) invalid()
+  // The manifest commit is also a durable recovery marker. A failed journal
+  // unlink must never replay ownership over subsequent manual file edits.
+  if (manifest.syncTransaction === journal.id) {
+    await fs.rm(journalFile, { force: true })
+    return []
+  }
+  if (await currentHash(manifestFile) !== journal.beforeManifestHash) {
+    throw new StudioError('mod-studio/stale-journal', 'The ownership manifest changed after this journal; recovery requires manual review.')
+  }
+  const observed = []
+  const seen = new Set()
+  for (const operation of journal.operations) {
+    if (!operation || typeof operation.relative !== 'string' || seen.has(operation.relative.toLowerCase())
+      || !['files', 'localization'].includes(operation.section)
+      || ![operation.before, operation.after].every((hash) => hash === null || typeof hash === 'string')) invalid()
+    seen.add(operation.relative.toLowerCase())
+    const absolute = await safeProjectPath(root, operation.relative)
+    if (inside(path.join(await fs.realpath(root), MANIFEST_DIR), absolute)) invalid()
+    observed.push([operation, await currentHash(absolute)])
+  }
+  const recovered = { ...manifest, version: 2, syncTransaction: journal.id,
+    recoveryConflicts: { ...manifest.recoveryConflicts },
+    files: { ...manifest.files }, localization: { ...manifest.localization } }
+  const conflicts = []
+  for (const [operation, hash] of observed) {
+    if (hash === operation.after) {
+      const target = recovered[operation.section]
+      const intended = journal.nextManifest[operation.section]
+      if (Object.hasOwn(intended, operation.relative)) {
+        Object.defineProperty(target, operation.relative, { value: intended[operation.relative], enumerable: true, configurable: true, writable: true })
+      } else delete target[operation.relative]
+    } else if (hash !== operation.before) {
+      Object.defineProperty(recovered.recoveryConflicts, operation.relative, {
+        value: { before: operation.before, after: operation.after }, enumerable: true, configurable: true, writable: true,
+      })
+      conflicts.push({ path: operation.relative, reason: 'recovery-user-edited' })
+    }
+  }
+  await writeJsonFile(manifestFile, recovered)
+  await fs.rm(journalFile, { force: true })
+  return conflicts
 }
 
 async function syncProject(store, drafts) {
   const { project, scan } = store.snapshot()
   if (!project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
   const root = project.root
+  const recoveryConflicts = await recoverSyncJournal(root)
   const manifest = await readManifest(root)
+  const manifestFile = await safeProjectPath(root, path.join(MANIFEST_DIR, MANIFEST_FILE))
+  const journalFile = await safeProjectPath(root, path.join(MANIFEST_DIR, 'sync-journal.json'))
+  const beforeManifestHash = await currentHash(manifestFile)
   const { files, skipped } = draftFiles(project, drafts, scan)
   const written = []
   const updated = []
   const removed = []
-  const conflicts = [...skipped]
-  const nextManifest = { version: 1, files: {}, localization: {} }
-
-  for (const [relative, content] of files) {
-    const absolute = path.join(root, relative)
-    if (!inside(root, absolute)) {
-      conflicts.push({ path: relative, reason: 'outside-project' })
-      continue
+  const conflicts = [...recoveryConflicts, ...skipped]
+  const blocked = new Set()
+  const pendingRecovery = { ...manifest.recoveryConflicts }
+  for (const [relative, record] of Object.entries(pendingRecovery)) {
+    const hash = await currentHash(await safeProjectPath(root, relative))
+    if (hash === record.before) delete pendingRecovery[relative]
+    else {
+      blocked.add(relative)
+      if (!conflicts.some((entry) => entry.path === relative && entry.reason === 'recovery-user-edited')) conflicts.push({ path: relative, reason: 'recovery-user-edited' })
     }
-    const existing = await currentHash(absolute)
-    const owned = manifest.files?.[relative]
-    if (existing !== null && owned !== existing) {
-      conflicts.push({ path: relative, reason: owned ? 'user-edited' : 'file-exists' })
-      continue
-    }
-    await fs.mkdir(path.dirname(absolute), { recursive: true })
-    await fs.writeFile(absolute, content, 'utf8')
-    if (existing === null) written.push(relative)
-    else updated.push(relative)
-    nextManifest.files[relative] = hashOf(content)
   }
+  // Keep the last successful ownership baseline when a conflict is skipped.
+  const nextManifest = { version: 2, syncTransaction: crypto.randomUUID(), recoveryConflicts: pendingRecovery, files: { ...manifest.files }, localization: { ...manifest.localization } }
+  const operations = []
+  const stale = []
+  const snapshots = new Map()
+  const localizationPlans = []
+  const desiredLoc = new Map([...localizationEntries(project, drafts)].map(([file, entries]) => [
+    `${project.modId ?? 'Mod'}/localization/zhs/${file}`, entries,
+  ]))
 
-  for (const relative of Object.keys(manifest.files ?? {})) {
-    if (files.has(relative)) continue
-    const absolute = path.join(root, relative)
+  // Preflight every path and JSON document before making any project changes.
+  for (const relative of new Set([...files.keys(), ...Object.keys(manifest.files)])) {
+    const absolute = await safeProjectPath(root, relative)
     const existing = await currentHash(absolute)
-    if (existing !== null && existing === manifest.files[relative]) {
-      await fs.rm(absolute, { force: true })
-      removed.push(relative)
-    } else if (existing !== null) {
+    snapshots.set(relative, existing)
+    if (blocked.has(relative)) continue
+    const owned = Object.hasOwn(manifest.files, relative) ? manifest.files[relative] : null
+    if (files.has(relative)) {
+      if (existing !== null && owned !== existing) {
+        conflicts.push({ path: relative, reason: owned ? 'user-edited' : 'file-exists' })
+        continue
+      }
+      const content = files.get(relative)
+      operations.push({ relative, content, kind: 'code' })
+      if (existing === null) written.push(relative)
+      else updated.push(relative)
+      Object.defineProperty(nextManifest.files, relative, { value: hashOf(content), enumerable: true, configurable: true, writable: true })
+    } else if (existing === null || existing === owned) {
+      stale.push({ relative, kind: 'remove', missing: existing === null })
+    } else {
       conflicts.push({ path: relative, reason: 'stale-but-edited' })
     }
   }
 
-  const locRoot = path.join(root, project.modId ?? 'Mod', 'localization', 'zhs')
-  const desiredLoc = localizationEntries(project, drafts)
-  const desiredLocRel = new Set([...desiredLoc.keys()].map((file) => `${project.modId ?? 'Mod'}/localization/zhs/${file}`))
-  for (const [fileName, entries] of desiredLoc) {
-    const absolute = path.join(locRoot, fileName)
-    if (!inside(root, absolute)) {
-      conflicts.push({ path: fileName, reason: 'outside-project' })
-      continue
-    }
-    const existing = await readJsonFile(absolute, {})
-    const relative = `${project.modId ?? 'Mod'}/localization/zhs/${fileName}`
-    for (const key of manifest.localization?.[relative] ?? []) {
-      if (!entries.has(key)) delete existing[key]
-    }
-    for (const [key, value] of entries) existing[key] = value
-    await writeJsonFile(absolute, existing)
-    nextManifest.localization[relative] = [...entries.keys()]
-    written.push(relative)
-  }
-  for (const [relative, keys] of Object.entries(manifest.localization ?? {})) {
-    if (desiredLocRel.has(relative)) continue
-    const absolute = path.join(root, relative)
-    const existing = await readJsonFile(absolute, null)
-    if (!existing) continue
-    let changed = false
-    for (const key of keys) {
-      if (Object.hasOwn(existing, key)) {
-        delete existing[key]
-        changed = true
+  for (const relative of new Set([...desiredLoc.keys(), ...Object.keys(manifest.localization)])) {
+    const absolute = await safeProjectPath(root, relative)
+    const before = await currentHash(absolute)
+    const existing = await readJsonObject(absolute, {})
+    snapshots.set(relative, before)
+    if (await currentHash(absolute) !== before) throw new StudioError('mod-studio/sync-race', 'Localization changed during preflight.')
+    if (blocked.has(relative)) continue
+    const previous = Object.hasOwn(manifest.localization, relative) ? manifest.localization[relative] : {}
+    // Legacy arrays contain no baseline, so their keys remain conservative conflicts.
+    const owned = Array.isArray(previous) ? Object.fromEntries(previous.map((key) => [key, null])) : previous
+    const nextOwned = { ...owned }
+    const entries = desiredLoc.get(relative) ?? new Map()
+    const plan = { relative, existing, nextOwned, changed: false, staleKeys: [] }
+    for (const key of new Set([...entries.keys(), ...Object.keys(owned)])) {
+      const present = Object.hasOwn(existing, key)
+      const wasOwned = Object.hasOwn(owned, key)
+      const matches = wasOwned && owned[key] !== null && present
+        && owned[key].hash === hashOf(JSON.stringify(existing[key]))
+      if (entries.has(key)) {
+        if ((wasOwned && !matches) || (!wasOwned && present)) {
+          conflicts.push({ path: relative, key, reason: wasOwned ? (owned[key] === null ? 'legacy-localization-ownership' : 'user-edited') : 'localization-exists' })
+          continue
+        }
+        const value = entries.get(key)
+        Object.defineProperty(existing, key, { value, enumerable: true, configurable: true, writable: true })
+        Object.defineProperty(nextOwned, key, { value: { hash: hashOf(JSON.stringify(value)) }, enumerable: true, configurable: true, writable: true })
+        plan.changed = true
+      } else if (!present || matches) {
+        plan.staleKeys.push(key)
+      } else {
+        conflicts.push({ path: relative, key, reason: owned[key] === null ? 'legacy-localization-ownership' : 'stale-but-edited' })
       }
     }
-    if (changed) await writeJsonFile(absolute, existing)
+    localizationPlans.push(plan)
   }
 
-  await writeJsonFile(path.join(root, MANIFEST_DIR, MANIFEST_FILE), nextManifest)
+  // Without a stable uid-to-output map, any conflict defers all stale cleanup.
+  // In particular a blocked rename must retain both old code and old loc keys.
+  if (!conflicts.length) {
+    for (const operation of stale) {
+      operations.push(operation)
+      if (!operation.missing) removed.push(operation.relative)
+      delete nextManifest.files[operation.relative]
+    }
+  }
+  for (const plan of localizationPlans) {
+    const { relative, existing, nextOwned } = plan
+    if (!conflicts.length) for (const key of plan.staleKeys) {
+      delete existing[key]
+      delete nextOwned[key]
+      plan.changed = true
+    }
+    if (Object.keys(nextOwned).length) {
+      Object.defineProperty(nextManifest.localization, relative, { value: nextOwned, enumerable: true, configurable: true, writable: true })
+    } else delete nextManifest.localization[relative]
+    // Include metadata-only transitions so recovery never infers unobserved ownership.
+    operations.push({ relative, kind: 'localization', content: plan.changed ? JSON.stringify(existing, null, 2) + '\n' : null })
+    if (plan.changed) written.push(relative)
+  }
+
+  const journalOperations = []
+  const seen = new Set()
+  for (const operation of operations) {
+    const absolute = await safeProjectPath(root, operation.relative)
+    if (seen.has(absolute.toLowerCase()) || inside(path.join(await fs.realpath(root), MANIFEST_DIR), absolute)) {
+      throw new StudioError('mod-studio/sync-target-conflict', 'Sync targets overlap or use the ownership metadata directory.')
+    }
+    seen.add(absolute.toLowerCase())
+    const before = snapshots.get(operation.relative)
+    if (await currentHash(absolute) !== before) throw new StudioError('mod-studio/sync-race', 'A sync target changed during preflight.')
+    journalOperations.push({ relative: operation.relative, section: operation.kind === 'localization' ? 'localization' : 'files',
+      before, after: operation.kind === 'remove' ? null : operation.content === null ? before : hashOf(operation.content) })
+  }
+  if (await currentHash(manifestFile) !== beforeManifestHash) throw new StudioError('mod-studio/sync-race', 'The manifest changed during preflight.')
+  await writeJsonFile(journalFile, { version: 1, id: nextManifest.syncTransaction, beforeManifestHash, operations: journalOperations, nextManifest })
+  for (let index = 0; index < operations.length; index += 1) {
+    const operation = operations[index]
+    const absolute = await safeProjectPath(root, operation.relative)
+    if (await currentHash(absolute) !== journalOperations[index].before) throw new StudioError('mod-studio/sync-race', 'A sync target changed after preflight.')
+    if (operation.kind === 'remove') await fs.rm(absolute, { force: true })
+    else if (operation.content !== null) await writeSyncFile(absolute, operation.content)
+  }
+  await writeJsonFile(manifestFile, nextManifest)
+  await fs.rm(journalFile, { force: true })
   return {
     at: new Date().toISOString(),
     written,
@@ -3032,7 +3244,7 @@ function createStore() {
         project = await inspectProject(root)
         scan = await scanProject(root, project.modId)
         project = await enrichProject(project, scan)
-        drafts = normalizeDrafts(await readJsonFile(path.join(DRAFTS_DIR, `${rootKey(root)}.json`), emptyDrafts()))
+        drafts = normalizeDrafts(await readJsonObject(path.join(DRAFTS_DIR, `${rootKey(root)}.json`), emptyDrafts()))
         await refreshManifest()
       } catch {
         root = null
@@ -3045,31 +3257,47 @@ function createStore() {
   }
 
   async function setProject(input) {
-    await ensureSourceConfigured()
+    const source = await ensureSourceConfigured()
     const target = await findProjectRoot(expandHome(input))
-    project = await inspectProject(target)
+    if (inside(source.root, target) || inside(target, source.root)) throw new StudioError('mod-studio/read-only-source', 'The mod project and game source must be separate directories.')
+    const nextProject = await inspectProject(target)
+    const nextScan = await scanProject(target, nextProject.modId)
+    const enriched = await enrichProject(nextProject, nextScan)
+    const nextDrafts = normalizeDrafts(await readJsonObject(path.join(DRAFTS_DIR, `${rootKey(target)}.json`), emptyDrafts()))
+    const nextManifest = await readManifest(target)
+    await writeJsonFile(GLOBAL_STATE, { root: target })
     root = target
-    scan = await scanProject(root, project.modId)
-    project = await enrichProject(project, scan)
-    drafts = normalizeDrafts(await readJsonFile(path.join(DRAFTS_DIR, `${rootKey(root)}.json`), emptyDrafts()))
-    await refreshManifest()
-    await writeJsonFile(GLOBAL_STATE, { root })
+    project = enriched
+    scan = nextScan
+    drafts = nextDrafts
+    manifest = nextManifest
+    lastSync = null
     return snapshot()
   }
 
   async function saveDrafts(value) {
     if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
-    drafts = normalizeDrafts(value)
-    await writeJsonFile(path.join(DRAFTS_DIR, `${rootKey(root)}.json`), drafts)
+    const next = normalizeDrafts(value)
+    await writeJsonFile(path.join(DRAFTS_DIR, `${rootKey(root)}.json`), next)
+    drafts = next
     return drafts
+  }
+
+  async function updateSource() {
+    if (project) project = { ...project, sourceArea: await sourceAreaRoot() }
   }
 
   async function rescan() {
     if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
-    scan = await scanProject(root, project?.modId)
-    project = await enrichProject(project, scan)
-    await refreshManifest()
-    return scan
+    const inspected = await inspectProject(root)
+    const nextScan = await scanProject(root, inspected.modId)
+    const nextProject = await enrichProject(inspected, nextScan)
+    const nextManifest = await readManifest(root)
+    // Publish one coherent scan/library snapshot only after every read succeeds.
+    project = nextProject
+    scan = nextScan
+    manifest = nextManifest
+    return snapshot()
   }
 
   async function sync(value) {
@@ -3094,17 +3322,17 @@ function createStore() {
   }
 
   async function clearProject() {
+    await fs.rm(GLOBAL_STATE, { force: true })
     root = null
     project = null
     scan = null
     drafts = emptyDrafts()
     lastSync = null
     manifest = { version: 1, files: {}, localization: {} }
-    await fs.rm(GLOBAL_STATE, { force: true }).catch(() => {})
     return snapshot()
   }
 
-  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge }
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -3325,8 +3553,8 @@ async function translateTexts(texts, cache) {
 
 async function translateLocalization(project, overwrite = false) {
   const modId = project.modId ?? 'Mod'
-  const zhsRoot = path.join(project.root, modId, 'localization', 'zhs')
-  const enRoot = path.join(project.root, modId, 'localization', 'en')
+  const zhsRoot = await safeProjectPath(project.root, path.join(modId, 'localization', 'zhs'))
+  const enRoot = await safeProjectPath(project.root, path.join(modId, 'localization', 'en'))
   const names = await fs.readdir(zhsRoot).catch(() => [])
   if (names.length === 0) throw new StudioError('mod-studio/not-found', `No localization files under ${modId}/localization/zhs.`)
   const cache = await readJsonFile(TRANSLATION_CACHE, {})
@@ -3336,11 +3564,11 @@ async function translateLocalization(project, overwrite = false) {
     const stat = await fs.stat(sourceFile).catch(() => null)
     if (!stat?.isFile()) continue
     const extension = path.extname(name).toLowerCase()
-    const targetFile = path.join(enRoot, name)
+    const targetFile = await safeProjectPath(project.root, path.relative(project.root, path.join(enRoot, name)))
     if (extension === '.json') {
       const source = await readJsonFile(sourceFile, null)
       if (!source || typeof source !== 'object' || Array.isArray(source)) continue
-      const target = await readJsonFile(targetFile, {})
+      const target = await readJsonObject(targetFile, {})
       const jobs = []
       let skipped = 0
       let copied = 0
@@ -3413,16 +3641,14 @@ async function translateLocalization(project, overwrite = false) {
 }
 
 async function writeQuickFile(root, relative, content) {
-  const absolute = path.join(root, relative)
-  if (!inside(root, absolute)) throw new StudioError('mod-studio/outside-project', 'Path leaves the project.')
-  try {
-    await fs.access(absolute)
-    throw new StudioError('mod-studio/exists', `File already exists: ${relative}`)
-  } catch (error) {
-    if (error instanceof StudioError) throw error
-  }
+  const absolute = await safeProjectPath(root, relative)
   await fs.mkdir(path.dirname(absolute), { recursive: true })
-  await fs.writeFile(absolute, content, 'utf8')
+  try {
+    await fs.writeFile(absolute, content, { encoding: 'utf8', flag: 'wx' })
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new StudioError('mod-studio/exists', `File already exists: ${relative}`)
+    throw error
+  }
   return relative
 }
 
@@ -3471,8 +3697,8 @@ async function serveAsset(root, request) {
   const relative = url.searchParams.get('path')
   if (!relative) return new Response('path is required', { status: 400 })
   const clean = relative.replace(/\\/g, '/').replace(/^\/+/, '')
-  const absolute = path.join(root, clean)
-  if (!inside(root, absolute)) return new Response('forbidden', { status: 403 })
+  let absolute
+  try { absolute = await safeProjectPath(root, clean) } catch { return new Response('forbidden', { status: 403 }) }
   const type = IMAGE_CONTENT_TYPES[path.extname(absolute).toLowerCase()]
   if (!type) return new Response('unsupported image type', { status: 400 })
   try {
@@ -3534,9 +3760,15 @@ export const inject = []
 
 export function apply(ctx) {
   const store = createStore()
-  ctx.effect(() => {
-    store.load().catch((error) => console.warn('[mod-studio] initial load failed:', error?.message ?? error))
-  }, 'mod-studio: initial load')
+  const ready = store.load()
+  ready.catch((error) => console.warn('[mod-studio] initial load failed:', error?.message ?? error))
+  let requestQueue = Promise.resolve()
+  const serialize = (operation) => {
+    const result = requestQueue.then(operation)
+    requestQueue = result.catch(() => {})
+    return result
+  }
+  const projectActions = new Set(['clear-project', 'save-drafts', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'create-manager'])
 
   ctx.inject(['systemPrompt'], (scoped) => {
     if (!scoped.systemPrompt || typeof scoped.systemPrompt.context !== 'function') return
@@ -3564,17 +3796,23 @@ export function apply(ctx) {
         path: ROUTE,
         methods: ['POST'],
         requestBody: 'buffered',
-        fetch: async (request) => {
+        fetch: (request) => serialize(async () => {
           try {
             let body = {}
             const text = await request.text()
             if (text.trim() !== '') body = JSON.parse(text)
-            await store.load()
+            await ready
             const action = body?.action
+            if (projectActions.has(action) && body.projectRoot !== undefined && body.projectRoot !== store.snapshot().root) {
+              throw new StudioError('mod-studio/project-changed', 'The selected project changed. Reload before retrying.', 409)
+            }
             if (action === 'state') return json(200, { ok: true, ...summary(store) })
             if (action === 'source-state') return json(200, { ok: true, state: await readSourceState() })
-            if (action === 'source-configure') return json(200, { ok: true, state: await configureSource(body.path) })
-            if (action === 'source-clear') return json(200, { ok: true, state: await configureSource('') })
+            if (action === 'source-configure' || action === 'source-clear') {
+              const state = await configureSource(action === 'source-clear' ? '' : body.path)
+              await store.updateSource()
+              return json(200, { ok: true, state })
+            }
             if (action === 'source-list') return json(200, { ok: true, ...(await listSourceDirectory(body.path)) })
             if (action === 'source-read') return json(200, { ok: true, ...(await readSourceFile(body.path, body.offset, body.limit)) })
             if (action === 'source-search') return json(200, { ok: true, ...(await searchSource(body.query, body)) })
@@ -3591,8 +3829,8 @@ export function apply(ctx) {
               return json(200, { ok: true, drafts: saved })
             }
             if (action === 'scan') {
-              const scan = await store.rescan()
-              return json(200, { ok: true, scan })
+              await store.rescan()
+              return json(200, { ok: true, ...summary(store) })
             }
             if (action === 'sync') {
               const report = await store.sync(body.drafts)
@@ -3611,8 +3849,7 @@ export function apply(ctx) {
               const { project } = store.snapshot()
               if (!project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
               const relative = String(body.path ?? '').replace(/\\/g, '/').replace(/^\/+/, '')
-              const absolute = path.join(project.root, relative)
-              if (!inside(project.root, absolute)) throw new StudioError('mod-studio/outside-project', 'Path leaves the project.')
+              const absolute = await safeProjectPath(project.root, relative)
               if (/\.(docx?|pdf)$/i.test(relative)) {
                 const stat = await fs.stat(absolute).catch(() => null)
                 return json(200, {
@@ -3658,10 +3895,9 @@ export function apply(ctx) {
               const desired = localizationEntries(project, drafts)
               const written = []
               for (const [fileName, entries] of desired) {
-                const absolute = path.join(project.root, project.modId ?? 'Mod', 'localization', 'zhs', fileName)
-                if (!inside(project.root, absolute)) continue
-                const existing = await readJsonFile(absolute, {})
-                for (const [key, value] of entries) existing[key] = value
+                const absolute = await safeProjectPath(project.root, path.join(project.modId ?? 'Mod', 'localization', 'zhs', fileName))
+                const existing = await readJsonObject(absolute, {})
+                for (const [key, value] of entries) if (!Object.hasOwn(existing, key)) existing[key] = value
                 await writeJsonFile(absolute, existing)
                 written.push(`${project.modId ?? 'Mod'}/localization/zhs/${fileName}`)
               }
@@ -3693,7 +3929,7 @@ export function apply(ctx) {
           } catch (error) {
             return failure(error)
           }
-        },
+        }),
       }),
       'mod-studio: api route',
     )

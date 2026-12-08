@@ -154,6 +154,18 @@
 - 角色：RitsuLib 用 `Ironclad` 占位资源；BaseLib 在三个池都存在时生成 `PlaceholderCharacterModel`。
 - 生成后请在 Rider/VS Code 编译；游戏处于抢先体验，API 可能变化。
 
+## 1.0.3 修复与兼容说明
+
+- 工程请求串行处理，草稿保存绑定工程路径；切换工程前等待保存，旧请求不得写入新工程。
+- 同步写入与清理预先检查路径、目录链接和 JSON；游戏源码目录不得用作可写 mod 工程。
+- 所有权清单升级为 v2，本地化逐键记录内容哈希；用户改过的代码和词条保留并报告冲突。
+- 旧版清单只有词条键名，无法证明当前文本是否经过手改，因此保守报告 `legacy-localization-ownership`，不自动覆盖或删除这些词条。
+- 修复任意 Power 的动态变量索引、零基础伤害/格挡升级、同名悬浮提示字段引用。
+- 改名或生成目标存在冲突时，延期清理旧生成文件和旧本地化键，保留原产物。
+- 同步先持久化恢复日志，每个文件采用临时文件原子替换；中断后根据写入前后哈希恢复所有权。人工修改仍报告冲突，旧日志不得覆盖更新的清单。
+- 重新扫描一次性发布工程元数据、代码索引、内容库与清单；保留未保存草稿。切换工程清空上次同步报告。
+- 同步支持中断恢复，但不是跨文件回滚事务；外部编辑与同步同时发生仍需检查冲突报告。代码生成继续属于骨架生成，不替代游戏内编译和运行验证。
+
 ## 验证
 
 ```bash
@@ -161,6 +173,9 @@ node tools/mod-studio.test.mjs
 node tools/mod-studio.leiheng.test.mjs
 node tools/mod-studio.v3.test.mjs
 node tools/mod-studio.client.test.mjs
+node tools/mod-studio.sync-safety.test.mjs
+node tools/mod-studio.host-regressions.test.mjs
+node tools/mod-studio.client-races.test.mjs
 ```
 
 覆盖：RitsuLib fixture 全流程、BaseLib 工程解析与生成、关键词/动态变量库、关键词位置与升级差异、项目图片读取、本地化键、快速操作、客户端工厂/双语键/依赖检查。
