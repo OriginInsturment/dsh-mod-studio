@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -36,17 +37,29 @@ const pnpm = (args, cwd) => execFileSync(pnpmBin.command, [...pnpmBin.prefix, ..
 
 fs.mkdirSync(dist, { recursive: true })
 const packOutput = pnpm(['pack', '--pack-destination', dist], repo)
-const tarball = path.join(dist, `dsh-mod-studio-${version}.tgz`)
 const packedLine = packOutput.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.endsWith('.tgz')).pop()
-const packed = packedLine ? path.resolve(repo, packedLine) : tarball
-if (!fs.existsSync(packed)) throw new Error(`pack did not produce ${packed}`)
-const size = (fs.statSync(packed).size / 1024 / 1024).toFixed(2)
-console.log(`packed ${path.basename(packed)} (${size} MiB) for version ${version}`)
+const plain = packedLine ? path.resolve(repo, packedLine) : path.join(dist, `dsh-mod-studio-${version}.tgz`)
+if (!fs.existsSync(plain)) throw new Error(`pack did not produce ${plain}`)
+
+// pnpm skips reinstalling when the dependency spec is unchanged, so two commits
+// that keep the same version would leave the profile on stale files. The tarball
+// carries a content hash in its own name, which changes the spec every time.
+const digest = crypto.createHash('sha256').update(fs.readFileSync(plain)).digest('hex').slice(0, 10)
+const tarball = path.join(dist, `dsh-mod-studio-${version}-${digest}.tgz`)
+fs.rmSync(tarball, { force: true })
+fs.renameSync(plain, tarball)
+for (const entry of fs.readdirSync(dist)) {
+  if (!entry.startsWith(`dsh-mod-studio-${version}-`)) continue
+  if (path.join(dist, entry) === tarball) continue
+  fs.rmSync(path.join(dist, entry), { force: true })
+}
+const size = (fs.statSync(tarball).size / 1024 / 1024).toFixed(2)
+console.log(`packed ${path.basename(tarball)} (${size} MiB) for version ${version}`)
 
 if (!install) {
   console.log('')
   console.log('Install it into the profile with one of:')
-  console.log(`  plugin_manager install_bundle target=file:${packed.replace(/\\/g, '/')}`)
+  console.log(`  plugin_manager install_bundle target=file:${tarball.replace(/\\/g, '/')}`)
   console.log(`  node tools/deploy-local.mjs --install`)
   process.exit(0)
 }
@@ -55,7 +68,7 @@ const profileDir = process.env.DSH_PROFILE_DIR || path.join(process.env.DSH_HOME
 const profileFile = path.join(profileDir, 'package.json')
 if (!fs.existsSync(profileFile)) throw new Error(`profile not found: ${profileFile}`)
 const profile = readJson(profileFile)
-const spec = `file:${packed.replace(/\\/g, '/')}`
+const spec = `file:${tarball.replace(/\\/g, '/')}`
 if (profile.dependencies?.['dsh-mod-studio'] === spec) console.log('profile already points at this tarball')
 else {
   profile.dependencies = { ...profile.dependencies, 'dsh-mod-studio': spec }
@@ -74,3 +87,4 @@ const installedVersion = fs.existsSync(installed) ? readJson(installed).version 
 console.log(`profile now has dsh-mod-studio ${installedVersion}`)
 if (installedVersion !== version) throw new Error(`version mismatch: repo ${version}, profile ${installedVersion}`)
 console.log('reload the Studio page (and restart DSH for host-side changes) to pick it up')
+
