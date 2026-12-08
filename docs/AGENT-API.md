@@ -106,6 +106,14 @@ mod-studio concept-import "E:\...\夜暗.docx" --write --title 夜暗
 
 `import-presets` 会保存草稿；`preview-generation` 和 `parse-design` 不写工程文件。
 
+工程级动作（只在创作台界面提供的 HTTP 表面）：
+
+- `delete-character`：`{ className, drafts }`，级联删除角色及其三个池与池内预设，返回 `removed`、`references`（仍有手写引用的文件）与同步报告。
+- `compile-project`：`{ timeoutMs }`，执行 `dotnet build -t:Compile`，返回 `passed`、`errors[]`、`warnings[]` 与输出尾部；不触发 PostBuild 拷贝。
+- `pools`：`{ kind }`，列出该类型的池（含源码区里的原版池，`vanilla: true`）。
+- `create-pool`：`{ kind, className }`，在 `Scripts/Pools/` 生成一个池类。
+- `delete-pool`：`{ kind, className }`，原版池拒绝删除，仍被预设引用的池也拒绝删除。
+
 概念参考动作：
 
 - `concept`：读取当前工程的参考与 Markdown 摘要。
