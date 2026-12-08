@@ -358,6 +358,14 @@ window.__ModuleLoader__.load({
       'card.notImplemented': 'Draft only',
       'card.search': 'Search name, class, or description…',
       'card.rarityAll': 'All rarities',
+      'card.poolType': 'Pool type',
+      'card.poolAll': 'All pool types',
+      'card.poolCharacter': 'Character pool',
+      'card.poolColorless': 'Colorless pool',
+      'card.poolDerived': 'Derived / token pool',
+      'card.poolOther': 'Other custom pool',
+      'card.poolUnassigned': 'Unassigned',
+      'card.poolClass': 'Pool class',
       'card.typeAll': 'All types',
       'card.art': 'Card art',
       'card.framePreview': 'Frame preview',
@@ -530,6 +538,13 @@ window.__ModuleLoader__.load({
       'relic.createDraft': 'Create draft from this relic',
       'relic.search': 'Search relics…',
       'relic.allRarities': 'All rarities',
+      'relic.poolType': 'Relic pool type',
+      'relic.poolAll': 'All relic pools',
+      'relic.poolCharacter': 'Character relic pool',
+      'relic.poolShared': 'Shared relic pool',
+      'relic.poolEvent': 'Event / ancient relic pool',
+      'relic.poolOther': 'Other relic pool',
+      'relic.poolUnassigned': 'Unassigned',
       'relic.detail': 'Relic detail',
       'relic.count': '{count} relics',
       'relic.imported': 'Draft created. Rename the class for a new relic.',
@@ -950,6 +965,14 @@ window.__ModuleLoader__.load({
       'card.notImplemented': '仅草稿',
       'card.search': '搜索名称、类名或描述…',
       'card.rarityAll': '全部稀有度',
+      'card.poolType': '池类型',
+      'card.poolAll': '全部池',
+      'card.poolCharacter': '角色卡池',
+      'card.poolColorless': '无色卡池',
+      'card.poolDerived': '衍生 / Token 卡池',
+      'card.poolOther': '其他自定义卡池',
+      'card.poolUnassigned': '未分类',
+      'card.poolClass': '卡池类',
       'card.typeAll': '全部类型',
       'card.art': '卡图',
       'card.framePreview': '卡框预览',
@@ -1121,6 +1144,13 @@ window.__ModuleLoader__.load({
       'relic.createDraft': '从该类创建草稿',
       'relic.search': '搜索遗物…',
       'relic.allRarities': '全部稀有度',
+      'relic.poolType': '遗物池类型',
+      'relic.poolAll': '全部遗物池',
+      'relic.poolCharacter': '角色遗物池',
+      'relic.poolShared': '共享遗物池',
+      'relic.poolEvent': '事件 / 先古遗物池',
+      'relic.poolOther': '其他遗物池',
+      'relic.poolUnassigned': '未分类',
       'relic.detail': '遗物详情',
       'relic.count': '共 {count} 件',
       'relic.imported': '已创建草稿。若要生成新遗物，请改名。',
@@ -1263,8 +1293,13 @@ window.__ModuleLoader__.load({
     const CARD_TYPES = ['Attack', 'Skill', 'Power', 'Status', 'Curse', 'Quest']
     const CARD_RARITIES = ['Basic', 'Common', 'Uncommon', 'Rare', 'Ancient', 'Event', 'Token', 'Status', 'Curse', 'Quest']
     const CODE_KINDS = ['character', 'card', 'cardBase', 'relic', 'power', 'potion', 'event', 'enchantment', 'pool', 'relicPool', 'potionPool', 'manager', 'singleton', 'eventManager', 'other']
+    const CARD_POOL_KINDS = ['all', 'character', 'colorless', 'derived', 'other']
+    const RELIC_POOL_KINDS = ['all', 'character', 'shared', 'event', 'other']
     function codeKindLabel(t, kind) {
       return t(`code.kind.${kind}`) || String(kind)
+    }
+    function poolKindLabel(t, prefix, kind) {
+      return t(`${prefix}.pool${kind[0].toUpperCase()}${kind.slice(1)}`) || String(kind)
     }
     const CARD_TARGETS = ['AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'None', 'TargetedNoCreature', 'Osty']
     const POWER_TARGETS = ['card', 'AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'Osty']
@@ -4246,6 +4281,7 @@ window.__ModuleLoader__.load({
             h('span', { className: 'ms2-pill cost' }, `${cost} 费`),
             h('span', { className: `ms2-pill type-${card.type}` }, typeLabel(card.type)),
             h('span', { className: 'ms2-pill rarity' }, rarityLabel(card.rarity)),
+            card.pool ? h('span', { className: 'ms2-pill muted' }, card.pool) : null,
             h(StatusDot, { t, status }),
           ),
         ),
@@ -4290,6 +4326,7 @@ window.__ModuleLoader__.load({
         variableRows.length > 0 ? h('div', { className: 'ms2-varList' }, variableRows.map((entry, index) => h('span', { key: index, className: 'ms2-varPill', title: entry.label }, `${entry.label} `, h('strong', null, String(entry.value))))) : null,
         h('div', { className: 'ms2-kvs' },
           h('div', { className: 'ms2-kv' }, h('span', null, 'class'), h('code', { title: card.className }, card.className)),
+          h('div', { className: 'ms2-kv' }, h('span', null, t('card.poolClass')), h('code', { title: card.pool || '' }, card.pool || t('card.poolUnassigned'))),
           card.image ? h('div', { className: 'ms2-kv' }, h('span', null, t('card.art')), h('code', { title: card.image }, card.image)) : null,
           card.frame ? h('div', { className: 'ms2-kv' }, h('span', null, t('field.frame')), h('code', { title: card.frame }, card.frame)) : null,
           card.localizationKey ? h('div', { className: 'ms2-kv' }, h('span', null, t('card.localization')), h('code', { title: card.localizationKey }, card.localizationKey)) : null,
@@ -4315,6 +4352,8 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('')
       const [rarity, setRarity] = useState('all')
       const [type, setType] = useState('all')
+      const [poolKind, setPoolKind] = useState('all')
+      const [poolName, setPoolName] = useState('all')
       const [presetDraft, setPresetDraft] = useState(null)
       const [editing, setEditing] = useState(false)
       const [showUpgraded, setShowUpgraded] = useState(false)
@@ -4339,13 +4378,20 @@ window.__ModuleLoader__.load({
           ...entry, draw: entry.draw ?? entry.cards ?? 0, uid: `impl:${entry.className}`, implemented: true, enabled: true,
         })),
       ], [items, projectCards])
+      const cardPools = project.cardPools || []
+      const poolKindByClass = useMemo(() => new Map(cardPools.map((pool) => [pool.className, pool.kind])), [cardPools])
+      const poolKindFor = (card) => poolKindByClass.get(card.pool) || 'other'
+      const cardPoolOptions = cardPools.map((pool) => pool.className)
+      const cardPoolLabels = Object.fromEntries(cardPools.map((pool) => [pool.className, `${pool.className} · ${poolKindLabel(t, 'card', pool.kind)}`]))
       const filtered = useMemo(() => {
         const needle = query.trim().toLowerCase()
         return cards
           .filter((card) => (rarity === 'all' || card.rarity === rarity) && (type === 'all' || card.type === type))
-          .filter((card) => !needle || `${card.title} ${card.className} ${card.description || ''} ${card.descriptionPlain || ''} ${card.descriptionUpgraded || ''}`.toLowerCase().includes(needle))
+          .filter((card) => poolKind === 'all' || poolKindFor(card) === poolKind)
+          .filter((card) => poolName === 'all' || card.pool === poolName)
+          .filter((card) => !needle || `${card.title} ${card.className} ${card.pool || ''} ${card.description || ''} ${card.descriptionPlain || ''} ${card.descriptionUpgraded || ''}`.toLowerCase().includes(needle))
           .sort((left, right) => (RARITY_RANK[left.rarity] ?? 9) - (RARITY_RANK[right.rarity] ?? 9) || String(left.title || left.className).localeCompare(String(right.title || right.className), 'zh-CN'))
-      }, [cards, query, rarity, type])
+      }, [cards, query, rarity, type, poolKind, poolName, poolKindByClass])
       const current = cards.find((item) => item.uid === selected) || null
       useEffect(() => {
         if (selected && !cards.some((item) => item.uid === selected)) setSelected(null)
@@ -4496,10 +4542,18 @@ window.__ModuleLoader__.load({
               onNewPower: () => setPowerEditor({ value: newInlinePower(), applyTo: true }),
             })
             : h(React.Fragment, null,
+              h('div', { className: 'ms2-poolSummary' },
+                CARD_POOL_KINDS.slice(1).map((kind) => h('button', {
+                  key: kind, type: 'button', className: `ms2-poolChip${poolKind === kind ? ' is-active' : ''}`,
+                  onClick: () => setPoolKind(poolKind === kind ? 'all' : kind),
+                }, `${poolKindLabel(t, 'card', kind)} · ${cards.filter((card) => poolKindFor(card) === kind).length}`)),
+              ),
               h('div', { className: 'ms2-toolbar' },
                 h('div', { className: 'ms2-search' }, h(Icon, { name: 'search', size: 15 }), h('input', { className: 'ms2-input', placeholder: t('card.search'), value: query, onChange: (event) => setQuery(event.target.value) })),
                 h(SelectInput, { value: rarity, options: ['all', ...CARD_RARITIES], labels: { all: t('card.rarityAll'), ...RARITY_LABEL }, onChange: (event) => setRarity(event.target.value) }),
                 h(SelectInput, { value: type, options: ['all', ...CARD_TYPES], labels: { all: t('card.typeAll'), ...TYPE_LABEL }, onChange: (event) => setType(event.target.value) }),
+                h(SelectInput, { value: poolKind, options: CARD_POOL_KINDS, labels: Object.fromEntries(CARD_POOL_KINDS.map((kind) => [kind, poolKindLabel(t, 'card', kind)])), onChange: (event) => setPoolKind(event.target.value) }),
+                cardPoolOptions.length > 0 ? h(SelectInput, { value: poolName, options: ['all', ...cardPoolOptions], labels: { all: t('card.poolAll'), ...cardPoolLabels }, onChange: (event) => setPoolName(event.target.value) }) : null,
                 h('span', { className: 'ms2-toolbarLabel' }, t('card.libraryUpgrade')),
                 h('div', { className: 'ms2-segmented' },
                   h('button', { type: 'button', className: showUpgraded ? '' : 'is-active', onClick: () => setShowUpgraded(false) }, t('card.upgradeBefore')),
@@ -4876,6 +4930,8 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
       const [rarity, setRarity] = useState('all')
+      const [poolKind, setPoolKind] = useState('all')
+      const [poolName, setPoolName] = useState('all')
       const [presetDraft, setPresetDraft] = useState(null)
       const [editing, setEditing] = useState(false)
       const [variableEditor, setVariableEditor] = useState(null)
@@ -4887,13 +4943,20 @@ window.__ModuleLoader__.load({
         ...items.map((item) => ({ ...newRelic(), ...item, image: item.image || item.icon || '', isDraft: true })),
         ...projectRelics.filter((entry) => !draftClasses.has(entry.className)).map((entry) => ({ ...entry, uid: `impl:${entry.className}`, isDraft: false })),
       ], [items, projectRelics])
+      const relicPools = project.relicPools || []
+      const poolKindByClass = useMemo(() => new Map(relicPools.map((pool) => [pool.className, pool.kind])), [relicPools])
+      const poolKindFor = (relic) => poolKindByClass.get(relic.pool) || 'other'
+      const relicPoolOptions = relicPools.map((pool) => pool.className)
+      const relicPoolLabels = Object.fromEntries(relicPools.map((pool) => [pool.className, `${pool.className} · ${poolKindLabel(t, 'relic', pool.kind)}`]))
       const filtered = useMemo(() => {
         const needle = query.trim().toLowerCase()
         return relics
           .filter((relic) => rarity === 'all' || relic.rarity === rarity)
-          .filter((relic) => !needle || `${relic.title} ${relic.className} ${relic.description || ''} ${relic.descriptionPlain || ''}`.toLowerCase().includes(needle))
+          .filter((relic) => poolKind === 'all' || poolKindFor(relic) === poolKind)
+          .filter((relic) => poolName === 'all' || relic.pool === poolName)
+          .filter((relic) => !needle || `${relic.title} ${relic.className} ${relic.pool || ''} ${relic.description || ''} ${relic.descriptionPlain || ''}`.toLowerCase().includes(needle))
           .sort((left, right) => (RARITY_RANK[left.rarity] ?? 9) - (RARITY_RANK[right.rarity] ?? 9) || String(left.title).localeCompare(String(right.title), 'zh-CN'))
-      }, [relics, query, rarity])
+      }, [relics, query, rarity, poolKind, poolName, poolKindByClass])
       const current = relics.find((item) => item.uid === selected) || null
       useEffect(() => { if (selected && !relics.some((item) => item.uid === selected)) setSelected(null) }, [relics, selected])
       useEffect(() => { if (!selected && filtered.length > 0) setSelected(filtered[0].uid) }, [filtered, selected])
@@ -4965,9 +5028,17 @@ window.__ModuleLoader__.load({
         mode === 'preset' && presetDraft
           ? h(RelicPresetForm, { t, draft: presetDraft, setDraft: setPresetDraft, project, images, variables: drafts.variables, tips: drafts.tips, onNewVariable: () => setVariableEditor({ value: newVariableDraft() }), onNewTip: () => setTipEditor({ value: newTipDraft(project.modId) }), onSave: save, onCancel: () => { setMode('library'); setPresetDraft(null) }, editing })
           : h(React.Fragment, null,
+            h('div', { className: 'ms2-poolSummary' },
+              RELIC_POOL_KINDS.slice(1).map((kind) => h('button', {
+                key: kind, type: 'button', className: `ms2-poolChip${poolKind === kind ? ' is-active' : ''}`,
+                onClick: () => setPoolKind(poolKind === kind ? 'all' : kind),
+              }, `${poolKindLabel(t, 'relic', kind)} · ${relics.filter((relic) => poolKindFor(relic) === kind).length}`)),
+            ),
             h('div', { className: 'ms2-toolbar' },
               h('div', { className: 'ms2-search' }, h(Icon, { name: 'search', size: 15 }), h('input', { className: 'ms2-input', placeholder: t('relic.search'), value: query, onChange: (event) => setQuery(event.target.value) })),
               h(SelectInput, { value: rarity, options: ['all', ...RELIC_RARITIES], labels: { all: t('relic.allRarities'), ...RARITY_LABEL }, onChange: (event) => setRarity(event.target.value) }),
+              h(SelectInput, { value: poolKind, options: RELIC_POOL_KINDS, labels: Object.fromEntries(RELIC_POOL_KINDS.map((kind) => [kind, poolKindLabel(t, 'relic', kind)])), onChange: (event) => setPoolKind(event.target.value) }),
+              relicPoolOptions.length > 0 ? h(SelectInput, { value: poolName, options: ['all', ...relicPoolOptions], labels: { all: t('relic.poolAll'), ...relicPoolLabels }, onChange: (event) => setPoolName(event.target.value) }) : null,
             ),
             h('div', { className: 'ms2-library' },
               h('div', { className: 'ms2-relicGrid' }, filtered.length === 0 ? h(Empty, { t }) : filtered.map((relic) => h('button', {
@@ -4991,6 +5062,7 @@ window.__ModuleLoader__.load({
                   h('p', { className: 'ms2-desc' }, plainRelicText(current) ? h(RichText, { text: richRelicText(current) }) : '—'),
                   current.flavor ? h('p', { className: 'ms2-flavor' }, `“${current.flavor}”`) : null,
                   h('div', { className: 'ms2-kvs' },
+                    current.pool ? h('div', { className: 'ms2-kv' }, h('span', null, t('relic.poolType')), h('code', null, current.pool)) : null,
                     current.image ? h('div', { className: 'ms2-kv' }, h('span', null, t('relic.icon')), h('code', null, current.image)) : null,
                     current.localizationKey ? h('div', { className: 'ms2-kv' }, h('span', null, t('card.localization')), h('code', null, current.localizationKey)) : null,
                     current.file ? h('div', { className: 'ms2-kv' }, h('span', null, t('card.sourceCode')), h('code', null, `${current.file}:${current.line}`)) : null,
@@ -6279,6 +6351,10 @@ window.__ModuleLoader__.load({
 .ms2-chip:hover{color:#fff;background:linear-gradient(135deg,#6a5cff,#3f8cff);border-color:transparent;}
 .ms2-chip.is-active{color:#fff;background:linear-gradient(135deg,#3f8cff,#2f8f5b);border-color:transparent;font-weight:600;}
 .ms2-toggleChip{font-size:12px;}
+.ms2-poolSummary{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 2px;}
+.ms2-poolChip{border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;padding:4px 10px;cursor:pointer;}
+.ms2-poolChip:hover{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);}
+.ms2-poolChip.is-active{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 18%,var(--dsw-alias-bg-layer-1));border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);color:var(--dsw-alias-label-primary);}
 .ms2-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto;}
 .ms2-toolbar.compact{gap:6px;}
 .ms2-search{position:relative;display:flex;align-items:center;flex:1 1 260px;max-width:420px;}

@@ -782,11 +782,13 @@ function parseCardFields(block, item, project) {
   const resolvedType = type || (damage > 0 ? 'Attack' : 'Skill')
   const starterAttribute = (item.attributes || []).join(' ')
   const starterMatch = /RegisterCharacterStarterCard\(\s*typeof\([^)]*\)\s*(?:,\s*(\d+))?\s*\)/.exec(starterAttribute)
+  const pool = /\[(?:Pool|RegisterCard)\(typeof\(([A-Za-z_]\w*)\)\)\]/.exec(starterAttribute)?.[1] ?? null
   return {
     cost,
     costUpgrade,
     costX,
     type: resolvedType,
+    pool,
     keywords,
     upgradeKeywordsAdded,
     upgradeKeywordsRemoved,
@@ -814,8 +816,15 @@ function parseCardFields(block, item, project) {
   }
 }
 
-function parseRelicFields(block, item, project) {
-  const modId = project.modId || 'Mod'
+function parsePoolFields(block) {
+  return {
+    poolColorless: /IsColorless\s*=>\s*true/.test(block),
+    poolShared: /RegisterShared(?:Card|Relic|Potion)Pool|IsShared\s*=>\s*true/.test(block),
+    poolList: /TypeList(?:Card|Relic|Potion)PoolModel/.test(block),
+  }
+}
+
+function parseRelicFields(block, item, project) {  const modId = project.modId || 'Mod'
   const rarity = /RelicRarity\.([A-Za-z]+)/.exec(block)?.[1] ?? null
   const pool = /(?:\[(?:Pool|RegisterRelic)\(typeof\(([A-Za-z_]\w*)\)\)\])/.exec((item.attributes || []).join(' '))?.[1] ?? null
   const cards = firstNumber(block, [/new\s+CardsVar\(\s*(\d+(?:\.\d+)?)/])
@@ -1842,6 +1851,31 @@ function decorateEntry(category, item, extra, localized, project, images, keywor
 async function enrichProject(project, scan) {
   const items = scan?.items ?? []
   const contentItems = items.filter((item) => !item.isGenerated)
+  const itemByName = new Map(items.map((item) => [item.className, item]))
+  const poolAttribute = (item) => /\[(?:Pool|RegisterCard|RegisterRelic)\(typeof\(([A-Za-z_]\w*)\)\)\]/.exec((item.attributes || []).join(' '))?.[1] ?? null
+  const inheritedPool = (item, ownField) => {
+    if (item?.[ownField]) return item[ownField]
+    const own = poolAttribute(item)
+    if (own) return own
+    let current = itemByName.get(item?.base)
+    const seen = new Set()
+    while (current && !seen.has(current.className)) {
+      seen.add(current.className)
+      const inherited = poolAttribute(current)
+      if (inherited) return inherited
+      current = itemByName.get(current.base)
+    }
+    return null
+  }
+  const characterPools = contentItems.filter((item) => item.kind === 'character' && !item.abstract)
+  const characterCardPools = new Set(characterPools.map((item) => item.cardPool).filter(Boolean))
+  const characterRelicPools = new Set(characterPools.map((item) => item.relicPool).filter(Boolean))
+  const poolItems = items.filter((item) => ['pool', 'relicPool', 'potionPool'].includes(item.kind))
+  const cardPoolName = (card) => inheritedPool(card, 'pool')
+  const cardItems = items.filter((item) => item.kind === 'card' && !item.abstract)
+    .map((item) => ({ ...item, pool: cardPoolName(item) || project.cardPool || '' }))
+  const relicItems = items.filter((item) => item.kind === 'relic' && !item.abstract)
+    .map((item) => ({ ...item, pool: inheritedPool(item, 'pool') || project.relicPool || '' }))
   const abstractOf = (kind) => contentItems.find((item) => item.kind === kind && item.abstract)?.className ?? null
   const cardBase = items.find((item) => item.kind === 'cardBase')?.className
     ?? abstractOf('card')
@@ -1865,15 +1899,47 @@ async function enrichProject(project, scan) {
 
   const decorate = (category, item, extra) => decorateEntry(category, item, extra, localized, decoratedProject, images, keywordMap)
 
-  const cards = contentItems
-    .filter((item) => item.kind === 'card' && !item.abstract)
+  const cards = cardItems
     .map((item) => decorate('cards', item, {}))
     .sort((left, right) => String(left.title).localeCompare(String(right.title), 'zh-CN'))
 
-  const relics = contentItems
-    .filter((item) => item.kind === 'relic' && !item.abstract)
+  const relics = relicItems
     .map((item) => decorate('relics', item, {}))
     .sort((left, right) => String(left.title).localeCompare(String(right.title), 'zh-CN'))
+
+  const cardPoolNames = [...new Set([
+    ...poolItems.filter((item) => item.kind === 'pool').map((item) => item.className),
+    ...cards.map((card) => card.pool).filter(Boolean),
+  ])]
+  const relicPoolNames = [...new Set([
+    ...poolItems.filter((item) => item.kind === 'relicPool').map((item) => item.className),
+    ...relics.map((relic) => relic.pool).filter(Boolean),
+  ])]
+  const poolInfo = (name) => poolItems.find((item) => item.className === name) || null
+  const cardPoolKind = (name) => {
+    if (characterCardPools.has(name)) return 'character'
+    if (poolInfo(name)?.poolColorless || /Colorless|Neutral/i.test(name)) return 'colorless'
+    if (/Token|Derived|Status|Curse|Quest|Special|Generated/i.test(name)) return 'derived'
+    const cardsInPool = cards.filter((card) => card.pool === name)
+    if (cardsInPool.length > 0 && cardsInPool.every((card) => ['Token', 'Status', 'Curse', 'Quest'].includes(card.rarity))) return 'derived'
+    return 'other'
+  }
+  const relicPoolKind = (name) => {
+    if (characterRelicPools.has(name)) return 'character'
+    if (poolInfo(name)?.poolShared || /Shared|Common|Colorless/i.test(name)) return 'shared'
+    if (/Event|Ancient|Boss|Shop/i.test(name)) return 'event'
+    return 'other'
+  }
+  const cardPools = cardPoolNames.map((name) => ({
+    className: name,
+    kind: cardPoolKind(name),
+    count: cards.filter((card) => card.pool === name).length,
+  })).sort((left, right) => ['character', 'colorless', 'derived', 'other'].indexOf(left.kind) - ['character', 'colorless', 'derived', 'other'].indexOf(right.kind) || left.className.localeCompare(right.className))
+  const relicPools = relicPoolNames.map((name) => ({
+    className: name,
+    kind: relicPoolKind(name),
+    count: relics.filter((relic) => relic.pool === name).length,
+  })).sort((left, right) => ['character', 'shared', 'event', 'other'].indexOf(left.kind) - ['character', 'shared', 'event', 'other'].indexOf(right.kind) || left.className.localeCompare(right.className))
 
   const powers = contentItems
     .filter((item) => item.kind === 'power' && !item.abstract)
@@ -1916,6 +1982,8 @@ async function enrichProject(project, scan) {
     events,
     enchantments,
     characters,
+    cardPools,
+    relicPools,
     powerNamespaces: Object.fromEntries(powers.map((power) => [power.className, power.namespace])),
     keywordLibrary,
     keywordOrder: KEYWORD_ORDER,
@@ -2056,6 +2124,7 @@ async function scanProject(root, modId = null) {
     else if (item.kind === 'event') Object.assign(item, parseEventFields(block, item))
     else if (item.kind === 'enchantment') Object.assign(item, parseEnchantmentFields(block, item, context))
     else if (item.kind === 'character') Object.assign(item, parseCharacterFields(block, item, context))
+    else if (item.kind === 'pool' || item.kind === 'relicPool' || item.kind === 'potionPool') Object.assign(item, parsePoolFields(block))
     delete item.block
   }
 
