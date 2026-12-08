@@ -16,12 +16,16 @@ test('self-contained package starts from an unrelated directory without DSH', as
   const installed = path.join(home, 'installed')
   await cp(path.join(root, 'dist/plugin'), installed, { recursive: true })
   const manifest = JSON.parse(await readFile(path.join(installed, 'mcp.json'), 'utf8'))
+  // Codex's portable plugin loader rejects the whole file without this schema.
+  assert.equal(manifest.$schema, 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json')
   assert.equal(manifest.mcpServers['creation-studio'].command, 'node')
   const source = JSON.parse(await readFile(path.join(installed, 'upstream.json'), 'utf8'))
   assert.equal(source.version, '1.0.21')
   assert.equal(source.commit.length, 40)
   const client = new Client({ name: 'packaged-studio-test', version: '1.0.0' })
-  const transport = new StdioClientTransport({ command: process.execPath, args: [path.join(installed, 'server.mjs'), '--workspace', home], cwd: installed, env: { ...process.env, DSH_HOME: path.join(home, 'unused-dsh') }, stderr: 'pipe' })
+  const declaration = manifest.mcpServers['creation-studio']
+  const expand = value => value.replaceAll('${PLUGIN_ROOT}', installed)
+  const transport = new StdioClientTransport({ command: process.execPath, args: declaration.args.map(expand), cwd: expand(declaration.cwd), env: { ...process.env, STUDIO_WORKSPACE: home, DSH_HOME: path.join(home, 'unused-dsh') }, stderr: 'pipe' })
   try {
     await client.connect(transport)
     const state = await client.callTool({ name: 'mod_studio', arguments: { action: 'status' } })

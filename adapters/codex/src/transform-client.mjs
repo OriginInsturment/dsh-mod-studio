@@ -1,3 +1,5 @@
+import { studioName } from './branding.mjs'
+
 function replaceOne(source, pattern, replacement, label) {
   let count = 0
   const output = source.replace(pattern, (...args) => { count++; return typeof replacement === 'function' ? replacement(...args) : replacement })
@@ -26,7 +28,7 @@ export function transformClient(input) {
     "import { studioElement as h, callStudio, imageToken } from './client-bridge.mjs'",
     'const { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } = React',
     body,
-    "zh.title = 'master · 塔2创作台'; en.title = 'master · StS2 Creation Studio'",
+    `zh.title = ${JSON.stringify(studioName)}; en.title = 'Slay the Spire 2 Creation Studio'`,
     "zh['noProject.body'] = '选择包含 project.godot 和 .csproj 的文件夹。草稿保存在当前工作区；按下「同步到代码」后才写入工程。'",
     "en['noProject.body'] = 'Choose the folder containing project.godot and .csproj. Drafts are saved in this workspace; explicit Sync writes code to the project.'",
     'export { StudioDirectoryPanel, zh, en }',

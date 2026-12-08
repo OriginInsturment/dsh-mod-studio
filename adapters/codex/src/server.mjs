@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
+import { studioName, studioVersion, studioIcons } from './branding.mjs'
 
 export const UI_URI = 'ui://dsh-mod-studio/panel.html'
 const READ_ACTIONS = ['status', 'defaults', 'docs', 'parse', 'import', 'preview', 'sync', 'drafts', 'knowledge']
@@ -10,15 +11,15 @@ function result(data, text = '', isError = false) {
   return { structuredContent: data, content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) }
 }
 export function createServer({ studio, html }) {
-  const server = new McpServer({ name: 'dsh-mod-studio-codex', version: '0.1.1' })
+  const server = new McpServer({ name: 'dsh-mod-studio-codex', version: studioVersion, icons: studioIcons })
   const failure = error => result({ ok: false, error: { code: error.code || 'studio-codex/request', message: error.message } }, error.message, true)
-  registerAppResource(server, 'master · 塔2创作台', UI_URI, {
+  registerAppResource(server, studioName, UI_URI, {
     mimeType: RESOURCE_MIME_TYPE,
     _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } },
   }, async () => ({ contents: [{ uri: UI_URI, mimeType: RESOURCE_MIME_TYPE, text: html,
     _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } } }] }))
   registerAppTool(server, 'open_creation_studio', {
-    title: 'master · 塔2创作台',
+    title: studioName,
     description: 'Open the original Creation Studio UI in Codex. Edit designs and drafts, preview generated code and explicitly synchronize new Mod projects.',
     inputSchema: z.object({}).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },

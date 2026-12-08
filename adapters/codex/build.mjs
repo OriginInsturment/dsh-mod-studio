@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { build } from 'esbuild'
 import { transformClient } from './src/transform-client.mjs'
+import { studioName, studioIconSvg } from './src/branding.mjs'
 
 const here = fileURLToPath(new URL('./', import.meta.url))
 const sourceRoot = path.resolve(here, '../..')
@@ -24,7 +25,7 @@ await writeFile(path.join(here, '.build', 'panel-upstream.mjs'), transformed.rep
 const panel = await build({ entryPoints: [path.join(here, 'src/panel.mjs')], bundle: true, write: false, platform: 'browser', format: 'iife', target: 'es2022', define: { 'process.env.NODE_ENV': '"production"' } })
 const javascript = panel.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')
 await writeFile(path.join(output, 'panel.html'),
-  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>master · 塔2创作台</title><style>html,body,#studio{margin:0;width:100%;min-height:740px;background:#101117;color:#ececf1;font:14px system-ui}*{box-sizing:border-box}body{overflow:auto}a{color:inherit}</style></head><body><main id="studio"></main><script>' + javascript + '</script></body></html>')
+  '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + studioName + '</title><style>html,body,#studio{margin:0;width:100%;min-height:740px;background:#101117;color:#ececf1;font:14px system-ui}*{box-sizing:border-box}body{overflow:auto}a{color:inherit}</style></head><body><main id="studio"></main><script>' + javascript + '</script></body></html>')
 await build({ entryPoints: [path.join(here, 'src/main.mjs')], outfile: path.join(output, 'server.mjs'), bundle: true, platform: 'node', format: 'esm', target: 'node22', external: ['./vendor/*'], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } })
 for (const entry of ['index.js', 'client.js', 'semantic.js', 'design.js', 'scaffold.js', 'package.json', 'assets', 'knowledge', 'bin', 'LICENSE', 'NOTICE.md']) {
   await cp(path.join(sourceRoot, entry), path.join(output, 'vendor', entry), { recursive: true })
@@ -34,8 +35,10 @@ for (const entry of ['plugin.json', 'LICENSE', 'NOTICE.md', 'upstream.json']) {
   await cp(path.join(origin, entry), path.join(output, entry))
 }
 const pluginRootToken = '$' + '{PLUGIN_ROOT}'
+await mkdir(path.join(output, 'assets'), { recursive: true })
+await writeFile(path.join(output, 'assets', 'cards.svg'), studioIconSvg + '\n')
 const args = [pluginRootToken + '/server.mjs', ...(workspace ? ['--workspace', workspace] : [])]
-await writeFile(path.join(output, 'mcp.json'), json({ mcpServers: { 'creation-studio': { type: 'stdio', command: 'node', args, cwd: pluginRootToken } } }))
+await writeFile(path.join(output, 'mcp.json'), json({ $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', mcpServers: { 'creation-studio': { type: 'stdio', command: 'node', args, cwd: pluginRootToken } } }))
 const marketplace = JSON.parse(await readFile(path.join(here, 'marketplace.json'), 'utf8'))
 await mkdir(path.join(here, 'dist', '.agents', 'plugins'), { recursive: true })
 await writeFile(path.join(here, 'dist', '.agents', 'plugins', 'marketplace.json'), json(marketplace))

@@ -1,7 +1,8 @@
 import { App } from '@modelcontextprotocol/ext-apps'
 import { createElement, useEffect, useState } from 'react'
+import { studioName, studioVersion } from './branding.mjs'
 
-export const app = new App({ name: 'master · 塔2创作台', version: '0.1.1' })
+export const app = new App({ name: studioName, version: studioVersion })
 let imageRevision = 0
 
 export async function callTool(name, args) {

@@ -32,5 +32,13 @@ then rebuild, run tests and reinstall. Recording rejects core files that do
 not match the selected Git revision. DSH startup never triggers an automatic
 Codex adapter update. Keep contributions on a feature branch and submit a PR.
 
+To update an existing local installation after reviewing changes on your feature
+branch, run `npm ci` and `npm test`, then rebuild with the same absolute workspace
+and run `codex plugin add dsh-mod-studio-codex@master-studio-local` again. Preserve
+any local MCP environment settings, including excluded roots, when rebuilding.
+The marketplace registration is needed only once. Reload the plugin or open a
+new chat to load the updated tools. A Git push updates the branch and its open
+PR; it does not update installed plugin copies.
+
 Code retains the repository MIT license. Game artwork, Lucide icons and knowledge
 pages retain the distinct terms in the root `NOTICE.md`.
