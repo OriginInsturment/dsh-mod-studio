@@ -486,6 +486,7 @@ window.__ModuleLoader__.load({
       'power.icon': 'Small icon',
       'power.bigIcon': 'Big icon',
       'power.smartDescription': 'Smart description',
+      'power.remoteDescription': 'Remote description',
       'power.saveToLibrary': 'Add to power library',
       'power.editPreset': 'Edit preset',
       'power.createDraft': 'Create draft from this power',
@@ -1018,6 +1019,7 @@ window.__ModuleLoader__.load({
       'power.icon': '小图标',
       'power.bigIcon': '大图标',
       'power.smartDescription': '动态描述',
+      'power.remoteDescription': '联机描述',
       'power.saveToLibrary': '加入状态库',
       'power.editPreset': '编辑预设',
       'power.createDraft': '从该类创建草稿',
@@ -1177,6 +1179,7 @@ window.__ModuleLoader__.load({
         AnyAlly: '对一名友方单位',
         AnyPlayer: '对一名玩家',
         RandomEnemy: '对随机一名敌人',
+        Self: '对自身',
         Osty: '对奥斯提',
       })[target] || ''
     }
@@ -1801,7 +1804,7 @@ window.__ModuleLoader__.load({
         lines.push(`${target}造成{Damage:diff()}点伤害${times}。`)
       }
       if (card.hasBlock === true) {
-        const blockTarget = card.target === 'AllAllies' ? '使所有友方单位获得' : card.target === 'AnyAlly' ? '使一名友方单位获得' : '获得'
+        const blockTarget = card.target === 'AllAllies' ? '使所有友方单位获得' : card.target === 'AnyAlly' ? '使一名友方单位获得' : card.target === 'AnyPlayer' ? '使一名玩家获得' : '获得'
         lines.push(`${blockTarget}{Block:diff()}点[gold]格挡[/gold]。`)
       }
       if (Number(card.draw) > 0) lines.push('抽{Cards:diff()}张牌。')
@@ -2041,7 +2044,7 @@ window.__ModuleLoader__.load({
 
     function newPower() {
       return {
-        uid: uid(), enabled: true, className: 'NewPower', title: '新状态', description: '', smartDescription: '',
+        uid: uid(), enabled: true, className: 'NewPower', title: '新状态', description: '', smartDescription: '', remoteDescription: '',
         powerType: 'Buff', stackType: 'Counter', instanceType: 'None', icon: '', bigIcon: '',
       }
     }
@@ -2142,7 +2145,7 @@ window.__ModuleLoader__.load({
     function newInlinePower() {
       return {
         uid: uid(), enabled: true, className: `InlinePower${Date.now().toString(36).slice(-5)}`, title: '新状态', description: '',
-        smartDescription: '', powerType: 'Buff', stackType: 'Counter', instanceType: 'None', icon: '', bigIcon: '',
+        smartDescription: '', remoteDescription: '', powerType: 'Buff', stackType: 'Counter', instanceType: 'None', icon: '', bigIcon: '',
       }
     }
 
@@ -4236,6 +4239,7 @@ window.__ModuleLoader__.load({
             h(ImagePreview, { path: draft.bigIcon, emptyText: t('power.bigIcon') }),
             h(FieldRow, { label: t('field.description'), full: true }, h('textarea', { className: 'ms2-input ms2-textarea', rows: 4, value: draft.description || '', onChange: (event) => set({ description: event.target.value }) })),
             h(FieldRow, { label: t('power.smartDescription'), full: true }, h('textarea', { className: 'ms2-input ms2-textarea', rows: 3, value: draft.smartDescription || '', onChange: (event) => set({ smartDescription: event.target.value }) })),
+            h(FieldRow, { label: t('power.remoteDescription'), full: true }, h('textarea', { className: 'ms2-input ms2-textarea', rows: 3, value: draft.remoteDescription || '', onChange: (event) => set({ remoteDescription: event.target.value }) })),
             h('p', { className: 'ms2-hint' }, `${project.modId || 'Mod'}/localization/zhs/powers.json`),
             h(Check, { label: t('field.enabled'), checked: draft.enabled !== false, onChange: (value) => set({ enabled: value }) }),
             !isValidClass(draft.className) ? h('p', { className: 'ms2-errorText' }, t('card.invalidClass')) : null,
@@ -4274,7 +4278,7 @@ window.__ModuleLoader__.load({
       ], [items, projectPowers])
       const filtered = useMemo(() => {
         const needle = query.trim().toLowerCase()
-        return powers.filter((power) => !needle || `${power.title} ${power.className} ${power.description || ''} ${power.descriptionPlain || ''} ${power.smartDescriptionPlain || ''}`.toLowerCase().includes(needle))
+        return powers.filter((power) => !needle || `${power.title} ${power.className} ${power.description || ''} ${power.descriptionPlain || ''} ${power.smartDescriptionPlain || ''} ${power.remoteDescription || ''}`.toLowerCase().includes(needle))
           .sort((left, right) => String(left.title || left.className).localeCompare(String(right.title || right.className), 'zh-CN'))
       }, [powers, query])
       const current = powers.find((item) => item.uid === selected) || null
@@ -4339,6 +4343,7 @@ window.__ModuleLoader__.load({
                   )),
                   h('p', { className: 'ms2-desc' }, plainPowerText(current) ? h(RichText, { text: richPowerText(current) }) : '—'),
                   current.smartDescription ? h('div', { className: 'ms2-smart' }, h('strong', null, t('power.smartDescription')), h('p', null, h(RichText, { text: richPowerText(current, true) }))) : null,
+                  current.remoteDescription ? h('div', { className: 'ms2-smart' }, h('strong', null, t('power.remoteDescription')), h('p', null, h(RichText, { text: cleanRichText(String(current.remoteDescription).replace(/\{Amount\}/g, `[blue]${Number(current.amount) > 0 ? current.amount : 'X'}[/blue]`)) }))) : null,
                   h('div', { className: 'ms2-kvs' },
                     current.image ? h('div', { className: 'ms2-kv' }, h('span', null, t('power.icon')), h('code', null, current.image)) : null,
                     current.localizationKey ? h('div', { className: 'ms2-kv' }, h('span', null, t('card.localization')), h('code', null, current.localizationKey)) : null,
@@ -6426,3 +6431,4 @@ window.__ModuleLoader__.load({
     }
   },
 })
+

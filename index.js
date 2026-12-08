@@ -1011,21 +1011,29 @@ function readUpgradeKeywordRefs(block, keywordName_) {
   return [...new Set(refs)]
 }
 
-function localizationPrefixes(category, className, modId) {
+function localizationNamespacePrefix(project) {
+  const first = String(project?.namespace ?? '').split('.')[0].toUpperCase().replace(/[^A-Z0-9_]/g, '')
+  if (first) return first
+  return String(project?.modId ?? 'MOD').toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+}
+
+function localizationPrefixes(category, className, modId, namespace) {
   const mod = String(modId || 'MOD').toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+  const base = String(namespace ?? '').split('.')[0].toUpperCase().replace(/[^A-Z0-9_]/g, '') || mod
   const snake = snakeUpper(className)
   const cat = LOCALIZATION_CATEGORY[category] || 'CONTENT'
   return [
+    `${base}-${snake}`,
     `${mod}-${snake}`,
     `${mod}_${cat}_${snake}`,
     `${mod}_${snake}`,
-  ]
+  ].filter((prefix, index, all) => all.indexOf(prefix) === index)
 }
 
-function localizedValue(localized, category, className, modId, field) {
+function localizedValue(localized, category, className, project, field) {
   const file = LOCALIZATION_FILES[category]
   const entries = localized?.[file] ?? {}
-  for (const prefix of localizationPrefixes(category, className, modId)) {
+  for (const prefix of localizationPrefixes(category, className, project?.modId, project?.namespace)) {
     const value = entries[`${prefix}.${field}`]
     if (typeof value === 'string') return value
   }
@@ -1389,36 +1397,55 @@ function resolveGameText(raw, item, upgraded, rich = false) {
 }
 
 function fallbackCardText(item) {
+  const spec = cardSpec(item)
   const lines = []
-  if (item.hasAttack) {
-    const times = Number(item.hits) > 1 ? `${Number(item.hits) === 2 ? '两' : Number(item.hits) === 3 ? '三' : Number(item.hits)}次` : ''
-    lines.push(`${item.target === 'AllEnemies' ? '对所有敌人' : ''}造成{Damage:diff()}点伤害${times}。`)
+  if (spec.hasAttack) {
+    const times = spec.hits > 1 ? `${spec.hits}次` : ''
+    const target = spec.target === 'AllEnemies' ? '对所有敌人'
+      : spec.target === 'AllAllies' ? '对所有友方单位'
+        : spec.target === 'AnyAlly' ? '对一名友方单位'
+          : spec.target === 'AnyPlayer' ? '对一名玩家'
+            : spec.target === 'Self' ? '对自身'
+              : spec.target === 'Osty' ? '对奥斯提'
+                : spec.target === 'RandomEnemy' ? '对随机敌人' : ''
+    lines.push(`${target}造成{Damage:diff()}点伤害${times}。`)
   }
-  if (item.hasBlock) lines.push('获得{Block:diff()}点[gold]格挡[/gold]。')
-  if (Number(item.draw ?? item.cards) > 0) lines.push('抽{Cards:diff()}张牌。')
-  if (Number(item.energy) > 0) lines.push('获得{Energy:energyIcons()}。')
-  for (const power of item.powers || []) {
-    const name = String(power.name || '')
-    if (!name || !(Number(power.amount) > 0)) continue
-    const key = name.endsWith('Power') ? name : `${name}Power`
-    lines.push(`给予{${key}:diff()}层[gold]状态[/gold]。`)
+  if (spec.hasBlock) {
+    const target = spec.target === 'AllAllies' ? '使所有友方单位获得'
+      : spec.target === 'AnyAlly' ? '使一名友方单位获得'
+        : spec.target === 'AnyPlayer' ? '使一名玩家获得' : '获得'
+    lines.push(`${target}{Block:diff()}点[gold]格挡[/gold]。`)
+  }
+  if (spec.draw > 0) lines.push('抽{Cards:diff()}张牌。')
+  if (spec.energy > 0) lines.push('获得{Energy:energyIcons()}。')
+  for (const power of spec.powers) {
+    const target = power.target && power.target !== 'card' ? power.target : spec.target
+    const amount = `{${power.name}:diff()}`
+    const label = power.name.replace(/Power$/, '')
+    if (target === 'Self' || target === 'None') lines.push(`获得${amount}层[gold]${label}[/gold]。`)
+    else if (target === 'AllAllies') lines.push(`使所有友方单位获得${amount}层[gold]${label}[/gold]。`)
+    else if (target === 'AnyAlly') lines.push(`使一名友方单位获得${amount}层[gold]${label}[/gold]。`)
+    else if (target === 'AnyPlayer') lines.push(`使一名玩家获得${amount}层[gold]${label}[/gold]。`)
+    else lines.push(`给予${target === 'AllEnemies' ? '所有敌人' : target === 'RandomEnemy' ? '随机敌人' : '目标'}${amount}层[gold]${label}[/gold]。`)
+  }
+  for (const line of String(item.customText || '').split('\n')) {
+    if (line.trim()) lines.push(line.trim())
   }
   return lines.join('\n')
 }
 
 function fallbackRelicText(item) {
-  const value = Number(item.value) || Number(item.cards) || 0
-  if (item.effect === 'draw') return '每回合开始时，抽[blue]{Cards}[/blue]张牌。'
-  if (item.effect === 'energy') return '每回合开始时，获得{Energy:energyIcons()}。'
-  if (item.effect === 'block') return '每回合开始时，获得[blue]{Block}[/blue]点[gold]格挡[/gold]。'
-  if (item.effect === 'heal') return '战斗结束后，回复[blue]{Heal}[/blue]点生命。'
-  if (item.effect === 'maxhp') return '拾取时，最大生命值增加[blue]{MaxHp}[/blue]点。'
-  if (item.effect === 'gold') return '拾取时，获得[blue]{Gold}[/blue]枚金币。'
-  if (item.effect === 'power' && item.powerName) {
-    const key = item.powerName.endsWith('Power') ? item.powerName : `${item.powerName}Power`
-    return `每回合开始时，获得[blue]{${key}}[/blue]点[gold]状态[/gold]。`
+  const spec = relicSpec(item)
+  if (spec.effect === 'draw') return '每回合开始时，抽[blue]{Cards}[/blue]张牌。'
+  if (spec.effect === 'energy') return '每回合开始时，获得{Energy:energyIcons()}。'
+  if (spec.effect === 'block') return '每回合开始时，获得[blue]{Block}[/blue]点[gold]格挡[/gold]。'
+  if (spec.effect === 'heal') return '战斗结束后，回复[blue]{Heal}[/blue]点生命。'
+  if (spec.effect === 'maxhp') return '拾取时，最大生命值增加[blue]{MaxHp}[/blue]点。'
+  if (spec.effect === 'gold') return '拾取时，获得[blue]{Gold}[/blue]枚金币。'
+  if (spec.effect === 'power' && spec.powerName) {
+    return `每回合开始时，获得[blue]{${spec.powerName}}[/blue]点[gold]状态[/gold]。`
   }
-  return value > 0 ? '' : ''
+  return ''
 }
 
 function fallbackPotionText(item) {
@@ -1667,11 +1694,12 @@ function resolvedKeywords(item, upgraded, keywordMap) {
 }
 
 function decorateEntry(category, item, extra, localized, project, images, keywordMap) {
-  const localizedDescription = localizedValue(localized, category, item.className, project.modId, 'description')
+  const localizedDescription = localizedValue(localized, category, item.className, project, 'description')
   const fallback = category === 'cards' ? fallbackCardText(item) : category === 'relics' ? fallbackRelicText(item) : ''
   const rawDescription = localizedDescription || fallback
-  const rawSmartDescription = localizedValue(localized, category, item.className, project.modId, 'smartDescription')
-  const rawExtraText = category === 'enchantments' ? localizedValue(localized, category, item.className, project.modId, 'extraCardText') : ''
+  const rawSmartDescription = localizedValue(localized, category, item.className, project, 'smartDescription')
+  const rawRemoteDescription = localizedValue(localized, category, item.className, project, 'remoteDescription')
+  const rawExtraText = category === 'enchantments' ? localizedValue(localized, category, item.className, project, 'extraCardText') : ''
   const image = resolveProjectImage(project, images, extra.imageHint ?? item.portrait ?? item.icon ?? item.bigIcon, category, item.className)
   const background = category === 'characters' ? resolveCharacterBackground(project, images, item) : null
   const plainItem = {
@@ -1695,7 +1723,7 @@ function decorateEntry(category, item, extra, localized, project, images, keywor
   return {
     ...item,
     ...extra,
-    title: localizedValue(localized, category, item.className, project.modId, 'title') || item.className,
+    title: localizedValue(localized, category, item.className, project, 'title') || item.className,
     description: rawDescription,
     descriptionPlain: baseDescription,
     descriptionUpgraded: upgradedDescription,
@@ -1703,20 +1731,23 @@ function decorateEntry(category, item, extra, localized, project, images, keywor
     descriptionUpgradedRich: richUpgradedDescription,
     keywordsResolved: category === 'cards' ? resolvedKeywords(item, false, keywordMap) : [],
     keywordsUpgradedResolved: category === 'cards' ? resolvedKeywords(item, true, keywordMap) : [],
-    flavor: localizedValue(localized, category, item.className, project.modId, 'flavor'),
+    flavor: localizedValue(localized, category, item.className, project, 'flavor'),
     extraText: rawExtraText,
     extraTextRich: rawExtraText ? resolveGameText(rawExtraText, plainItem, false, true) : '',
     extraTextPlain: rawExtraText ? resolveGameText(rawExtraText, plainItem, false, false) : '',
     smartDescription: rawSmartDescription,
     smartDescriptionPlain: resolveGameText(rawSmartDescription, plainItem, false, false),
     smartDescriptionRich: resolveGameText(rawSmartDescription, plainItem, false, true),
+    remoteDescription: rawRemoteDescription,
+    remoteDescriptionPlain: resolveGameText(rawRemoteDescription, plainItem, false, false),
+    remoteDescriptionRich: resolveGameText(rawRemoteDescription, plainItem, false, true),
     image: image.path,
     imageResPath: image.resPath,
     imageExists: image.exists,
     backgroundImage: background?.path || item.backgroundImage || '',
     backgroundExists: Boolean(background?.exists) || Boolean(item.backgroundImage),
     category,
-    localizationKey: localizationPrefixes(category, item.className, project.modId)[0],
+    localizationKey: localizationPrefixes(category, item.className, project.modId, project.namespace)[0],
   }
 }
 
@@ -1959,7 +1990,7 @@ function numberField(draft, key, fallback = 0) {
 
 function localizedKey(project, category, className) {
   const mod = String(project.modId ?? 'MOD').toUpperCase().replace(/[^A-Z0-9_]/g, '_')
-  if (project.library === 'base') return `${mod}-${snakeUpper(className)}`
+  if (project.library === 'base') return `${localizationNamespacePrefix(project)}-${snakeUpper(className)}`
   return `${mod}_${category.toUpperCase()}_${snakeUpper(className)}`
 }
 
@@ -3072,22 +3103,25 @@ function localizationEntries(project, drafts) {
   }
   for (const card of drafts.cards.filter((entry) => entry.enabled !== false)) {
     const key = localizedKey(project, 'CARD', card.className)
-    const description = card.descriptionManual === true ? card.description : (card.description || generatedDraftDescription('cards', card))
+    const generated = generatedDraftDescription('cards', card)
+    const description = card.descriptionManual === true ? card.description : (generated || card.description)
     add('cards.json', `${key}.title`, card.title || card.className)
     add('cards.json', `${key}.description`, description || '')
   }
   for (const relic of drafts.relics.filter((entry) => entry.enabled !== false)) {
     const key = localizedKey(project, 'RELIC', relic.className)
-    const description = relic.descriptionManual === true ? relic.description : (relic.description || generatedDraftDescription('relics', relic))
+    const generated = generatedDraftDescription('relics', relic)
+    const description = relic.descriptionManual === true ? relic.description : (generated || relic.description)
     add('relics.json', `${key}.title`, relic.title || relic.className)
     add('relics.json', `${key}.description`, description || '')
-    add('relics.json', `${key}.flavor`, relic.flavor || '')
+    if (relic.flavor) add('relics.json', `${key}.flavor`, relic.flavor)
   }
   for (const power of (drafts.powers || []).filter((entry) => entry.enabled !== false)) {
     const key = localizedKey(project, 'POWER', power.className)
     add('powers.json', `${key}.title`, power.title || power.className)
     add('powers.json', `${key}.description`, power.description || '')
     if (power.smartDescription) add('powers.json', `${key}.smartDescription`, power.smartDescription)
+    if (power.remoteDescription) add('powers.json', `${key}.remoteDescription`, power.remoteDescription)
   }
   for (const potion of drafts.potions.filter((entry) => entry.enabled !== false)) {
     const key = localizedKey(project, 'POTION', potion.className)
@@ -3103,7 +3137,8 @@ function localizationEntries(project, drafts) {
     add('events.json', `${key}.title`, event.title || event.className)
     add('events.json', `${key}.description`, event.description || data.stages[0]?.description || '')
     for (const stage of data.stages) {
-      add('events.json', `${key}.pages.${stage.id}.description`, stage.description || '')
+      const pageDescription = stage.description || (stage.id === 'START' ? event.description : '')
+      add('events.json', `${key}.pages.${stage.id}.description`, pageDescription || '')
       for (const option of stage.options) {
         add('events.json', `${key}.pages.${stage.id}.options.${option.id}.title`, option.title || option.id)
         add('events.json', `${key}.pages.${stage.id}.options.${option.id}.description`, option.description || '')
@@ -4276,4 +4311,5 @@ export function apply(ctx) {
     )
   })
 }
+
 

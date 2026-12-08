@@ -75,7 +75,7 @@
 
 无法访问翻译服务时会报告失败条数，不会删除已有 en 文件。翻译会把 zhs 文本发送给第三方机器翻译服务（Google / MyMemory），仅用于生成 en 文件。
 
-## 卡牌库（1.0.8）
+## 卡牌库（1.0.9）
 
 - 稀有度与游戏 `CardRarity` 对齐：Basic / Common / Uncommon / Rare / Ancient / Event / Token / Status / Curse / Quest；不再使用 Special。筛选、排序、预设和生成代码同步使用这些值。
 - 稀有度卡框：Ancient 使用原版远古卡框，Quest 使用原版任务卡框，其余按类型；`banner` / `ancient-banner` 也从原版图集提取为插件内置素材。
@@ -212,6 +212,15 @@
 - RitsuLib 事件继续生成 ModEventTemplate / InitialOptionKey / ModOptionKey / SetEventState。
 - 两种库共用同一套事件页面/选项本地化键。
 
+## 1.0.9 本地化修复
+
+- BaseLib 本地化键改用命名空间第一段（例如 LEIHENG-TEST_CARD），不再误用 modId；保留旧 modId 键作为读取回退。
+- 卡牌/遗物在自动模式下重新生成描述，避免字段改动后写入旧描述；效果无法推导时保留原文本。
+- 遗物兼容旧的 cards 字段，正确生成抽牌描述；空风味文本不再写空键。
+- 状态预设新增 .remoteDescription 字段与本地化键。
+- 事件初始页没有单独文本时回退到事件故事，.pages.START.description 不再为空。
+- 补充卡牌目标/状态目标的自动描述，减少错误的目标文案。
+
 ## 验证
 
 ```bash
@@ -219,6 +228,7 @@ node tools/mod-studio.test.mjs
 node tools/mod-studio.leiheng.test.mjs
 node tools/mod-studio.v3.test.mjs
 node tools/mod-studio.client.test.mjs
+node tools/mod-studio.localization.test.mjs
 node tools/mod-studio.sync-safety.test.mjs
 node tools/mod-studio.host-regressions.test.mjs
 node tools/mod-studio.client-races.test.mjs
@@ -244,6 +254,8 @@ node tools/mod-studio.client-races.test.mjs
 - 卡框预览 PNG 已内置在插件 `assets/frames/` 中，版权归 Mega Crit，仅用于本地预览；插件移植后无需源码区也能显示。
 - 知识库文本整理自教程站点（CC BY-NC-SA 4.0），仅用于个人非商业 mod 开发参考。
 - 详见 [NOTICE.md](NOTICE.md)。
+
+
 
 
 
