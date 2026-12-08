@@ -75,7 +75,7 @@
 
 无法访问翻译服务时会报告失败条数，不会删除已有 en 文件。翻译会把 zhs 文本发送给第三方机器翻译服务（Google / MyMemory），仅用于生成 en 文件。
 
-## 卡牌库（1.0.5）
+## 卡牌库（1.0.6）
 
 - 稀有度与游戏 `CardRarity` 对齐：Basic / Common / Uncommon / Rare / Ancient / Event / Token / Status / Curse / Quest；不再使用 Special。筛选、排序、预设和生成代码同步使用这些值。
 - 稀有度卡框：Ancient 使用原版远古卡框，Quest 使用原版任务卡框，其余按类型；`banner` / `ancient-banner` 也从原版图集提取为插件内置素材。
@@ -200,6 +200,12 @@
 - 阶段背景图通过生成的 `SetEventState` 覆写 `Portrait` 纹理；背景场景与布局场景写入 `EventAssetProfile`，跨阶段场景切换需要自定义布局场景。
 - 已支持导入现有事件的背景、阶段和选项键；选项目标会从生成的 `Open<Page>()` 调用中解析。
 
+## 1.0.6 事件补丁
+
+- 修复生成事件在无阶段背景图时引用未声明 _currentPage 的问题；页面字段现在始终生成。
+- 事件背景解析不再被通用装饰器覆盖；导入事件可以读到 InitialPortraitPath。
+- 阶段背景图通过 SetEventState 切换 Portrait 纹理；无图事件只生成页面/选项代码。
+
 ## 验证
 
 ```bash
@@ -232,5 +238,7 @@ node tools/mod-studio.client-races.test.mjs
 - 卡框预览 PNG 已内置在插件 `assets/frames/` 中，版权归 Mega Crit，仅用于本地预览；插件移植后无需源码区也能显示。
 - 知识库文本整理自教程站点（CC BY-NC-SA 4.0），仅用于个人非商业 mod 开发参考。
 - 详见 [NOTICE.md](NOTICE.md)。
+
+
 
 

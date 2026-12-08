@@ -2791,10 +2791,9 @@ ${target}
   const assetProfile = assetFields.length
     ? `\n    public override EventAssetProfile AssetProfile => new(\n${assetFields.join(',\n')}\n    );\n`
     : ''
+  const pageField = `\n    private string _currentPage = ${csString(initial.id)};\n`
   const portraitCode = imageStages.length
     ? `
-    private string _currentPage = ${csString(initial.id)};
-
     protected override void SetEventState(LocString description, IEnumerable<EventOption> eventOptions)
     {
         base.SetEventState(description, eventOptions);
@@ -2831,7 +2830,7 @@ namespace ${project.namespace ?? 'ModStudio.Generated'};
 
 [RegisterActEvent(typeof(${act}))]
 public sealed class ${className} : ModEventTemplate
-{${assetProfile}${portraitCode}
+{${assetProfile}${pageField}${portraitCode}
     protected override IReadOnlyList<EventOption> GenerateInitialOptions() => [
 ${initialOptions}
     ];
