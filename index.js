@@ -90,6 +90,7 @@ const VARIABLE_LABELS = {
 }
 
 const KINDS = ['character', 'cards', 'relics', 'powers', 'potions', 'events', 'enchantments']
+const CODE_KINDS = ['character', 'card', 'cardBase', 'relic', 'power', 'potion', 'event', 'enchantment', 'pool', 'relicPool', 'potionPool', 'manager', 'singleton', 'eventManager', 'other']
 
 const KNOWLEDGE_TOPICS = new Set([
   'basics',
@@ -1936,13 +1937,15 @@ function classify(item) {
   if (/RegisterPotion\b|ModPotionTemplate|CustomPotionModel/.test(attrs) || /ModPotionTemplate|CustomPotionModel/.test(item.base)) return 'potion'
   if (/RegisterEnchantment\b|ModEnchantmentTemplate|CustomEnchantmentModel/.test(attrs) || /ModEnchantmentTemplate|CustomEnchantmentModel/.test(item.base)) return 'enchantment'
   if (/RegisterActEvent\b|RegisterSharedEvent\b|ModEventTemplate|CustomEventModel/.test(attrs) || /ModEventTemplate|CustomEventModel/.test(item.base)) return 'event'
+  if (/Event(?:Manager|Hook|Trigger|System|Bus)|(?:Hook|Trigger)(?:Manager|Action|Handler|System)/i.test(item.className)) return 'eventManager'
+  if (/Manager|Registry|Service|System/.test(item.className)) return 'manager'
   if (/RegisterSingleton\b|HookedSingletonModel|RunModel|SingletonModel/.test(attrs) || /HookedSingletonModel|RunModel|SingletonModel/.test(item.base)) {
-    return /Event|Hook|Trigger/i.test(item.className) ? 'eventManager' : 'singleton'
+    return 'singleton'
   }
   if (/CustomCardPoolModel|CardPoolModel/.test(item.base)) return 'pool'
   if (/CustomRelicPoolModel|RelicPoolModel/.test(item.base)) return 'relicPool'
   if (/CustomPotionPoolModel|PotionPoolModel/.test(item.base)) return 'potionPool'
-  if (/Manager|Registry|Service|System/.test(item.className)) return 'manager'
+  if (/Manager|Registry|Service|System/.test(item.base)) return 'manager'
   return 'other'
 }
 
@@ -2057,6 +2060,7 @@ async function scanProject(root, modId = null) {
   }
 
   const finalCounts = Object.create(null)
+  for (const kind of CODE_KINDS) finalCounts[kind] = 0
   for (const item of items) finalCounts[item.kind] = (finalCounts[item.kind] ?? 0) + 1
   return {
     items,

@@ -160,14 +160,12 @@ window.__ModuleLoader__.load({
       'overview.pools': 'Pools',
       'overview.localization': 'Localization files',
       'overview.docs': 'Project documents',
-      'overview.entry': 'Entry / RitsuLib',
-      'overview.entryFound': 'Entry with [ModInitializer] found',
+      'overview.entry': 'Mod entry',
+      'overview.entryFound': '[ModInitializer] entry found',
       'overview.entryMissing': 'No [ModInitializer] entry detected',
-      'overview.ritsu': 'RitsuLib reference',
-      'overview.ritsuYes': 'RitsuLib referenced',
-      'overview.ritsuNo': 'RitsuLib not detected',
       'overview.drafts': 'Drafts',
       'overview.scan': 'Code classes',
+      'overview.keyStructures': 'Managers / singletons / event managers',
       'overview.lastSync': 'Last sync',
       'overview.noLastSync': 'Not synced yet',
       'overview.heroKicker': 'Slay the Spire 2 creator workspace',
@@ -281,6 +279,21 @@ window.__ModuleLoader__.load({
       'field.docAcceptance': 'Review / acceptance notes',
       'code.search': 'Search class, namespace, file…',
       'code.all': 'All kinds',
+      'code.kind.character': 'Character',
+      'code.kind.card': 'Card',
+      'code.kind.cardBase': 'Card base',
+      'code.kind.relic': 'Relic',
+      'code.kind.power': 'Power',
+      'code.kind.potion': 'Potion',
+      'code.kind.event': 'Event',
+      'code.kind.enchantment': 'Enchantment',
+      'code.kind.pool': 'Card pool',
+      'code.kind.relicPool': 'Relic pool',
+      'code.kind.potionPool': 'Potion pool',
+      'code.kind.manager': 'Manager',
+      'code.kind.singleton': 'Singleton',
+      'code.kind.eventManager': 'Event manager',
+      'code.kind.other': 'Other',
       'code.onlyKey': 'Key structures only (manager / singleton / event manager)',
       'code.detail': 'Class detail',
       'code.empty': 'No matching classes.',
@@ -710,14 +723,12 @@ window.__ModuleLoader__.load({
       'overview.pools': '卡池 / 遗物池 / 药水池',
       'overview.localization': '本地化文件',
       'overview.docs': '工程文档',
-      'overview.entry': '入口 / RitsuLib',
+      'overview.entry': 'Mod 入口',
       'overview.entryFound': '找到 [ModInitializer] 入口',
       'overview.entryMissing': '未检测到 [ModInitializer] 入口',
-      'overview.ritsu': 'RitsuLib 引用',
-      'overview.ritsuYes': '已引用 RitsuLib',
-      'overview.ritsuNo': '未检测到 RitsuLib',
       'overview.drafts': '草稿',
       'overview.scan': '代码类',
+      'overview.keyStructures': '管理器 / 单例 / 事件管理器',
       'overview.lastSync': '上次同步',
       'overview.noLastSync': '尚未同步',
       'overview.heroKicker': '杀戮尖塔 2 创作工作区',
@@ -831,6 +842,21 @@ window.__ModuleLoader__.load({
       'field.docAcceptance': '审查 / 验收要点',
       'code.search': '搜索类名、命名空间、文件…',
       'code.all': '全部类型',
+      'code.kind.character': '角色',
+      'code.kind.card': '卡牌',
+      'code.kind.cardBase': '卡牌基类',
+      'code.kind.relic': '遗物',
+      'code.kind.power': '状态',
+      'code.kind.potion': '药水',
+      'code.kind.event': '事件',
+      'code.kind.enchantment': '附魔',
+      'code.kind.pool': '卡池',
+      'code.kind.relicPool': '遗物池',
+      'code.kind.potionPool': '药水池',
+      'code.kind.manager': '管理器',
+      'code.kind.singleton': '单例',
+      'code.kind.eventManager': '事件管理器',
+      'code.kind.other': '其他',
       'code.onlyKey': '只看关键结构（Manager / 单例 / 事件管理器）',
       'code.detail': '类详情',
       'code.empty': '没有匹配的类。',
@@ -1178,6 +1204,10 @@ window.__ModuleLoader__.load({
 
     const CARD_TYPES = ['Attack', 'Skill', 'Power', 'Status', 'Curse', 'Quest']
     const CARD_RARITIES = ['Basic', 'Common', 'Uncommon', 'Rare', 'Ancient', 'Event', 'Token', 'Status', 'Curse', 'Quest']
+    const CODE_KINDS = ['character', 'card', 'cardBase', 'relic', 'power', 'potion', 'event', 'enchantment', 'pool', 'relicPool', 'potionPool', 'manager', 'singleton', 'eventManager', 'other']
+    function codeKindLabel(t, kind) {
+      return t(`code.kind.${kind}`) || String(kind)
+    }
     const CARD_TARGETS = ['AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'None', 'TargetedNoCreature', 'Osty']
     const POWER_TARGETS = ['card', 'AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'Osty']
     const TARGET_LABEL_KEY = {
@@ -2943,8 +2973,6 @@ window.__ModuleLoader__.load({
         }
       }
       const hasEntry = (scan.items || []).some((item) => (item.attributes || []).some((attr) => attr.includes('ModInitializer')))
-      const hasRitsu = (project.dependencies || []).some((dep) => String(dep.id || dep).toLowerCase().includes('ritsulib'))
-        || (scan.items || []).some((item) => item.namespace?.includes('RitsuLib'))
 
       const statRows = [
         ['cards', project.cards?.length || 0, drafts.cards?.length || 0, '#8d7bff', 'cards'],
@@ -2973,6 +3001,7 @@ window.__ModuleLoader__.load({
         [t('overview.pools'), [project.cardPool, project.relicPool, project.potionPool].filter(Boolean).join(' / ') || '—'],
         [t('overview.localization'), String((project.localizationFiles || []).length)],
         [t('overview.csproj'), project.csproj || '—'],
+        [t('overview.keyStructures'), String(project.keyStructures ?? 0)],
         [t('overview.dependencies'), (project.dependencies || []).map((dep) => dep.id || dep).join(', ') || '—'],
       ]
       const heroCharacter = (project.characters || [])[0]
@@ -2984,7 +3013,7 @@ window.__ModuleLoader__.load({
             backgroundPosition: 'center',
           }
         : undefined
-      return h('div', { className: 'ms2-page ms2-scroll' },
+      return h('div', { className: 'ms2-page ms2-scroll ms2-overview' },
         h('section', { className: `ms2-hero${heroBackground ? ' has-bg' : ''}`, style: heroStyle },
           h('div', { className: 'ms2-heroGlow' }),
           h('div', { className: 'ms2-heroText' },
@@ -3012,7 +3041,6 @@ window.__ModuleLoader__.load({
             rows.map(([label, value]) => h('div', { className: 'ms2-kv', key: label }, h('span', null, label), h('code', { title: String(value) }, String(value)))),
             modJson.description ? h('p', { className: 'ms2-hint' }, modJson.description) : null,
             h('p', { className: 'ms2-hint' }, `${t('overview.entry')}: ${hasEntry ? t('overview.entryFound') : t('overview.entryMissing')}`),
-            h('p', { className: 'ms2-hint' }, `${t('overview.ritsu')}: ${hasRitsu ? t('overview.ritsuYes') : t('overview.ritsuNo')}`),
           ),
           h('section', { className: 'ms2-card' },
             h('h3', null, h(Icon, { name: 'gauge', size: 15 }), t('overview.drafts')),
@@ -3021,7 +3049,7 @@ window.__ModuleLoader__.load({
           h('section', { className: 'ms2-card' },
             h('h3', null, h(Icon, { name: 'code', size: 15 }), t('overview.scan')),
             h('div', { className: 'ms2-kv' }, h('span', null, 'files'), h('strong', null, String(scan.filesScanned ?? 0))),
-            Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([kind, count]) => h('div', { className: 'ms2-kv', key: kind }, h('span', null, kind), h('strong', null, String(count)))),
+            CODE_KINDS.map((kind) => h('div', { className: 'ms2-kv', key: kind }, h('span', null, codeKindLabel(t, kind)), h('strong', null, String(counts[kind] ?? 0)))),
           ),
           h('section', { className: 'ms2-card' },
             h('h3', null, h(Icon, { name: 'refresh', size: 15 }), t('overview.lastSync')),
@@ -5437,11 +5465,12 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = useState(null)
       const [onlyKey, setOnlyKey] = useState(true)
       const keyKinds = ['manager', 'singleton', 'eventManager']
-      const kinds = useMemo(() => ['all', ...new Set(items.map((item) => item.kind))], [items])
+      const kinds = ['all', ...CODE_KINDS]
+      const kindLabels = { all: t('code.all'), ...Object.fromEntries(CODE_KINDS.map((entry) => [entry, codeKindLabel(t, entry)])) }
       const filtered = useMemo(() => {
         const needle = query.trim().toLowerCase()
         return items.filter((item) => {
-          if (onlyKey && !keyKinds.includes(item.kind)) return false
+          if (onlyKey && kind === 'all' && !keyKinds.includes(item.kind)) return false
           if (kind !== 'all' && item.kind !== kind) return false
           if (!needle) return true
           return `${item.className} ${item.namespace} ${item.base} ${item.file}`.toLowerCase().includes(needle)
@@ -5454,7 +5483,7 @@ window.__ModuleLoader__.load({
           actions: h('div', { className: 'ms2-toolbar compact' },
             h(Check, { label: t('code.onlyKey'), checked: onlyKey, onChange: setOnlyKey }),
             h('div', { className: 'ms2-search' }, h(Icon, { name: 'search', size: 15 }), h('input', { className: 'ms2-input', placeholder: t('code.search'), value: query, onChange: (event) => setQuery(event.target.value) })),
-            h(SelectInput, { value: kind, options: kinds, onChange: (event) => setKind(event.target.value) }),
+            h(SelectInput, { value: kind, options: kinds, labels: kindLabels, onChange: (event) => setKind(event.target.value) }),
           ),
         }),
         h('div', { className: 'ms2-codeSplit' },
@@ -5466,7 +5495,7 @@ window.__ModuleLoader__.load({
               onClick: () => setSelected(item.className),
             },
               h('span', { className: 'ms2-codeName', title: item.className }, item.className),
-              h('span', { className: `ms2-kindBadge kind-${item.kind}` }, item.kind),
+              h('span', { className: `ms2-kindBadge kind-${item.kind}` }, codeKindLabel(t, item.kind)),
               h('span', { className: 'ms2-codeFile', title: `${item.file}:${item.line}` }, `${item.file}:${item.line}`),
             )),
           ),
@@ -5474,7 +5503,7 @@ window.__ModuleLoader__.load({
             current
               ? h('div', { className: 'ms2-card' },
                 h('h3', null, current.className),
-                h('div', { className: 'ms2-kv' }, h('span', null, 'kind'), h('code', null, current.kind)),
+                h('div', { className: 'ms2-kv' }, h('span', null, 'kind'), h('code', null, codeKindLabel(t, current.kind))),
                 h('div', { className: 'ms2-kv' }, h('span', null, 'namespace'), h('code', null, current.namespace || '—')),
                 h('div', { className: 'ms2-kv' }, h('span', null, 'base'), h('code', null, current.base || '—')),
                 h('div', { className: 'ms2-kv' }, h('span', null, 'file'), h('code', null, `${current.file}:${current.line}`)),
@@ -6162,8 +6191,8 @@ window.__ModuleLoader__.load({
 .ms2-eventOptionRead{border-top:1px dashed var(--dsw-alias-border-l1);padding-top:5px;margin-top:5px;}
 .ms2-formActions{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:12px;}
 .ms2-card{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:14px;}
-.ms2-card h3{font-size:14px;font-weight:600;margin:0 0 10px;display:flex;align-items:center;gap:6px;}
-.ms2-cardTitle{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;margin-bottom:2px;}
+.ms2-card h3{font-size:16px;font-weight:600;margin:0 0 10px;display:flex;align-items:center;gap:6px;}
+.ms2-cardTitle{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:600;margin-bottom:2px;}
 .ms2-overviewGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px;}
 .ms2-hero{position:relative;display:flex;align-items:center;gap:18px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:16px;padding:22px 24px;background:linear-gradient(120deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1) 58%);min-height:168px;}
 .ms2-heroGlow{position:absolute;right:-70px;top:-90px;width:280px;height:280px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dsw-alias-brand-primary) 30%,transparent),transparent 65%);filter:blur(8px);}
@@ -6173,17 +6202,17 @@ window.__ModuleLoader__.load({
 .ms2-hero.has-bg .ms2-heroGlow{opacity:.55;}
 .ms2-hero.has-bg .ms2-heroArt{display:none;}
 .ms2-heroText{position:relative;z-index:1;display:flex;flex-direction:column;gap:7px;max-width:70%;}
-.ms2-kicker{display:inline-flex;align-items:center;gap:6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dsw-alias-brand-primary);font-weight:600;}
-.ms2-hero h2{font-size:26px;line-height:1.2;margin:0;letter-spacing:.2px;}
-.ms2-hero p{margin:0;font-size:12.5px;line-height:1.6;color:var(--dsw-alias-label-secondary);max-width:60ch;}
+.ms2-kicker{display:inline-flex;align-items:center;gap:6px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--dsw-alias-brand-primary);font-weight:600;}
+.ms2-hero h2{font-size:25px;line-height:1.2;margin:0;letter-spacing:.2px;}
+.ms2-hero p{margin:0;font-size:14.5px;line-height:1.6;color:var(--dsw-alias-label-secondary);max-width:60ch;}
 .ms2-heroMeta{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;}
 .ms2-heroArt{position:absolute;right:26px;bottom:-6px;color:var(--dsw-alias-brand-primary);opacity:.16;z-index:0;}
 .ms2-statGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;}
 .ms2-statCard{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);}
-.ms2-statCard strong{font-size:22px;line-height:1.1;font-weight:680;}
+.ms2-statCard strong{font-size:24px;line-height:1.1;font-weight:680;}
 .ms2-statIcon{width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-2);margin-bottom:4px;}
-.ms2-statLabel{font-size:13px;font-weight:600;}
-.ms2-statSub{font-size:11.5px;color:var(--dsw-alias-label-secondary);}
+.ms2-statLabel{font-size:14px;font-weight:600;}
+.ms2-statSub{font-size:13px;color:var(--dsw-alias-label-secondary);}
 .ms2-quick{grid-column:span 2;}
 .ms2-quickSub{font-size:12px;margin:12px 0 5px;color:var(--dsw-alias-label-primary);}
 .ms2-docLink{display:flex;align-items:center;gap:7px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font-size:12.5px;padding:7px 2px;cursor:pointer;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);text-underline-offset:3px;}
@@ -6334,9 +6363,15 @@ window.__ModuleLoader__.load({
 .ms2-detailPane{flex-basis:430px;}
 .ms2-overviewGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
 .ms2-overviewGrid .ms2-card{padding:16px 18px;}
-.ms2-overviewGrid .ms2-kv{font-size:13px;}
-.ms2-overviewGrid .ms2-card h3{font-size:15px;margin-bottom:12px;}
-.ms2-overviewGrid .ms2-hint{font-size:13px;}
+.ms2-overviewGrid .ms2-kv{font-size:14px;}
+.ms2-overviewGrid .ms2-card h3{font-size:16px;margin-bottom:12px;}
+.ms2-overviewGrid .ms2-hint{font-size:13.5px;}
+.ms2-overview .ms2-hint{font-size:13.5px;}
+.ms2-overview .ms2-kv{font-size:14px;}
+.ms2-overview .ms2-pill,.ms2-overview .ms2-heroMeta .ms2-pill{font-size:13px;}
+.ms2-overview .ms2-btn{font-size:13px;}
+.ms2-overview .ms2-modList .ms2-kv code{font-size:13.5px;}
+.ms2-overview .ms2-statSub{font-size:13px;}
 @media (max-width:1350px){.ms2-overviewGrid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media (max-width:900px){.ms2-overviewGrid{grid-template-columns:1fr;}}
 .ms2-statCard{border-top:2px solid var(--stat-color,var(--dsw-alias-border-l1));background:linear-gradient(180deg,color-mix(in srgb,var(--stat-color,transparent) 10%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1) 62%);}
@@ -6584,6 +6619,7 @@ window.__ModuleLoader__.load({
     }
   },
 })
+
 
 
 
