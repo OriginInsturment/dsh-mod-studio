@@ -1,6 +1,6 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-杀戮尖塔 2 mod 创作页面（v1.0.18）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
+杀戮尖塔 2 mod 创作页面（v1.0.19）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
 
 ## 入口
 
@@ -344,6 +344,26 @@
 - 新建工程的 `MainFile.cs` 使用完整限定名 `MegaCrit.Sts2.Core.Logging.Logger`，避免与 `Godot.Logger` 产生 CS0104 歧义。
 - 新建工程同时生成空的 `cards.json`、`relics.json`、`powers.json`、`characters.json`、`potions.json`、`events.json`、`enchantments.json`，让 ModAnalyzers 的本地化检查通过，构建警告为 0。
 - 已用 `dotnet build` 实际验证生成工程可编译。
+
+## 1.0.19 RitsuLib 与游戏版本选择
+
+- 新建工程的基础库增加 **RitsuLib**：
+  - BaseLib：读取 Workshop `3737335127/BaseLib` 的 `BaseLib.dll`、`BaseLibCompatibilityHelper.dll`；
+  - RitsuLib：读取 Workshop `3747602295` 的 `compat/<版本>/` 与 `shared/` 引用；
+  - 无：只引用游戏 DLL。
+- 新建向导增加「目标游戏版本」：
+  - 从当前安装的 `release_info.json`、Steam ACF 的 `BetaKey`、RitsuLib `compat` 目录动态获取；
+  - 显示正式版、测试版、过往版本，以及当前已安装版本；
+  - 只有 RitsuLib 工程可以选择版本；
+  - BaseLib 固定为当前测试版；
+  - 纯原版不锁定框架兼容目标。
+- BaseLib 工程不再使用旧 NuGet 包，改为直接引用用户安装的 Workshop BaseLib DLL。
+- RitsuLib 工程直接引用所选 `compat/<版本>/STS2-RitsuLib*.dll` 与 `shared/` 下的共享程序集。
+- Mod 清单会写入对应依赖与目标 `min_game_version`；`.csproj` 写入 `Sts2GameVersion`。
+- 已实际编译验证：
+  - BaseLib 工程 0 warning / 0 error；
+  - RitsuLib 0.113.0 工程 0 warning / 0 error。
+- Agent 工具与 CLI 新增 `gameVersion` / `--game-version`，基础库支持 `ritsu`。
 
 ## 验证
 

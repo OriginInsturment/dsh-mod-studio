@@ -4817,7 +4817,8 @@ const AGENT_TOOL_PARAMETERS = {
     version: { type: 'string', description: 'Mod version for create; defaults to 0.1.0.' },
     namespace: { type: 'string', description: 'Root namespace for create; defaults to the mod ID.' },
     gameInstall: { type: 'string', description: 'Slay the Spire 2 install folder for create; detected automatically when omitted.' },
-    library: { type: 'string', enum: ['none', 'base'], description: 'Base library for create: none or BaseLib.' },
+    gameVersion: { type: 'string', description: 'Target game API version for create. Only RitsuLib projects may choose; BaseLib is locked to beta.' },
+    library: { type: 'string', enum: ['none', 'base', 'ritsu'], description: 'Base library for create: none, BaseLib, or RitsuLib.' },
     createSolution: { type: 'boolean', description: 'Create a Visual Studio .sln; defaults to true.' },
     createGitIgnore: { type: 'boolean', description: 'Create a .gitignore; defaults to true.' },
     openAfterCreate: { type: 'boolean', description: 'Open the new project in Creation Studio; defaults to true.' },
@@ -4887,7 +4888,17 @@ function resultText(action, value) {
   if (action === 'drafts') return `Draft document: ${(value.drafts?.cards || []).length} cards, ${(value.drafts?.relics || []).length} relics, ${(value.drafts?.design || []).length} design docs.`
   if (action === 'knowledge') return value.text || ''
   if (action === 'open') return value.project ? `Opened ${value.project.modId || value.project.root} (${value.project.library || 'none'}).` : 'Project not opened.'
-  if (action === 'defaults') return `Godot ${value.godotVersion} Mono\nGame install: ${value.gameInstall || '(not found)'}\nDefault parent: ${value.defaultParent || ''}`
+  if (action === 'defaults') {
+    return [
+      `Godot ${value.godotVersion} Mono`,
+      `Game install: ${value.gameInstall || '(not found)'}`,
+      `Stable: ${value.stableVersion || '?'} · Beta: ${value.betaVersion || '?'}`,
+      `Versions: ${(value.versions || []).map((entry) => `${entry.version}(${entry.channel}${entry.installed ? ',installed' : ''})`).join(', ') || 'none'}`,
+      `BaseLib: ${value.baseLibDir || '(not found)'}`,
+      `RitsuLib: ${value.ritsuLibDir || '(not found)'}`,
+      `Default parent: ${value.defaultParent || ''}`,
+    ].join('\n')
+  }
   if (action === 'create') return `Created ${value.modId} at ${value.root}${value.opened ? ' and opened it' : ''}.`
   return JSON.stringify(value).slice(0, 4000)
 }
@@ -4954,6 +4965,7 @@ function registerAgentTool(ctx, store, serialize) {
               version: args.version,
               namespace: args.namespace,
               gameInstall: args.gameInstall,
+              gameVersion: args.gameVersion,
               library: args.library,
               createSolution: args.createSolution,
               createGitIgnore: args.createGitIgnore,

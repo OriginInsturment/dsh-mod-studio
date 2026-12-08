@@ -17,9 +17,13 @@ const execFileAsync = promisify(execFile)
 
 export const GODOT_VERSION = '4.5.1'
 export const GODOT_SDK = `Godot.NET.Sdk/${GODOT_VERSION}`
-export const BASE_LIB_VERSION = '3.1.3'
 export const MOD_ANALYZERS_VERSION = '0.1.9'
 export const MIN_GAME_VERSION = '0.107.1'
+export const WORKSHOP_APP_ID = '2868840'
+export const BASELIB_WORKSHOP_ID = '3737335127'
+export const RITSULIB_WORKSHOP_ID = '3747602295'
+export const DEFAULT_BASELIB_DIR = `E:\\SteamLibrary\\steamapps\\workshop\\content\\${WORKSHOP_APP_ID}\\${BASELIB_WORKSHOP_ID}\\BaseLib`
+export const DEFAULT_RITSULIB_DIR = `E:\\SteamLibrary\\steamapps\\workshop\\content\\${WORKSHOP_APP_ID}\\${RITSULIB_WORKSHOP_ID}`
 
 export class ProjectScaffoldError extends Error {
   constructor(code, message, status = 400) {
@@ -148,13 +152,165 @@ export async function detectGameInstall() {
 
 export async function projectDefaults() {
   const gameInstall = await detectGameInstall()
+  const info = await detectGameVersionInfo(gameInstall)
   return {
     godotVersion: GODOT_VERSION,
     sdk: GODOT_SDK,
     gameInstall: gameInstall || '',
     defaultParent: path.join(os.homedir(), 'Documents'),
     defaultAuthor: process.env.USERNAME || process.env.USER || 'Author',
+    baseLibDir: info.baseLibDir || '',
+    ritsuLibDir: info.ritsuLibDir || '',
+    baseLibVersion: info.baseLibVersion || '',
+    ritsuVersion: info.ritsuVersion || '',
+    installedVersion: info.installedVersion || '',
+    installedChannel: info.installedChannel || 'stable',
+    stableVersion: info.stableVersion || '',
+    betaVersion: info.betaVersion || '',
+    versions: info.versions || [],
   }
+}
+
+function normalizeVersion(value) {
+  return String(value ?? '').trim().replace(/^v/i, '')
+}
+
+function versionParts(value) {
+  return normalizeVersion(value).split(/[.+-]/).slice(0, 3).map((part) => Number.parseInt(part, 10) || 0)
+}
+
+export function compareVersions(left, right) {
+  const a = versionParts(left)
+  const b = versionParts(right)
+  for (let index = 0; index < 3; index += 1) {
+    if (a[index] !== b[index]) return a[index] - b[index]
+  }
+  return 0
+}
+
+async function readJsonQuiet(file) {
+  try {
+    const text = (await fs.readFile(file, 'utf8')).replace(/^\uFEFF/, '')
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+function steamappsRootFor(gameInstall) {
+  const parent = path.dirname(path.resolve(gameInstall))
+  return path.basename(parent).toLowerCase() === 'common' ? path.dirname(parent) : parent
+}
+
+async function findWorkshopSubdir(gameInstall, knownId, marker) {
+  const steamapps = steamappsRootFor(gameInstall)
+  const workshop = path.join(steamapps, 'workshop', 'content', WORKSHOP_APP_ID)
+  const known = path.join(workshop, knownId)
+  if (await fs.stat(known).then((stat) => stat.isDirectory()).catch(() => false)) {
+    if (marker) {
+      const candidate = path.join(known, marker)
+      if (await fs.stat(candidate).then(() => true).catch(() => false)) return known
+    } else {
+      return known
+    }
+  }
+  const entries = await fs.readdir(workshop, { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const candidate = path.join(workshop, entry.name)
+    if (!marker) return candidate
+    if (await fs.stat(path.join(candidate, marker)).then(() => true).catch(() => false)) return candidate
+  }
+  return null
+}
+
+async function resolveBaseLibDir(gameInstall, override) {
+  const candidates = [override, process.env.STS2_BASELIB_DIR, DEFAULT_BASELIB_DIR].filter(Boolean)
+  const detected = gameInstall ? await findWorkshopSubdir(gameInstall, BASELIB_WORKSHOP_ID, 'BaseLib/BaseLib.dll') : null
+  if (detected) {
+    const local = path.join(detected, 'BaseLib')
+    if (await isFile(path.join(local, 'BaseLib.dll'))) candidates.push(local)
+  }
+  for (const candidate of candidates) {
+    const resolved = path.resolve(expandHome(candidate))
+    if (await isFile(path.join(resolved, 'BaseLib.dll'))) return resolved
+  }
+  return null
+}
+
+async function resolveRitsuLibDir(gameInstall, override) {
+  const candidates = [override, process.env.STS2_RITSULIB_DIR, DEFAULT_RITSULIB_DIR].filter(Boolean)
+  const detected = gameInstall ? await findWorkshopSubdir(gameInstall, RITSULIB_WORKSHOP_ID, 'compat') : null
+  if (detected) candidates.push(detected)
+  for (const candidate of candidates) {
+    const resolved = path.resolve(expandHome(candidate))
+    const compat = path.join(resolved, 'compat')
+    if (await fs.stat(compat).then((stat) => stat.isDirectory()).catch(() => false)) return resolved
+  }
+  return null
+}
+
+function betaKeyFromAcf(text) {
+  return /"BetaKey"\s+"([^"]*)"/i.exec(String(text ?? ''))?.[1]?.trim() || ''
+}
+
+/**
+ * Detect installed game version, beta branch and the RitsuLib compatibility
+ * targets. The public-beta build is the "beta" channel; the highest older
+ * compatibility target is the stable channel when the installed build is beta.
+ */
+export async function detectGameVersionInfo(gameInstall, options = {}) {
+  const info = {
+    installedVersion: '',
+    installedChannel: 'stable',
+    stableVersion: '',
+    betaVersion: '',
+    versions: [],
+    baseLibDir: '',
+    baseLibVersion: '',
+    ritsuLibDir: '',
+    ritsuVersion: '',
+    ritsuVersions: [],
+  }
+  if (!gameInstall) return info
+  const release = await readJsonQuiet(path.join(gameInstall, 'release_info.json'))
+  info.installedVersion = normalizeVersion(release?.version)
+  const steamapps = steamappsRootFor(gameInstall)
+  const acf = await fs.readFile(path.join(steamapps, 'appmanifest_2868840.acf'), 'utf8').catch(() => '')
+  const betaKey = betaKeyFromAcf(acf)
+  info.installedChannel = betaKey ? 'beta' : 'stable'
+  info.baseLibDir = await resolveBaseLibDir(gameInstall, options.baseLibDir) || ''
+  info.ritsuLibDir = await resolveRitsuLibDir(gameInstall, options.ritsuLibDir) || ''
+  if (info.baseLibDir) {
+    const manifest = await readJsonQuiet(path.join(info.baseLibDir, 'BaseLib.json'))
+    info.baseLibVersion = normalizeVersion(manifest?.version) || ''
+  }
+  if (info.ritsuLibDir) {
+    const manifest = await readJsonQuiet(path.join(info.ritsuLibDir, 'mod_manifest.json'))
+    info.ritsuVersion = normalizeVersion(manifest?.version) || ''
+  }
+  const compat = info.ritsuLibDir ? path.join(info.ritsuLibDir, 'compat') : null
+  const compatVersions = compat
+    ? (await fs.readdir(compat, { withFileTypes: true }).catch(() => []))
+      .filter((entry) => entry.isDirectory() && /^\d+\.\d+\.\d+$/.test(entry.name))
+      .map((entry) => entry.name)
+    : []
+  info.ritsuVersions = [...new Set(compatVersions)].sort((a, b) => compareVersions(b, a))
+  const versions = [...new Set([info.installedVersion, ...info.ritsuVersions].filter(Boolean))]
+    .sort((a, b) => compareVersions(b, a))
+  if (info.installedChannel === 'beta') {
+    info.betaVersion = info.installedVersion || versions[0] || ''
+    info.stableVersion = versions.find((version) => version !== info.betaVersion) || info.betaVersion
+  } else {
+    info.stableVersion = info.installedVersion || versions[0] || ''
+    info.betaVersion = versions.find((version) => version !== info.stableVersion) || info.stableVersion
+  }
+  info.versions = versions.map((version) => ({
+    version,
+    channel: version === info.betaVersion ? 'beta' : version === info.stableVersion ? 'stable' : 'past',
+    installed: version === info.installedVersion,
+  }))
+  return info
 }
 
 function slnContent(modId) {
@@ -203,10 +359,34 @@ renderer/rendering_method="mobile"
 `
 }
 
-function csprojContent({ modId, namespace, gameInstall, library }) {
-  const packages = library === 'base'
-    ? `    <PackageReference Include="Alchyr.Sts2.BaseLib" Version="${BASE_LIB_VERSION}" />\n    <PackageReference Include="Alchyr.Sts2.ModAnalyzers" Version="${MOD_ANALYZERS_VERSION}" />\n`
-    : ''
+function libraryReferenceItems({ library, baseLibDir, ritsuLibDir, gameVersion }) {
+  const references = []
+  if (library === 'base') {
+    references.push(
+      `    <Reference Include="BaseLib">\n      <HintPath>${xmlEscape(path.join(baseLibDir, 'BaseLib.dll'))}</HintPath>\n      <Private>false</Private>\n    </Reference>`,
+      `    <Reference Include="BaseLibCompatibilityHelper">\n      <HintPath>${xmlEscape(path.join(baseLibDir, 'BaseLibCompatibilityHelper.dll'))}</HintPath>\n      <Private>false</Private>\n    </Reference>`,
+    )
+  } else if (library === 'ritsu') {
+    const compat = path.join(ritsuLibDir, 'compat', gameVersion)
+    const shared = path.join(ritsuLibDir, 'shared')
+    for (const [name, file] of [
+      ['STS2-RitsuLib', path.join(compat, 'STS2-RitsuLib.dll')],
+      ['STS2-RitsuLib.Runtime', path.join(compat, 'STS2-RitsuLib.Runtime.dll')],
+      ['STS2-RitsuLib.Shared', path.join(shared, 'STS2-RitsuLib.Shared.dll')],
+      ['STS2-RitsuLib.Ui', path.join(shared, 'STS2-RitsuLib.Ui.dll')],
+      ['STS2-RitsuLib.Settings', path.join(shared, 'STS2-RitsuLib.Settings.dll')],
+    ]) {
+      references.push(`    <Reference Include="${name}">\n      <HintPath>${xmlEscape(file)}</HintPath>\n      <Private>false</Private>\n    </Reference>`)
+    }
+  }
+  return references.join('\n')
+}
+
+function csprojContent({ modId, namespace, gameInstall, library, gameVersion, baseLibDir, ritsuLibDir }) {
+  const packages = library === 'none'
+    ? ''
+    : `    <PackageReference Include="Alchyr.Sts2.ModAnalyzers" Version="${MOD_ANALYZERS_VERSION}" />\n`
+  const libraryReferences = libraryReferenceItems({ library, baseLibDir, ritsuLibDir, gameVersion })
   return `<Project Sdk="${GODOT_SDK}">
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
@@ -218,6 +398,7 @@ function csprojContent({ modId, namespace, gameInstall, library }) {
     <AssemblyName>${xmlEscape(modId)}</AssemblyName>
     <Sts2Dir>${xmlEscape(gameInstall)}</Sts2Dir>
     <Sts2DataDir>$(Sts2Dir)\\data_sts2_windows_x86_64</Sts2DataDir>
+    <Sts2GameVersion>${xmlEscape(gameVersion)}</Sts2GameVersion>
     <PlatformTarget>x64</PlatformTarget>
     <RunPostBuildEvent>OnBuildSuccess</RunPostBuildEvent>
   </PropertyGroup>
@@ -232,7 +413,8 @@ function csprojContent({ modId, namespace, gameInstall, library }) {
     </Reference>
   </ItemGroup>
   <ItemGroup>
-${packages}  </ItemGroup>
+${packages}${libraryReferences}
+  </ItemGroup>
   <ItemGroup>
     <AdditionalFiles Include="${xmlEscape(modId)}/localization/zhs/*.json" />
   </ItemGroup>
@@ -268,7 +450,12 @@ public partial class MainFile : Node
 `
 }
 
-function modJson({ modId, displayName, author, description, version, library }) {
+function modJson({ modId, displayName, author, description, version, library, gameVersion, baseLibVersion, ritsuVersion }) {
+  const dependencies = library === 'base'
+    ? [{ id: 'BaseLib', min_version: `v${normalizeVersion(baseLibVersion || '3.4.9')}` }]
+    : library === 'ritsu'
+      ? [{ id: 'STS2-RitsuLib', min_version: ritsuVersion || '0.6.16' }]
+      : []
   return {
     id: modId,
     name: displayName,
@@ -277,8 +464,8 @@ function modJson({ modId, displayName, author, description, version, library }) 
     version,
     has_pck: true,
     has_dll: true,
-    min_game_version: MIN_GAME_VERSION,
-    dependencies: library === 'base' ? [{ id: 'BaseLib', min_version: `v${BASE_LIB_VERSION}` }] : [],
+    min_game_version: gameVersion || MIN_GAME_VERSION,
+    dependencies,
     affects_gameplay: true,
   }
 }
@@ -293,15 +480,19 @@ function iconSvg(displayName) {
 `
 }
 
-function readmeContent({ displayName, modId, namespace, library, gameInstall }) {
+function readmeContent({ displayName, modId, namespace, library, gameVersion, gameInstall, baseLibDir, ritsuLibDir }) {
+  const libraryLabel = library === 'base' ? 'BaseLib' : library === 'ritsu' ? 'RitsuLib' : 'None'
   return `# ${displayName}
 
 Godot ${GODOT_VERSION} Mono mod project for Slay the Spire 2, created by StS2 Creation Studio.
 
 - Mod ID: \`${modId}\`
 - Root namespace: \`${namespace}\`
-- Base library: \`${library === 'base' ? 'BaseLib' : 'None'}\`
+- Base library: \`${libraryLabel}\`
+- Target game version: \`${gameVersion}\`
 - Game install: \`${gameInstall}\`
+${library === 'base' ? `- BaseLib references: \`${baseLibDir}\`` : ''}
+${library === 'ritsu' ? `- RitsuLib references: \`${ritsuLibDir}\\compat\\${gameVersion}\`` : ''}
 
 ## Open
 
@@ -356,13 +547,39 @@ export async function createGodotProject(input = {}) {
   const author = String(input.author ?? '').trim() || 'Author'
   const description = String(input.description ?? '').trim() || 'Created with StS2 Creation Studio.'
   const version = sanitizeVersion(input.version)
-  const library = input.library === 'base' ? 'base' : 'none'
+  const library = ['none', 'base', 'ritsu'].includes(input.library) ? input.library : 'none'
   const gameInstall = await gameInstallAt(input.gameInstall) || await detectGameInstall()
   if (!gameInstall) {
     throw new ProjectScaffoldError(
       'mod-studio/game-install-required',
       'Slay the Spire 2 installation not found. Set the game folder (the one containing data_sts2_windows_x86_64/sts2.dll) before creating a mod project.',
     )
+  }
+  const versionInfo = await detectGameVersionInfo(gameInstall, {
+    baseLibDir: input.baseLibDir,
+    ritsuLibDir: input.ritsuLibDir,
+  })
+  let gameVersion = versionInfo.installedVersion || versionInfo.betaVersion || MIN_GAME_VERSION
+  if (library === 'base') {
+    if (!versionInfo.baseLibDir) throw new ProjectScaffoldError('mod-studio/baselib-missing', 'BaseLib DLL directory was not found. Install BaseLib in the Steam Workshop or set its folder.')
+    gameVersion = versionInfo.betaVersion || gameVersion
+    if (!versionInfo.baseLibDir || !await isFile(path.join(versionInfo.baseLibDir, 'BaseLib.dll'))) {
+      throw new ProjectScaffoldError('mod-studio/baselib-missing', `BaseLib.dll not found in ${versionInfo.baseLibDir}`)
+    }
+  } else if (library === 'ritsu') {
+    if (!versionInfo.ritsuLibDir) throw new ProjectScaffoldError('mod-studio/ritsulib-missing', 'RitsuLib directory was not found. Install RitsuLib in the Steam Workshop or set its folder.')
+    const requested = normalizeVersion(input.gameVersion)
+    const available = versionInfo.ritsuVersions || []
+    gameVersion = requested || versionInfo.installedVersion || available[0] || ''
+    if (!gameVersion || !available.includes(gameVersion)) {
+      throw new ProjectScaffoldError('mod-studio/game-version-unavailable', `RitsuLib has no compatibility target for game version ${gameVersion || '(empty)'}. Available: ${available.join(', ') || 'none'}`)
+    }
+    const compatDir = path.join(versionInfo.ritsuLibDir, 'compat', gameVersion)
+    if (!await isFile(path.join(compatDir, 'STS2-RitsuLib.dll'))) {
+      throw new ProjectScaffoldError('mod-studio/ritsulib-version-missing', `RitsuLib compatibility assemblies are missing for ${gameVersion}.`)
+    }
+  } else {
+    gameVersion = versionInfo.installedVersion || gameVersion
   }
   const parentStat = await fs.stat(parentDir).catch(() => null)
   if (!parentStat?.isDirectory()) throw new ProjectScaffoldError('mod-studio/parent-not-found', `Parent folder not found: ${parentDir}`)
@@ -382,10 +599,19 @@ export async function createGodotProject(input = {}) {
   const temporary = path.join(parentDir, `.${folderName}.${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}.tmp`)
   const files = {
     'project.godot': projectGodot(displayName, modId),
-    [`${modId}.csproj`]: csprojContent({ modId, namespace, gameInstall, library }),
-    [`${modId}.json`]: `${JSON.stringify(modJson({ modId, displayName, author, description, version, library }), null, 2)}\n`,
+    [`${modId}.csproj`]: csprojContent({
+      modId, namespace, gameInstall, library, gameVersion,
+      baseLibDir: versionInfo.baseLibDir, ritsuLibDir: versionInfo.ritsuLibDir,
+    }),
+    [`${modId}.json`]: `${JSON.stringify(modJson({
+      modId, displayName, author, description, version, library, gameVersion,
+      baseLibVersion: versionInfo.baseLibVersion, ritsuVersion: versionInfo.ritsuVersion,
+    }), null, 2)}\n`,
     'icon.svg': iconSvg(displayName),
-    'README.md': readmeContent({ displayName, modId, namespace, library, gameInstall }),
+    'README.md': readmeContent({
+      displayName, modId, namespace, library, gameVersion, gameInstall,
+      baseLibDir: versionInfo.baseLibDir, ritsuLibDir: versionInfo.ritsuLibDir,
+    }),
     '.gitignore': gitignoreContent(),
     'Script/MainFile.cs': mainFileContent(modId, namespace),
     [`${modId}/localization/zhs/cards.json`]: '{}\n',
@@ -420,6 +646,14 @@ export async function createGodotProject(input = {}) {
     namespace,
     library,
     gameInstall,
+    gameVersion,
+    stableVersion: versionInfo.stableVersion,
+    betaVersion: versionInfo.betaVersion,
+    baseLibDir: versionInfo.baseLibDir,
+    baseLibVersion: versionInfo.baseLibVersion,
+    ritsuLibDir: versionInfo.ritsuLibDir,
+    ritsuVersion: versionInfo.ritsuVersion,
+    ritsuVersions: versionInfo.ritsuVersions,
     godotVersion: GODOT_VERSION,
     files: Object.keys(files),
   }

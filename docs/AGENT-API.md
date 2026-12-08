@@ -36,7 +36,7 @@ mod_studio({ action: "preview", includeContent: false })
 mod_studio({ action: "sync", write: false })
 mod_studio({ action: "sync", write: true })
 mod_studio({ action: "defaults" })
-mod_studio({ action: "create", parentDir: "C:\\Projects", modId: "MyMod", name: "My Mod", library: "base" })
+mod_studio({ action: "create", parentDir: "C:\\Projects", modId: "MyMod", name: "My Mod", library: "ritsu", gameVersion: "0.113.0" })
 ```
 
 设计文档里的 DOCX/PDF 不会被解析成预设；请先用创作台「吸收」为 Markdown，或把正文粘贴到设计文档。
@@ -52,6 +52,7 @@ mod-studio open "D:\Projects\MyMod" --source "E:\Slay the Spire 2"
 # 新建 Godot 4.5.1 Mono 工程
 mod-studio defaults
 mod-studio new --parent "C:\Projects" --mod-id MyMod --name "My Mod" --library base
+mod-studio new --parent "C:\Projects" --mod-id MyMod --name "My Mod" --library ritsu --game-version 0.113.0
 
 mod-studio status
 mod-studio docs

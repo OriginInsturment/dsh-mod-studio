@@ -44,7 +44,17 @@ window.__ModuleLoader__.load({
       'project.chooseParent': 'Choose',
       'project.gameInstall': 'Slay the Spire 2 install folder',
       'project.library': 'Base library',
+      'project.libraryBase': 'BaseLib',
+      'project.libraryRitsu': 'RitsuLib',
       'project.libraryNone': 'None (vanilla)',
+      'project.gameVersion': 'Target game version',
+      'project.versionStable': 'Stable',
+      'project.versionBeta': 'Beta',
+      'project.versionPast': 'Past version',
+      'project.versionInstalled': 'installed',
+      'project.versionHintRitsu': 'Versions come from RitsuLib compat directories; pick the game API your mod targets.',
+      'project.versionHintBase': 'BaseLib projects are locked to the current beta version.',
+      'project.versionHintNone': 'Vanilla projects do not pin a framework compatibility target.',
       'project.description': 'Description',
       'project.descriptionPlaceholder': 'A short mod description',
       'project.createSolution': 'Create .sln',
@@ -705,7 +715,17 @@ window.__ModuleLoader__.load({
       'project.chooseParent': '选择',
       'project.gameInstall': '杀戮尖塔 2 安装目录',
       'project.library': '基础库',
+      'project.libraryBase': 'BaseLib',
+      'project.libraryRitsu': 'RitsuLib',
       'project.libraryNone': '无（纯原版）',
+      'project.gameVersion': '目标游戏版本',
+      'project.versionStable': '正式版',
+      'project.versionBeta': '测试版',
+      'project.versionPast': '过往版本',
+      'project.versionInstalled': '已安装',
+      'project.versionHintRitsu': '版本来自 RitsuLib compat 目录，选择你的 mod 要兼容的游戏 API。',
+      'project.versionHintBase': 'BaseLib 工程固定使用当前测试版。',
+      'project.versionHintNone': '纯原版工程不锁定框架兼容目标。',
       'project.description': '描述',
       'project.descriptionPlaceholder': '简短的 mod 描述',
       'project.createSolution': '创建 .sln',
@@ -2080,23 +2100,47 @@ window.__ModuleLoader__.load({
         name: 'My Mod', modId: 'MyMod', namespace: 'MyMod', folderName: '',
         author: '', description: '', version: '0.1.0',
         parentDir: '', gameInstall: '', library: 'base',
+        gameVersion: '',
         createSolution: true, createGitIgnore: true,
       })
       const [defaults, setDefaults] = useState(null)
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
       const set = (patch) => setForm((current) => ({ ...current, ...patch }))
+      const versionLabel = (entry) => {
+        const channel = entry.channel === 'beta' ? t('project.versionBeta') : entry.channel === 'stable' ? t('project.versionStable') : t('project.versionPast')
+        return `${entry.version} · ${channel}${entry.installed ? ` · ${t('project.versionInstalled')}` : ''}`
+      }
+      const chooseLibrary = (library) => {
+        setForm((current) => {
+          const versions = defaults?.versions || []
+          const preferred = library === 'base'
+            ? (defaults?.betaVersion || versions[0]?.version || '')
+            : library === 'none'
+              ? (defaults?.installedVersion || versions[0]?.version || '')
+              : (current.gameVersion || defaults?.installedVersion || versions[0]?.version || '')
+          return { ...current, library, gameVersion: preferred }
+        })
+      }
       useEffect(() => {
         let cancelled = false
         api('project-defaults').then((result) => {
           if (cancelled) return
           setDefaults(result)
-          setForm((current) => ({
-            ...current,
-            parentDir: current.parentDir || result.defaultParent || '',
-            gameInstall: current.gameInstall || result.gameInstall || '',
-            author: current.author || result.defaultAuthor || '',
-          }))
+          setForm((current) => {
+            const versions = result.versions || []
+            const originalLibrary = current.library
+            const preferred = originalLibrary === 'base'
+              ? (result.betaVersion || versions[0]?.version || '')
+              : (result.installedVersion || versions[0]?.version || '')
+            return {
+              ...current,
+              parentDir: current.parentDir || result.defaultParent || '',
+              gameInstall: current.gameInstall || result.gameInstall || '',
+              author: current.author || result.defaultAuthor || '',
+              gameVersion: current.gameVersion || preferred,
+            }
+          })
         }).catch((err) => { if (!cancelled) setError(err.message) })
         return () => { cancelled = true }
       }, [])
@@ -2129,7 +2173,15 @@ window.__ModuleLoader__.load({
       }
       const validModId = /^[A-Za-z_][A-Za-z0-9_]*$/.test(form.modId.trim())
       const validNamespace = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/.test((form.namespace || form.modId).trim())
-      const canCreate = validModId && validNamespace && form.parentDir.trim() && !busy
+      const versionChoices = form.library === 'ritsu'
+        ? (defaults?.versions || [])
+        : form.library === 'base'
+          ? (defaults?.versions || []).filter((entry) => entry.version === defaults?.betaVersion)
+          : (defaults?.versions || []).filter((entry) => entry.version === defaults?.installedVersion)
+      const canCreate = validModId && validNamespace && form.parentDir.trim() && (form.library === 'none' || form.gameVersion) && !busy
+      const versionHint = form.library === 'base'
+        ? t('project.versionHintBase')
+        : form.library === 'ritsu' ? t('project.versionHintRitsu') : t('project.versionHintNone')
       return h(Modal, { title: t('project.newTitle'), onClose, wide: true },
         h('div', { className: 'ms2-form' },
           h('div', { className: 'ms2-projectWizardIntro' },
@@ -2151,7 +2203,20 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'ms2-btn tiny', onClick: chooseParent, disabled: busy }, h(Icon, { name: 'folder', size: 13 }), t('project.chooseParent')),
             )),
             h(FieldRow, { label: t('project.gameInstall'), full: true }, h('input', { className: 'ms2-input', value: form.gameInstall, placeholder: defaults?.gameInstall || '…\\Slay the Spire 2', onChange: (event) => set({ gameInstall: event.target.value }) })),
-            h(FieldRow, { label: t('project.library') }, h(SelectInput, { value: form.library, options: ['base', 'none'], labels: { base: 'BaseLib', none: t('project.libraryNone') }, onChange: (event) => set({ library: event.target.value }) })),
+            h(FieldRow, { label: t('project.library') }, h(SelectInput, {
+              value: form.library,
+              options: ['base', 'ritsu', 'none'],
+              labels: { base: t('project.libraryBase'), ritsu: t('project.libraryRitsu'), none: t('project.libraryNone') },
+              onChange: (event) => chooseLibrary(event.target.value),
+            })),
+            h(FieldRow, { label: t('project.gameVersion') }, h(SelectInput, {
+              value: form.gameVersion || versionChoices[0]?.version || '',
+              options: versionChoices.map((entry) => entry.version),
+              labels: Object.fromEntries(versionChoices.map((entry) => [entry.version, versionLabel(entry)])),
+              disabled: form.library !== 'ritsu' || busy,
+              onChange: (event) => set({ gameVersion: event.target.value }),
+            })),
+            h('p', { className: 'ms2-hint ms2-full' }, versionHint),
             h(FieldRow, { label: t('project.description') }, h(TextInput, { value: form.description, placeholder: t('project.descriptionPlaceholder'), onChange: (event) => set({ description: event.target.value }) })),
           ),
           h('div', { className: 'ms2-actionsRow' },

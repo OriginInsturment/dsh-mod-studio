@@ -21,7 +21,7 @@ import { projectDefaults } from '../scaffold.js'
 const COMMANDS = {
   status: 'Show the selected project, library, content counts and draft counts.',
   defaults: 'Show detected Godot/game-install defaults for creating a project.',
-  new: 'Create a Godot 4.5.1 Mono mod project. Usage: new --parent <dir> --mod-id <Id> [--name <name>] [--library base|none]',
+  new: 'Create a Godot 4.5.1 Mono mod project. Usage: new --parent <dir> --mod-id <Id> [--library base|ritsu|none] [--game-version <ver>]',
   open: 'Open a mod project. Usage: open <project> [--source <game-source>]',
   docs: 'List project design documents.',
   parse: 'Parse a Markdown design document. Usage: parse <file> [--kinds cards,relics] [--json]',
@@ -52,7 +52,7 @@ function usage() {
 
 function parseArgs(argv) {
   const options = { positional: [], flags: new Set(), values: new Map() }
-  const valueOptions = new Set(['project', 'source', 'kinds', 'path', 'parent', 'folder', 'mod-id', 'name', 'author', 'description', 'version', 'namespace', 'game', 'library'])
+  const valueOptions = new Set(['project', 'source', 'kinds', 'path', 'parent', 'folder', 'mod-id', 'name', 'author', 'description', 'version', 'namespace', 'game', 'game-version', 'library'])
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === '--') {
@@ -149,6 +149,7 @@ async function main() {
       version: options.values.get('version'),
       namespace: options.values.get('namespace'),
       gameInstall: options.values.get('game'),
+      gameVersion: options.values.get('game-version'),
       library: options.values.get('library'),
       openAfterCreate: true,
     })
