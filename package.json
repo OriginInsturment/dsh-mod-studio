@@ -1,6 +1,6 @@
 {
   "name": "dsh-mod-studio",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "private": false,
   "type": "module",
   "description": "Slay the Spire 2 Creation Studio: project-aware content libraries, design-document-to-preset parsing, a shared semantic code pipeline, an agent API and CLI, and explicit ownership-checked sync.",

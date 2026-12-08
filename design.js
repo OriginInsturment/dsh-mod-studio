@@ -310,7 +310,9 @@ function cardEffectsForDraft(effects, cardTarget) {
     else if (effect.action === 'draw') core.draw += effect.amount
     else if (effect.action === 'energy') core.energy += effect.amount
     else if (effect.action === 'power') {
-      const target = effect.target === cardTarget ? 'card' : effect.target
+      const followsCard = effect.target === cardTarget
+        || (effect.target === 'AnyEnemy' && ['AllEnemies', 'RandomEnemy'].includes(cardTarget))
+      const target = followsCard ? 'card' : effect.target
       const existing = core.powers.find((power) => power.name === effect.power.replace(/Power$/, '') && power.target === target)
       if (existing) existing.amount += effect.amount
       else core.powers.push({ name: effect.power.replace(/Power$/, ''), amount: effect.amount, upgrade: 0, target })
