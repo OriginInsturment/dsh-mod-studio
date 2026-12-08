@@ -38,6 +38,7 @@
     "assets/icons/*.svg",
     "assets/frames/*.png",
     "docs",
+    "LICENSE",
     "NOTICE.md",
     "README.md"
   ],
