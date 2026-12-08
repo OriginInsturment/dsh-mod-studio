@@ -268,6 +268,7 @@ window.__ModuleLoader__.load({
       'character.desc': 'A mod usually defines one character. The preset also creates or links its card pool.',
       'character.empty': 'No character preset yet.',
       'character.create': 'Create character preset',
+      'character.defaultsHint': 'Creating a character also adds one standard Strike and one standard Defend to its card pool, with 4 starting copies of each.',
       'character.delete': 'Delete character',
       'character.project': 'Project character',
       'character.projectHint': 'Read from the C# class and localization in this project.',
@@ -966,6 +967,7 @@ window.__ModuleLoader__.load({
       'character.desc': '一个 mod 通常只定义一个角色。角色预设会同时创建或关联它的卡池。',
       'character.empty': '还没有角色预设。',
       'character.create': '创建角色预设',
+      'character.defaultsHint': '创建角色时会同时在该角色卡池加入一张标准打击与一张标准防御，初始卡组各 4 张。',
       'character.delete': '删除角色',
       'character.project': '工程角色',
       'character.projectHint': '从本工程的 C# 类和本地化读取。',
@@ -2839,6 +2841,44 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * A new character starts from the vanilla baseline: one standard Strike and
+     * one standard Defend in its own pool, four starting copies of each. Class
+     * names fall back to <Character>Strike / <Character>Defend when the project
+     * already defines a card with the plain name.
+     */
+    function defaultStarterCards(character, existingCards = [], reservedNames = []) {
+      const taken = new Set([
+        ...(reservedNames || []).map((name) => String(name || '').toLowerCase()),
+        ...(existingCards || []).map((card) => String(card?.className || '').toLowerCase()),
+      ])
+      const uniqueClass = (base) => {
+        let candidate = base
+        if (taken.has(candidate.toLowerCase())) candidate = `${character.className}${base}`
+        let suffix = 2
+        while (taken.has(candidate.toLowerCase())) {
+          candidate = `${character.className}${base}${suffix}`
+          suffix += 1
+        }
+        taken.add(candidate.toLowerCase())
+        return candidate
+      }
+      return [
+        {
+          ...newCard(),
+          className: uniqueClass('Strike'), title: '打击', type: 'Attack', rarity: 'Basic', target: 'AnyEnemy', cost: 1,
+          hasAttack: true, damage: 6, hits: 1, upgradeDamage: 3, hasBlock: false, block: 0, upgradeBlock: 0,
+          starter: true, starterCount: 4, pool: '',
+        },
+        {
+          ...newCard(),
+          className: uniqueClass('Defend'), title: '防御', type: 'Skill', rarity: 'Basic', target: 'Self', cost: 1,
+          hasAttack: false, damage: 0, hits: 1, upgradeDamage: 0, hasBlock: true, block: 5, upgradeBlock: 3,
+          starter: true, starterCount: 4, pool: '',
+        },
+      ]
+    }
+
     function cardArchetypes(t) {
       return {
         strike: { label: t('card.attackSection'), card: { ...newCard(), className: 'Strike', title: '打击', damage: 6, upgradeDamage: 3, hits: 1 } },
@@ -4220,7 +4260,7 @@ window.__ModuleLoader__.load({
     /* Character                                                          */
     /* ------------------------------------------------------------------ */
 
-    function CharacterPage({ t, character, project, onChange, state }) {
+    function CharacterPage({ t, character, project, onChange, onCreate, state }) {
       const projectCharacter = (project.characters || [])[0] || null
       const [expanded, setExpanded] = useState(false)
       const update = (patch) => onChange({ ...character, ...patch })
@@ -4251,10 +4291,11 @@ window.__ModuleLoader__.load({
           title: t('character.title'),
           hint: t('character.desc'),
           actions: h('div', { className: 'ms2-actionsRow' },
-            h('button', { type: 'button', className: 'ms2-btn accent', onClick: () => onChange(character || newCharacter()) }, h(Icon, { name: 'plus', size: 14 }), t('character.create')),
+            h('button', { type: 'button', className: 'ms2-btn accent', onClick: () => { if (!character && onCreate) onCreate() }, disabled: Boolean(character) }, h(Icon, { name: 'plus', size: 14 }), t('character.create')),
             character ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: () => onChange(null) }, h(Icon, { name: 'trash', size: 14 }), t('character.delete')) : null,
           ),
         }),
+        !character ? h('p', { className: 'ms2-hint' }, t('character.defaultsHint')) : null,
         projectCharacter
           ? h('section', { className: 'ms2-charHero' },
             h('div', { className: 'ms2-charHeroGlow' }),
@@ -6911,7 +6952,19 @@ window.__ModuleLoader__.load({
         if (tab === 'tips') return h(HoverTipsPage, { t, project: state.project, drafts, onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })) })
         if (tab === 'overview') return h(OverviewPage, { t, state, drafts, onSaveSettings: async (settings) => { const next = await api('project-settings', settings); setState(next) }, onCreateEnum: () => setEnumOpen(true) })
         if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onImported: importDesignPresets, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: typeof items === 'function' ? items(previous.design || []) : items })) })
-        if (tab === 'character') return h(CharacterPage, { t, character: drafts.character, project: state.project, state, onChange: (value) => updateDrafts((previous) => ({ ...previous, character: value })) })
+        if (tab === 'character') return h(CharacterPage, {
+          t, character: drafts.character, project: state.project, state,
+          onChange: (value) => updateDrafts((previous) => ({ ...previous, character: value })),
+          onCreate: () => {
+            const character = newCharacter()
+            const reserved = (state.scan?.items || []).filter((item) => !item.isGenerated).map((item) => item.className)
+            updateDrafts((previous) => ({
+              ...previous,
+              character,
+              cards: [...(previous.cards || []), ...defaultStarterCards(character, previous.cards || [], reserved)],
+            }))
+          },
+        })
         if (tab === 'cards') return h(CardsPage, {
           t, drafts, presets: cardArchetypes(t), project: state.project, state, images, settings: drafts.settings || {},
           onChange: (items) => updateDrafts((previous) => ({ ...previous, cards: items })),

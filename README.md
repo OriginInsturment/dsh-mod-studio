@@ -1,6 +1,6 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-杀戮尖塔 2 mod 创作页面（v1.0.22）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；概念设计文档可以解析为项目专属的设计参考；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
+杀戮尖塔 2 mod 创作页面（v1.0.23）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；概念设计文档可以解析为项目专属的设计参考；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
 
 ## 入口
 
@@ -36,7 +36,7 @@
 |---|---|
 | 概览 | 顶部工作区使用工程角色的 `char_select_bg` / `CharacterSelectBg` 背景图（没有时回退渐变）；Mod 清单、基础库、卡牌基类、池、文档、本地化、入口检测、内容库统计、上次同步；快速操作（补全本地化、翻译本地化、创建 Enum）；日志在「控制台」查看 |
 | 设计文档 | 多份设计/合法性/基线文档；**吸收工程 Markdown/文本** 或 **引用 DOCX/PDF**；从当前草稿生成基线；把概念设计文档解析为项目专属的**设计参考（仅供参考）** |
-| 角色 | 大幅角色卡：图标、描述、HP/金币/性别、起始卡与起始遗物；「展开详情」查看类名、基类、池、本地化键与来源；可一键复制为创作台预设 |
+| 角色 | 大幅角色卡：图标、描述、HP/金币/性别、起始卡与起始遗物；**新建角色自带标准打击/防御各 4 张起手**；「展开详情」查看类名、基类、池、本地化键与来源；可一键复制为创作台预设 |
 | 卡牌库 | 读取代码中全部卡牌（卡图、本地化描述、费用/类型/稀有度、代码数值）；`库 / 新增卡牌预设` 两个子模式；按稀有度 + 名称排序 |
 | 状态 | 读取代码中全部 `PowerModel` / `CustomPowerModel` / `ModPowerTemplate`；类型、叠层、图标、描述；可新增状态预设 |
 | 遗物库 | 读取代码中全部遗物；`库 / 新增遗物预设`；预设字段参考 `RelicModel`，可按效果生成描述 |
@@ -394,6 +394,17 @@
 - Agent 工具新增 `concept`、`concept-import`（`write=true` 才保存）；CLI 新增 `concept`、`concept-import --write`。
 - 详见 `docs/CONCEPT-REFERENCE.md`。
 
+## 1.0.23 新角色默认起手牌
+
+- 新增角色预设时，自动在该角色的卡池加入：
+  - 一张标准**打击**：1 费攻击、基础稀有度、6 伤害、升级 +3；
+  - 一张标准**防御**：1 费技能、基础稀有度、5 格挡、升级 +3。
+- 两张卡各带 4 张起始（`starterCount: 4`）。RitsuLib 会生成 `[RegisterCharacterStarterCard(typeof(角色), 4)]`，初始卡组即 4 张打击 + 4 张防御。
+- 卡池归属：卡牌不显式指定卡池，生成时归入该角色的 `<角色>CardPool`，并随角色一起生成。
+- 类名冲突：若草稿或工程代码里已有 `Strike` / `Defend`，自动改用 `<角色>Strike` / `<角色>Defend`；仍冲突则追加数字，不静默跳过。
+- BaseLib 工程沿用原有限制：只写起始卡注释，初始卡组需按注释在角色类中手动加入。
+- 角色页在未创建角色时显示该默认行为提示。
+
 ## 验证
 
 ```bash
@@ -409,6 +420,7 @@ node tools/mod-studio.host-regressions.test.mjs
 node tools/mod-studio.client-races.test.mjs
 node tools/mod-studio.compat.test.mjs
 node tools/mod-studio.concept.test.mjs
+node tools/mod-studio.character-defaults.test.mjs
 ```
 
 以上测试使用独立临时工程。`tools/mod-studio.leiheng.test.mjs` 是依赖本机 LeiHeng 工程路径的可选集成测试，不属于通用验证清单。
