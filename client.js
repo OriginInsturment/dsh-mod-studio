@@ -195,6 +195,7 @@ window.__ModuleLoader__.load({
       'field.block': 'Block',
       'field.upgradeDamage': 'Upgrade +damage',
       'field.starter': 'Starter card/relic',
+      'field.starterCount': 'Starting copies',
       'field.shop': 'Can appear in shops',
       'field.enabled': 'Generate code',
       'field.flavor': 'Flavor text',
@@ -705,6 +706,7 @@ window.__ModuleLoader__.load({
       'field.block': '格挡',
       'field.upgradeDamage': '升级 +伤害',
       'field.starter': '起始卡/遗物',
+      'field.starterCount': '起始数量',
       'field.shop': '可在商店出现',
       'field.enabled': '生成代码',
       'field.flavor': '风味文本',
@@ -1113,6 +1115,15 @@ window.__ModuleLoader__.load({
 
     function targetLabel(t, value) {
       return TARGET_LABEL_KEY[value] ? t(TARGET_LABEL_KEY[value]) : String(value || '')
+    }
+
+    function powerTargetsForCard(cardTarget) {
+      const values = POWER_TARGETS.filter((value) => ['card', 'Self', 'AllEnemies', 'RandomEnemy', 'AllAllies'].includes(value))
+      if (cardTarget === 'AnyEnemy' || cardTarget === 'RandomEnemy') values.push('AnyEnemy')
+      if (cardTarget === 'AnyAlly') values.push('AnyAlly')
+      if (cardTarget === 'AnyPlayer') values.push('AnyPlayer')
+      if (cardTarget === 'Osty') values.push('Osty')
+      return values
     }
 
     function targetPrefixForDescription(target) {
@@ -1751,7 +1762,20 @@ window.__ModuleLoader__.load({
       }
       if (Number(card.draw) > 0) lines.push('抽{Cards:diff()}张牌。')
       if (Number(card.energy) > 0) lines.push('获得{Energy:energyIcons()}。')
+      const mergedPowers = new Map()
       for (const power of card.powers || []) {
+        const name = String(power?.name || '').replace(/[^A-Za-z0-9_]/g, '')
+        if (!name) continue
+        const previous = mergedPowers.get(name)
+        mergedPowers.set(name, {
+          ...power,
+          name,
+          amount: (Number(previous?.amount) || 0) + (Number(power.amount) || 0),
+          upgrade: (Number(previous?.upgrade) || 0) + (Number(power.upgrade) || 0),
+          target: previous?.target || power.target,
+        })
+      }
+      for (const power of mergedPowers.values()) {
         if (Number(power.amount) > 0) {
           const text = cardPowerText(power, card.target)
           if (text) lines.push(text)
@@ -1958,7 +1982,7 @@ window.__ModuleLoader__.load({
         hasBlock: false, block: 0, upgradeBlock: 0,
         draw: 0, upgradeDraw: 0, energy: 0, upgradeEnergy: 0,
         powers: [], keywords: [], upgradeKeywordsAdded: [], upgradeKeywordsRemoved: [], dynamicVars: [], hoverTips: [],
-        customText: '', portrait: '', frame: '', starter: false,
+        customText: '', portrait: '', frame: '', starter: false, starterCount: 1,
       }
     }
 
@@ -3094,14 +3118,14 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ms2-charCollections' },
             h('div', null,
               h('span', { className: 'ms2-label' }, t('character.startingCards')),
-              h('div', { className: 'ms2-pills' }, (projectCharacter.startingCards || []).length
-                ? projectCharacter.startingCards.map((name) => h('span', { key: name, className: 'ms2-pill muted' }, name))
+              h('div', { className: 'ms2-pills' }, (projectCharacter.startingCardCounts?.length || projectCharacter.startingCards || []).length
+                ? (projectCharacter.startingCardCounts || (projectCharacter.startingCards || []).map((name) => ({ name, count: 1 }))).map((entry) => h('span', { key: entry.name, className: 'ms2-pill muted' }, `${entry.name}${entry.count > 1 ? ` ×${entry.count}` : ''}`))
                 : h('span', { className: 'ms2-hint' }, t('character.none'))),
             ),
             h('div', null,
               h('span', { className: 'ms2-label' }, t('character.startingRelics')),
-              h('div', { className: 'ms2-pills' }, (projectCharacter.startingRelics || []).length
-                ? projectCharacter.startingRelics.map((name) => h('span', { key: name, className: 'ms2-pill muted' }, name))
+              h('div', { className: 'ms2-pills' }, (projectCharacter.startingRelicCounts?.length || projectCharacter.startingRelics || []).length
+                ? (projectCharacter.startingRelicCounts || (projectCharacter.startingRelics || []).map((name) => ({ name, count: 1 }))).map((entry) => h('span', { key: entry.name, className: 'ms2-pill muted' }, `${entry.name}${entry.count > 1 ? ` ×${entry.count}` : ''}`))
                 : h('span', { className: 'ms2-hint' }, t('character.none'))),
             ),
           ),
@@ -3325,7 +3349,11 @@ window.__ModuleLoader__.load({
               h(FieldRow, { label: t('field.className') }, h(TextInput, { value: draft.className, onChange: (event) => set({ className: event.target.value }) })),
               h(FieldRow, { label: t('field.title') }, h(TextInput, { value: draft.title, onChange: (event) => set({ title: event.target.value }) })),
               h(FieldRow, { label: t('field.cost') }, h(NumberInput, { value: draft.cost, onChange: (event) => set({ cost: Number(event.target.value) }) })),
-              h(FieldRow, { label: t('field.type') }, h(SelectInput, { value: draft.type, options: CARD_TYPES, labels: TYPE_LABEL, onChange: (event) => set({ type: event.target.value }) })),
+              h(FieldRow, { label: t('field.type') }, h(SelectInput, { value: draft.type, options: CARD_TYPES, labels: TYPE_LABEL, onChange: (event) => {
+                const type = event.target.value
+                const target = type === 'Power' ? 'Self' : (type === 'Status' || type === 'Curse' || type === 'Quest' ? 'None' : draft.target)
+                set({ type, target })
+              } })),
               h(FieldRow, { label: t('field.rarity') }, h(SelectInput, { value: draft.rarity, options: CARD_RARITIES, labels: RARITY_LABEL, onChange: (event) => set({ rarity: event.target.value }) })),
               h(FieldRow, { label: t('field.target') }, h(SelectInput, { value: draft.target, options: CARD_TARGETS, labels: Object.fromEntries(CARD_TARGETS.map((value) => [value, targetLabel(t, value)])), onChange: (event) => set({ target: event.target.value }) })),
               h(FieldRow, { label: t('field.pool') }, h(TextInput, { value: draft.pool || '', onChange: (event) => set({ pool: event.target.value }) })),
@@ -3371,6 +3399,8 @@ window.__ModuleLoader__.load({
                 const base = Number(power.amount) || 0
                 const upgraded = base + (Number(power.upgrade) || 0)
                 const targetValue = power.target === 'self' ? 'Self' : (!power.target || power.target === 'enemy') ? 'card' : power.target
+                const targetOptions = powerTargetsForCard(draft.target)
+                if (!targetOptions.includes(targetValue)) targetOptions.push(targetValue)
                 return h('div', { key: index, className: 'ms2-powerEffect' },
                   h('div', { className: 'ms2-effectRow' },
                     h('label', { className: 'ms2-effectField' },
@@ -3388,8 +3418,8 @@ window.__ModuleLoader__.load({
                     h('label', { className: 'ms2-effectField' },
                       h('span', null, t('card.powerTarget')),
                       h(SelectInput, {
-                        value: targetValue, options: POWER_TARGETS,
-                        labels: { card: t('card.powerFollowCard'), ...Object.fromEntries(POWER_TARGETS.filter((value) => value !== 'card').map((value) => [value, targetLabel(t, value)])) },
+                        value: targetValue, options: targetOptions,
+                        labels: { card: t('card.powerFollowCard'), ...Object.fromEntries(targetOptions.filter((value) => value !== 'card').map((value) => [value, targetLabel(t, value)])) },
                         onChange: (event) => setPower(index, { target: event.target.value }),
                       }),
                     ),
@@ -3400,7 +3430,15 @@ window.__ModuleLoader__.load({
                 )
               }),
               h('div', { className: 'ms2-actionsRow' },
-                h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => set({ powers: [...(draft.powers || []), { name: 'Vulnerable', amount: 1, upgrade: 1, target: 'card' }] }) }, h(Icon, { name: 'plus', size: 13 }), t('card.addPower')),
+                h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => {
+                  const existing = (draft.powers || []).findIndex((power) => (power.name || 'Vulnerable') === 'Vulnerable')
+                  if (existing >= 0) {
+                    const current = draft.powers[existing]
+                    setPower(existing, { amount: (Number(current.amount) || 0) + 1 })
+                  } else {
+                    set({ powers: [...(draft.powers || []), { name: 'Vulnerable', amount: 1, upgrade: 1, target: 'card' }] })
+                  }
+                } }, h(Icon, { name: 'plus', size: 13 }), t('card.addPower')),
                 h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => onNewPower?.() }, h(Icon, { name: 'wand', size: 13 }), t('card.addPowerInline')),
               ),
               h('p', { className: 'ms2-hint' }, t('card.addPowerInlineHint')),
@@ -3470,6 +3508,10 @@ window.__ModuleLoader__.load({
             ),
             h('div', { className: 'ms2-actionsRow' },
               h(Check, { label: t('field.starter'), checked: draft.starter === true, onChange: (value) => set({ starter: value }) }),
+              draft.starter ? h('label', { className: 'ms2-effectField ms2-inlineField' },
+                h('span', null, t('field.starterCount')),
+                h(NumberInput, { min: 1, value: draft.starterCount ?? 1, onChange: (event) => set({ starterCount: Math.max(1, Number(event.target.value) || 1) }) }),
+              ) : null,
               h(Check, { label: t('field.enabled'), checked: draft.enabled !== false, onChange: (value) => set({ enabled: value }) }),
             ),
             !isValidClass(draft.className) ? h('p', { className: 'ms2-errorText' }, t('card.invalidClass')) : null,
@@ -5696,6 +5738,7 @@ window.__ModuleLoader__.load({
 .ms2-effectField{display:flex;flex-direction:column;gap:3px;min-width:0;}
 .ms2-effectField>span{font-size:11px;line-height:1.2;color:var(--dsw-alias-label-secondary);}
 .ms2-effectField .ms2-input{width:100%;min-width:0;}
+.ms2-inlineField{max-width:110px;}
 .ms2-powerEffect{border-bottom:1px solid var(--dsw-alias-border-l1);padding:7px 0 8px;}
 .ms2-powerEffect:last-of-type{border-bottom:0;}
 .ms2-powerEffect .ms2-hint{margin:4px 0 0;}

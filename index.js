@@ -727,6 +727,8 @@ function parseCardFields(block, item, project) {
   ], 0)
   const costX = /HasEnergyCostX\s*=>\s*true/.test(block)
   const resolvedType = type || (damage > 0 ? 'Attack' : 'Skill')
+  const starterAttribute = (item.attributes || []).join(' ')
+  const starterMatch = /RegisterCharacterStarterCard\(\s*typeof\([^)]*\)\s*(?:,\s*(\d+))?\s*\)/.exec(starterAttribute)
   return {
     cost,
     costUpgrade,
@@ -751,6 +753,8 @@ function parseCardFields(block, item, project) {
     varUpgrades: dynamic.varUpgrades,
     portrait,
     frame,
+    starter: Boolean(starterMatch),
+    starterCount: starterMatch?.[1] ? Math.max(1, Number(starterMatch[1])) : 1,
     tags: [...new Set(tags)],
     hasAttack: type === 'Attack' || (damage ?? 0) > 0,
     hasBlock: (blockValue ?? 0) > 0,
@@ -866,12 +870,27 @@ function parseEnchantmentFields(block, item, project) {
   }
 }
 
+function countModelRefs(block, kind) {
+  const counts = new Map()
+  const pattern = new RegExp(`ModelDb\\.${kind}<\\s*([A-Za-z_]\\w*)\\s*>`, 'g')
+  for (const match of String(block || '').matchAll(pattern)) {
+    counts.set(match[1], (counts.get(match[1]) || 0) + 1)
+  }
+  return [...counts].map(([name, count]) => ({ name, count }))
+}
+
 function parseCharacterFields(block, item, project) {
   const modId = project.modId || 'Mod'
   const generic = /ModCharacterTemplate<\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s*>/.exec(block)
   const colorMatch = /NameColor\s*=>\s*new\(\s*([\d.]+)f?\s*,\s*([\d.]+)f?\s*,\s*([\d.]+)f?/i.exec(block)
-  const startingCards = [...new Set([...block.matchAll(/ModelDb\.Card<\s*([A-Za-z_]\w*)\s*>/g)].map((match) => match[1]))]
-  const startingRelics = [...new Set([...block.matchAll(/ModelDb\.Relic<\s*([A-Za-z_]\w*)\s*>/g)].map((match) => match[1]))]
+  // Only count the initializer of StartingDeck / StartingRelics. Matching the
+  // whole class picks up cards used by unrelated methods and loses duplicates.
+  const deckBlock = /StartingDeck\s*=>[\s\S]*?\{([\s\S]*?)\}\s*;/.exec(block)?.[1] ?? ''
+  const relicBlock = /StartingRelics\s*=>[\s\S]*?\{([\s\S]*?)\}\s*;/.exec(block)?.[1] ?? ''
+  const startingCardCounts = countModelRefs(deckBlock, 'Card')
+  const startingRelicCounts = countModelRefs(relicBlock, 'Relic')
+  const startingCards = [...new Set(startingCardCounts.map((entry) => entry.name))]
+  const startingRelics = [...new Set(startingRelicCounts.map((entry) => entry.name))]
   return {
     maxHp: firstNumber(block, [/StartingHp\s*=>\s*(\d+)/], 80),
     startingGold: firstNumber(block, [/StartingGold\s*=>\s*(\d+)/], 99),
@@ -882,7 +901,9 @@ function parseCharacterFields(block, item, project) {
     color: null,
     nameColor: colorMatch ? [Number(colorMatch[1]), Number(colorMatch[2]), Number(colorMatch[3])] : null,
     startingCards,
+    startingCardCounts,
     startingRelics,
+    startingRelicCounts,
     icon: readPathProperty(block, ['CustomIconTexturePath', 'CustomCharacterSelectIconPath', 'IconTexturePath'], item.className, modId),
     background: readPathProperty(block, ['CustomCharacterSelectBg', 'CharacterSelectBgPath', 'CharacterSelectBg'], item.className, modId),
   }
@@ -1923,20 +1944,24 @@ function cardSpec(card) {
   const hits = Math.max(1, numberField(card, 'hits', 1))
   const hasAttack = card.hasAttack === true || (card.hasAttack === undefined && damage > 0)
   const hasBlock = card.hasBlock === true || (card.hasBlock === undefined && block > 0)
-  const powers = (Array.isArray(card.powers) ? card.powers : [])
-    .map((power) => {
-      const raw = String(power?.name ?? '').replace(/[^A-Za-z0-9_]/g, '')
-      const name = raw && !raw.endsWith('Power') ? `${raw}Power` : raw
-      const rawTarget = power?.target === 'self' ? 'Self' : (!power?.target || power?.target === 'enemy') ? 'card' : power?.target
-      const powerTarget = ['card', 'AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'Osty'].includes(rawTarget) ? rawTarget : 'card'
-      return {
-        name,
-        amount: Math.max(0, Number(power?.amount) || 0),
-        upgrade: Math.max(0, Number(power?.upgrade) || 0),
-        target: powerTarget,
-      }
+  const powerMap = new Map()
+  for (const power of Array.isArray(card.powers) ? card.powers : []) {
+    const raw = String(power?.name ?? '').replace(/[^A-Za-z0-9_]/g, '')
+    const name = raw && !raw.endsWith('Power') ? `${raw}Power` : raw
+    if (!/^[A-Za-z_]\w*$/.test(name)) continue
+    const amount = Math.max(0, Number(power?.amount) || 0)
+    if (amount <= 0) continue
+    const rawTarget = power?.target === 'self' ? 'Self' : (!power?.target || power?.target === 'enemy') ? 'card' : power?.target
+    const powerTarget = ['card', 'AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'Osty'].includes(rawTarget) ? rawTarget : 'card'
+    const previous = powerMap.get(name)
+    powerMap.set(name, {
+      name,
+      amount: (previous?.amount || 0) + amount,
+      upgrade: (previous?.upgrade || 0) + Math.max(0, Number(power?.upgrade) || 0),
+      target: previous?.target || powerTarget,
     })
-    .filter((power) => /^[A-Za-z_]\w*$/.test(power.name) && power.amount > 0)
+  }
+  const powers = [...powerMap.values()]
   const cleanRef = (ref) => {
     const raw = String(ref ?? '').replace(/[^A-Za-z0-9_.]/g, '')
     if (!raw) return ''
@@ -2066,6 +2091,7 @@ function cardVars(spec) {
 
 function cardBody(spec, style) {
   const nullForgiving = style === 'ritsu' ? '!' : ''
+  const noCreatureTarget = spec.target === 'None' || spec.target === 'TargetedNoCreature'
   const targetExpr = spec.target === 'Self' || spec.target === 'None'
     ? 'Owner.Creature'
     : spec.target === 'Osty'
@@ -2078,11 +2104,16 @@ function cardBody(spec, style) {
       return target === 'AllAllies' ? 'CombatState.Allies' : 'CombatState.HittableEnemies'
     }
     if (target === 'RandomEnemy') return 'Owner.RunState.Rng.CombatTargets.NextItem(CombatState.HittableEnemies)'
-    if (target === 'Osty') return 'Owner.Osty!'
+    if (target === 'Osty') return spec.target === 'Osty' ? 'Owner.Osty!' : null
+    if (target === 'AnyAlly') return spec.target === 'AnyAlly' ? targetExpr : null
+    if (target === 'AnyPlayer') return spec.target === 'AnyPlayer' ? targetExpr : null
+    if (target === 'AnyEnemy') return spec.target === 'AnyEnemy' || spec.target === 'RandomEnemy' ? targetExpr : null
     return targetExpr
   }
   const body = []
-  if (spec.hasAttack) {
+  if (spec.hasAttack && noCreatureTarget) {
+    body.push('        // TODO: this target type has no creature; choose a creature target or implement a custom effect.')
+  } else if (spec.hasAttack) {
     const buildAttack = (indent, target) => {
       const pads = ' '.repeat(indent)
       const lines = []
@@ -2117,7 +2148,9 @@ function cardBody(spec, style) {
       body.push(...buildAttack(8, targetExpr))
     }
   }
-  if (spec.hasBlock) {
+  if (spec.hasBlock && noCreatureTarget) {
+    body.push('        // TODO: this target type has no creature; choose a creature target for block.')
+  } else if (spec.hasBlock) {
     const blockTarget = spec.target === 'AllAllies'
       ? 'CombatState.Allies'
       : spec.target === 'AnyAlly' || spec.target === 'AnyPlayer' ? `cardPlay.Target${nullForgiving}` : 'Owner.Creature'
@@ -2133,7 +2166,16 @@ function cardBody(spec, style) {
   if (spec.draw > 0) body.push(`        await CardPileCmd.Draw(choiceContext, DynamicVars.Cards.BaseValue, Owner);`)
   if (spec.energy > 0) body.push(`        await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);`)
   for (const power of spec.powers) {
-    body.push(`        await PowerCmd.Apply<${power.name}>(choiceContext, ${powerTarget(power)}, DynamicVars[${csString(power.name)}].BaseValue, Owner.Creature, this);`)
+    if (spec.target === 'TargetedNoCreature' && (!power.target || power.target === 'card')) {
+      body.push(`        // TODO: ${power.name} needs a creature target; this card target has none.`)
+      continue
+    }
+    const target = powerTarget(power)
+    if (!target) {
+      body.push(`        // TODO: ${power.name} target is not compatible with ${spec.target}; choose a matching card target.`)
+      continue
+    }
+    body.push(`        await PowerCmd.Apply<${power.name}>(choiceContext, ${target}, DynamicVars[${csString(power.name)}].BaseValue, Owner.Creature, this);`)
   }
   if (body.length === 0) body.push(`        // TODO: implement the card effect.\n        await Task.CompletedTask;`)
   return body
@@ -2701,17 +2743,24 @@ public sealed class ${poolName} : TypeListCardPoolModel
 
 function characterCode(character, project) {
   const className = character.className
-  const pool = character.cardPool && /^[A-Za-z_]\w*$/.test(character.cardPool) ? character.cardPool : `${className}CardPool`
+  const explicitPool = character.cardPool && /^[A-Za-z_]\w*$/.test(character.cardPool) ? character.cardPool : ''
+  // BaseLib accepts no generated TypeListCardPoolModel here. Use the project's
+  // existing pool instead of pointing at a pool class that will never exist.
+  const pool = project.library === 'base'
+    ? (explicitPool && explicitPool !== `${className}CardPool` ? explicitPool : project.cardPool || 'ColorlessCardPool')
+    : (explicitPool || `${className}CardPool`)
   const [r, g, b] = colorFloats(character.color, [0.5, 0.5, 1])
   const gender = ['Masculine', 'Feminine', 'Neutral'].includes(character.gender) ? character.gender : 'Neutral'
   if (project.library === 'base') {
-    const relicPool = project.relicPool || 'SharedRelicPool'
-    const potionPool = project.potionPool || 'SharedPotionPool'
+    const relicPool = character.relicPool || project.relicPool || 'SharedRelicPool'
+    const potionPool = character.potionPool || project.potionPool || 'SharedPotionPool'
     return `// <auto-generated by StS2 Creation Studio (BaseLib). Replace placeholder assets before shipping.>
 using BaseLib.Abstracts;
 using Godot;
 using MegaCrit.Sts2.Core.Entities.Characters;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.PotionPools;
+using MegaCrit.Sts2.Core.Models.RelicPools;
 
 namespace ${project.namespace ?? 'ModStudio.Generated'};
 
@@ -2727,6 +2776,8 @@ public class ${className} : PlaceholderCharacterModel
 }
 `
   }
+  const relicPool = character.relicPool || 'SharedRelicPool'
+  const potionPool = character.potionPool || 'SharedPotionPool'
   return `// <auto-generated by Mod Studio. Uses Ironclad placeholder visuals until you replace them.
 using Godot;
 using MegaCrit.Sts2.Core.Entities.Characters;
@@ -2738,7 +2789,7 @@ using STS2RitsuLib.Scaffolding.Content;
 namespace ${project.namespace ?? 'ModStudio.Generated'};
 
 [RegisterCharacter]
-public sealed class ${className} : ModCharacterTemplate<${pool}, SharedRelicPool, SharedPotionPool>
+public sealed class ${className} : ModCharacterTemplate<${pool}, ${relicPool}, ${potionPool}>
 {
     public override Color NameColor => new(${floatLiteral(r)}, ${floatLiteral(g)}, ${floatLiteral(b)});
     public override Color EnergyLabelOutlineColor => new(${floatLiteral(r)}, ${floatLiteral(g)}, ${floatLiteral(b)});
@@ -2758,7 +2809,7 @@ function localizationEntries(project, drafts) {
     if (!files.has(file)) files.set(file, new Map())
     files.get(file).set(key, value)
   }
-  if (drafts.character) {
+  if (drafts.character && drafts.character.enabled !== false) {
     const key = localizedKey(project, 'CHARACTER', drafts.character.className)
     add('characters.json', `${key}.title`, drafts.character.title || drafts.character.className)
     add('characters.json', `${key}.description`, drafts.character.description || '')
@@ -2844,15 +2895,20 @@ function draftFiles(project, drafts, scan) {
   const skipped = []
   const used = new Set((scan?.items ?? []).filter((item) => !item.isGenerated).map((item) => item.className))
   const character = drafts.character
-  const characterClass = character?.className ?? null
+  const activeCharacter = character && character.enabled !== false ? character : null
+  const characterClass = activeCharacter?.className ?? null
   const fallbackPool = project.library === 'base'
     ? (project.cardPool || 'ColorlessCardPool')
-    : character
-      ? `${character.className}CardPool`
+    : activeCharacter
+      ? `${activeCharacter.className}CardPool`
       : 'ColorlessCardPool'
-  const cardPool = character?.cardPool && /^[A-Za-z_]\w*$/.test(character.cardPool)
-    ? character.cardPool
-    : fallbackPool
+  const requestedPool = activeCharacter?.cardPool && /^[A-Za-z_]\w*$/.test(activeCharacter.cardPool)
+    ? activeCharacter.cardPool
+    : null
+  const autoPool = activeCharacter ? `${activeCharacter.className}CardPool` : null
+  const cardPool = project.library === 'base' && activeCharacter && (!requestedPool || requestedPool === autoPool)
+    ? (project.cardPool || 'ColorlessCardPool')
+    : (requestedPool || fallbackPool)
 
   const claim = (className, kind) => {
     if (!/^[A-Za-z_]\w*$/.test(className)) {
@@ -2867,22 +2923,25 @@ function draftFiles(project, drafts, scan) {
     return true
   }
 
-  if (character && character.enabled !== false) {
+  if (activeCharacter) {
     if (project.library === 'base') {
-      if (project.cardPool && project.relicPool && project.potionPool && claim(character.className, 'character')) {
-        files.set(`${GENERATED_DIR}/Characters/${character.className}.cs`, characterCode(character, project))
+      const baseCardPool = requestedPool && requestedPool !== autoPool ? requestedPool : project.cardPool
+      const baseRelicPool = activeCharacter.relicPool || project.relicPool
+      const basePotionPool = activeCharacter.potionPool || project.potionPool
+      if (baseCardPool && baseRelicPool && basePotionPool && claim(activeCharacter.className, 'character')) {
+        files.set(`${GENERATED_DIR}/Characters/${activeCharacter.className}.cs`, characterCode(activeCharacter, project))
       } else {
-        skipped.push({ path: character.className, reason: 'base-character-needs-pools' })
+        skipped.push({ path: activeCharacter.className, reason: 'base-character-needs-pools' })
       }
     } else {
-      if (character.cardPool === '' || character.cardPool === undefined) {
-        const poolName = `${character.className}CardPool`
-        if (claim(poolName, 'pool')) {
-          files.set(`${GENERATED_DIR}/Pools/${poolName}.cs`, cardPoolCode(character, project))
+      const autoPoolName = `${activeCharacter.className}CardPool`
+      if (!activeCharacter.cardPool || activeCharacter.cardPool === autoPoolName) {
+        if (claim(autoPoolName, 'pool')) {
+          files.set(`${GENERATED_DIR}/Pools/${autoPoolName}.cs`, cardPoolCode(activeCharacter, project))
         }
       }
-      if (claim(character.className, 'character')) {
-        files.set(`${GENERATED_DIR}/Characters/${character.className}.cs`, characterCode(character, project))
+      if (claim(activeCharacter.className, 'character')) {
+        files.set(`${GENERATED_DIR}/Characters/${activeCharacter.className}.cs`, characterCode(activeCharacter, project))
       }
     }
   }
