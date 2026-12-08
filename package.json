@@ -1,6 +1,6 @@
 {
   "name": "dsh-mod-studio",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "private": false,
   "type": "module",
   "description": "Slay the Spire 2 Creation Studio: create Godot 4.5.1 Mono mod projects, inspect project content, parse design documents, generate semantic C# through an ownership-checked pipeline, and use the mod_studio agent tool or CLI.",
@@ -70,3 +70,4 @@
     }
   }
 }
+
