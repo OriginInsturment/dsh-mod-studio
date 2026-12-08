@@ -51,3 +51,18 @@ for (const library of ['base', 'ritsu']) test(library + ': design → draft → 
   const stale = await restored.dispatch('save-drafts', { projectRoot: project + '-old', drafts: {} })
   assert.equal(stale.status, 409)
 })
+
+test('settings require the rendered project identity and cannot alter a switched project', async () => {
+  const { host, project, workspace } = await workflowFixture('ritsu')
+  const other = path.join(workspace, 'OtherMod')
+  await mkdir(other)
+  await writeFile(path.join(other, 'project.godot'), 'config_version=5\n')
+  await writeFile(path.join(other, 'OtherMod.csproj'), '<Project><PropertyGroup><RootNamespace>OtherMod</RootNamespace></PropertyGroup></Project>')
+  await writeFile(path.join(other, 'OtherMod.json'), '{"id":"OtherMod","dependencies":[{"id":"STS2-RitsuLib"}]}')
+  await host.agent({ action: 'open', project: other })
+  const missing = await host.dispatch('project-settings', { library: 'base' })
+  assert.equal(missing.status, 409)
+  const stale = await host.dispatch('project-settings', { projectRoot: project, library: 'base' })
+  assert.equal(stale.status, 409)
+  assert.equal((await host.agent({ action: 'status' })).data.project.library, 'ritsu')
+})

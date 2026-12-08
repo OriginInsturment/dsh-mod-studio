@@ -81,3 +81,11 @@ test('configuration requires an explicit workspace and accepts portable argument
   assert.equal(config.workspace, workspace)
   assert.equal(config.data, path.join(workspace, 'studio-data'))
 })
+
+test('a top-level file cannot redirect project scanning to its parent', async () => {
+  const { host, workspace } = await fixture()
+  const file = path.join(workspace, 'project.csproj')
+  await writeFile(file, '<Project />')
+  await assert.rejects(host.dispatch('set-project', { root: file }), /directory/i)
+  await assert.rejects(host.agent({ action: 'open', project: file }), /directory/i)
+})

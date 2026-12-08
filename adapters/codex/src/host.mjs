@@ -38,6 +38,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (!within(workspaceRoot, resolved) || within(dataRoot, resolved) || (strict && resolved === workspaceRoot)) {
       throw new Error('Choose a project or document inside the authorized workspace.')
     }
+    if (strict && !(await stat(resolved)).isDirectory()) throw new Error('Choose an actual project directory, not a file.')
     return resolved
   }
   async function sourcePath(input) {
@@ -131,6 +132,13 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   async function dispatchNow(action, payload = {}) {
     if (typeof action !== 'string' || !payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid studio action or payload.')
     const args = { ...payload, action }
+    const scopedActions = new Set(['project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation'])
+    if (scopedActions.has(action)) {
+      const current = await state()
+      if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
+        status: 409, body: { ok: false, error: { code: 'mod-studio/project-changed', message: 'The selected project changed. Reload the studio before retrying.' } },
+      }
+    }
     if (action === 'directory-list') return { status: 200, body: { ok: true, ...(await listDirectory(args.path)) } }
     if (action === 'set-project') args.root = await workspacePath(args.root, true)
     if (action === 'create-project') await guardCreate(args)

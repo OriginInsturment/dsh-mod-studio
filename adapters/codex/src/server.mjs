@@ -37,7 +37,8 @@ export function createServer({ studio, html }) {
     }, async args => {
       try {
         const data = await studio.agent(args)
-        return result(data, data.text || '完成。')
+        const conflicts = data.data?.report?.conflicts?.length || 0
+        return result(data, conflicts ? 'Synchronization has ' + conflicts + ' conflict(s). Review the retained report and partial results.' : data.text || '完成。', conflicts > 0)
       } catch (error) { return failure(error) }
     })
   }
@@ -50,7 +51,8 @@ export function createServer({ studio, html }) {
   }, async ({ action, payload }) => {
     try {
       const reply = await studio.dispatch(action, payload)
-      return result(reply, reply.body?.error?.message || '', reply.status >= 400 || reply.body?.ok === false)
+      const conflicts = reply.body?.report?.conflicts?.length || 0
+      return result(reply, conflicts ? 'Synchronization has ' + conflicts + ' conflict(s).' : reply.body?.error?.message || '', reply.status >= 400 || reply.body?.ok === false || conflicts > 0)
     } catch (error) { return result({ status: 400, body: { ok: false, error: { code: error.code || 'studio-codex/request', message: error.message } } }, error.message, true) }
   })
   server.registerTool('creation_studio_image', {

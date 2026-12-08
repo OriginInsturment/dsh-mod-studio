@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,6 +26,27 @@ test('real stdio MCP exposes panel and model operations with honest errors', asy
     assert.equal(invalid.isError, true)
     const resource = await client.readResource({ uri: 'ui://dsh-mod-studio/panel.html' })
     assert.match(resource.contents[0].text, /Studio test/)
+    const project = path.join(workspace, 'ExampleMod')
+    const source = path.join(workspace, 'GameSource')
+    await mkdir(project)
+    await mkdir(source)
+    for (const folder of [project, source]) await writeFile(path.join(folder, 'project.godot'), 'config_version=5\n')
+    await writeFile(path.join(project, 'ExampleMod.csproj'), '<Project><PropertyGroup><RootNamespace>ExampleMod</RootNamespace></PropertyGroup></Project>')
+    await writeFile(path.join(project, 'ExampleMod.json'), '{"id":"ExampleMod","dependencies":[{"id":"STS2-RitsuLib"}]}')
+    const writeTool = args => client.callTool({ name: 'mod_studio_write', arguments: args })
+    await writeTool({ action: 'open', project, source })
+    await writeTool({ action: 'import', write: true, text: '## 卡牌\n### SyncCard\n- 类名：SyncCard\n- 类型：攻击\n- 费用：1\n- 效果：造成 6 点伤害。' })
+    const generated = await client.callTool({ name: 'mod_studio', arguments: { action: 'preview' } })
+    const file = generated.structuredContent.data.files.find(file => file.path.endsWith('SyncCard.cs'))
+    await writeTool({ action: 'sync', write: true })
+    const target = path.join(project, file.path)
+    await writeFile(target, (await readFile(target, 'utf8')) + '\n// user edit\n')
+    const modelConflict = await writeTool({ action: 'sync', write: true })
+    assert.equal(modelConflict.isError, true)
+    assert.ok(modelConflict.structuredContent.data.report.conflicts.length > 0)
+    const uiConflict = await client.callTool({ name: 'creation_studio_action', arguments: { action: 'sync', payload: { projectRoot: project } } })
+    assert.equal(uiConflict.isError, true)
+    assert.ok(uiConflict.structuredContent.body.report.conflicts.length > 0)
     assert.equal(stderr, '')
   } finally { await client.close() }
 })
