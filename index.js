@@ -31,6 +31,8 @@ function resolveHome() {
 const HOME = path.join(resolveHome(), 'mod-studio')
 const GLOBAL_STATE = path.join(HOME, 'state.json')
 const DRAFTS_DIR = path.join(HOME, 'drafts')
+const PROJECT_SETTINGS_DIR = path.join(HOME, 'projects')
+const PROJECT_LIBRARIES = new Set(['none', 'base', 'ritsu'])
 const FRAMES_DIR = fileURLToPath(new URL('./assets/frames/', import.meta.url))
 const FRAME_TYPES = new Set(['attack', 'skill', 'power', 'ancient', 'quest', 'default', 'banner', 'ancient-banner', 'card-default', 'power-default'])
 const TRANSLATION_CACHE = path.join(HOME, 'translation-cache.json')
@@ -147,6 +149,56 @@ function hashOf(text) {
 
 function rootKey(root) {
   return crypto.createHash('sha1').update(root.toLowerCase()).digest('hex').slice(0, 16)
+}
+
+function projectSettingsPath(root) {
+  return path.join(PROJECT_SETTINGS_DIR, `${rootKey(root)}.json`)
+}
+
+function normalizeExternalDependencies(value) {
+  const seen = new Set()
+  const result = []
+  for (const entry of Array.isArray(value) ? value : []) {
+    const id = String(typeof entry === 'string' ? entry : entry?.id ?? '').trim()
+    if (!/^[A-Za-z0-9_.-]{1,80}$/.test(id) || seen.has(id.toLowerCase())) continue
+    seen.add(id.toLowerCase())
+    result.push(id)
+  }
+  return result.slice(0, 40)
+}
+
+async function readProjectSettings(root) {
+  const raw = await readJsonObject(projectSettingsPath(root), {})
+  return {
+    library: PROJECT_LIBRARIES.has(String(raw?.library)) ? String(raw.library) : null,
+    externalDependencies: normalizeExternalDependencies(raw?.externalDependencies),
+  }
+}
+
+async function writeProjectSettings(root, settings) {
+  const next = {
+    library: PROJECT_LIBRARIES.has(String(settings?.library)) ? String(settings.library) : null,
+    externalDependencies: normalizeExternalDependencies(settings?.externalDependencies),
+  }
+  await writeJsonFile(projectSettingsPath(root), next)
+  return next
+}
+
+function applyProjectSettings(project, settings) {
+  const detected = project.libraryDetected
+    ?? (project.library === 'base' || project.library === 'ritsu' ? project.library : 'none')
+  const selected = settings?.library && PROJECT_LIBRARIES.has(settings.library) ? settings.library : detected
+  const manifestExternal = (project.dependencies || [])
+    .map((dep) => typeof dep === 'string' ? dep : dep?.id)
+    .filter((id) => id && !/baselib|ritsulib/i.test(String(id)))
+  const configuredExternal = normalizeExternalDependencies(settings?.externalDependencies)
+  return {
+    ...project,
+    libraryDetected: detected,
+    library: selected || 'none',
+    librarySource: settings?.library ? 'manual' : 'auto',
+    externalDependencies: configuredExternal.length ? configuredExternal : manifestExternal,
+  }
 }
 
 async function readJsonFile(file, fallback) {
@@ -1058,6 +1110,7 @@ function localizationPrefixes(category, className, modId, namespace) {
     `${mod}-${snake}`,
     `${mod}_${cat}_${snake}`,
     `${mod}_${snake}`,
+    snake,
   ].filter((prefix, index, all) => all.indexOf(prefix) === index)
 }
 
@@ -1214,9 +1267,9 @@ async function inspectProject(root) {
 
   const dependencies = Array.isArray(modJson?.dependencies) ? modJson.dependencies : []
   const dependencyIds = dependencies.map((dep) => typeof dep === 'string' ? dep : dep?.id).filter(Boolean)
-  let library = 'unknown'
-  if (/Alchyr\.Sts2\.BaseLib|(^|[^A-Za-z])BaseLib([^A-Za-z]|$)/i.test(projectText) || dependencyIds.some((id) => /baselib/i.test(String(id)))) library = 'base'
-  else if (/RitsuLib/i.test(projectText) || dependencyIds.some((id) => /ritsulib/i.test(String(id)))) library = 'ritsu'
+  let libraryDetected = 'none'
+  if (/Alchyr\.Sts2\.BaseLib|(^|[^A-Za-z])BaseLib([^A-Za-z]|$)/i.test(projectText) || dependencyIds.some((id) => /baselib/i.test(String(id)))) libraryDetected = 'base'
+  else if (/RitsuLib/i.test(projectText) || dependencyIds.some((id) => /ritsulib/i.test(String(id)))) libraryDetected = 'ritsu'
 
   let localizationFiles = []
   if (modJson?.id) {
@@ -1248,7 +1301,10 @@ async function inspectProject(root) {
     namespace,
     version: modJson?.version ?? null,
     dependencies,
-    library,
+    library: libraryDetected,
+    libraryDetected,
+    librarySource: 'auto',
+    externalDependencies: [],
     sourceArea,
     frameSource: 'bundled',
     docs: await listDocs(root),
@@ -2021,6 +2077,7 @@ function numberField(draft, key, fallback = 0) {
 
 function localizedKey(project, category, className) {
   const mod = String(project.modId ?? 'MOD').toUpperCase().replace(/[^A-Z0-9_]/g, '_')
+  if (project.library === 'none') return snakeUpper(className)
   if (project.library === 'base') return `${localizationNamespacePrefix(project)}-${snakeUpper(className)}`
   return `${mod}_${category.toUpperCase()}_${snakeUpper(className)}`
 }
@@ -3263,6 +3320,10 @@ function draftFiles(project, drafts, scan) {
   }
   const files = new Map()
   const skipped = []
+  if (project.library === 'none') {
+    skipped.push({ path: '(all code)', reason: 'vanilla-manual' })
+    return { files, skipped }
+  }
   const used = new Set((scan?.items ?? []).filter((item) => !item.isGenerated).map((item) => item.className))
   const character = drafts.character
   const activeCharacter = character && character.enabled !== false ? character : null
@@ -3666,7 +3727,8 @@ function createStore() {
     if (global.root) {
       try {
         root = await fs.realpath(global.root)
-        project = await inspectProject(root)
+        const settings = await readProjectSettings(root)
+        project = applyProjectSettings(await inspectProject(root), settings)
         scan = await scanProject(root, project.modId)
         project = await enrichProject(project, scan)
         drafts = normalizeDrafts(await readJsonObject(path.join(DRAFTS_DIR, `${rootKey(root)}.json`), emptyDrafts()))
@@ -3685,7 +3747,8 @@ function createStore() {
     const source = await ensureSourceConfigured()
     const target = await findProjectRoot(expandHome(input))
     if (inside(source.root, target) || inside(target, source.root)) throw new StudioError('mod-studio/read-only-source', 'The mod project and game source must be separate directories.')
-    const nextProject = await inspectProject(target)
+    const settings = await readProjectSettings(target)
+    const nextProject = applyProjectSettings(await inspectProject(target), settings)
     const nextScan = await scanProject(target, nextProject.modId)
     const enriched = await enrichProject(nextProject, nextScan)
     const nextDrafts = normalizeDrafts(await readJsonObject(path.join(DRAFTS_DIR, `${rootKey(target)}.json`), emptyDrafts()))
@@ -3714,7 +3777,8 @@ function createStore() {
 
   async function rescan() {
     if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
-    const inspected = await inspectProject(root)
+    const settings = await readProjectSettings(root)
+    const inspected = applyProjectSettings(await inspectProject(root), settings)
     const nextScan = await scanProject(root, inspected.modId)
     const nextProject = await enrichProject(inspected, nextScan)
     const nextManifest = await readManifest(root)
@@ -3722,6 +3786,35 @@ function createStore() {
     project = nextProject
     scan = nextScan
     manifest = nextManifest
+    return snapshot()
+  }
+
+  async function setProjectSettings(value) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const current = await readProjectSettings(root)
+    const nextSettings = await writeProjectSettings(root, {
+      library: value?.library !== undefined ? value.library : current.library,
+      externalDependencies: value?.externalDependencies !== undefined ? value.externalDependencies : current.externalDependencies,
+    })
+    if (value?.externalDependencies !== undefined) {
+      if (!project.modJsonFile) throw new StudioError('mod-studio/no-manifest', 'The project has no mod manifest to store dependencies.')
+      const manifestPath = path.join(root, project.modJsonFile)
+      const raw = await readJsonObject(manifestPath, null)
+      if (!raw) throw new StudioError('mod-studio/invalid-manifest', 'The mod manifest is not a JSON object.')
+      const existing = Array.isArray(raw.dependencies) ? raw.dependencies : []
+      const framework = existing.filter((dep) => /baselib|ritsulib/i.test(String(typeof dep === 'string' ? dep : dep?.id ?? '')))
+      const existingById = new Map(existing.map((dep) => [String(typeof dep === 'string' ? dep : dep?.id ?? '').toLowerCase(), dep]))
+      raw.dependencies = [
+        ...framework,
+        ...nextSettings.externalDependencies.map((id) => existingById.get(id.toLowerCase()) ?? { id }),
+      ]
+      await writeJsonFile(manifestPath, raw)
+    }
+    const inspected = applyProjectSettings(await inspectProject(root), nextSettings)
+    const nextScan = await scanProject(root, inspected.modId)
+    project = await enrichProject(inspected, nextScan)
+    scan = nextScan
+    manifest = await readManifest(root)
     return snapshot()
   }
 
@@ -3757,7 +3850,7 @@ function createStore() {
     return snapshot()
   }
 
-  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource }
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -4193,7 +4286,7 @@ export function apply(ctx) {
     requestQueue = result.catch(() => {})
     return result
   }
-  const projectActions = new Set(['clear-project', 'save-drafts', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'create-manager'])
+  const projectActions = new Set(['clear-project', 'save-drafts', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'create-manager', 'project-settings'])
 
   ctx.inject(['systemPrompt'], (scoped) => {
     if (!scoped.systemPrompt || typeof scoped.systemPrompt.context !== 'function') return
@@ -4255,6 +4348,10 @@ export function apply(ctx) {
             }
             if (action === 'scan') {
               await store.rescan()
+              return json(200, { ok: true, ...summary(store) })
+            }
+            if (action === 'project-settings') {
+              await store.setProjectSettings({ library: body.library, externalDependencies: body.externalDependencies })
               return json(200, { ok: true, ...summary(store) })
             }
             if (action === 'sync') {

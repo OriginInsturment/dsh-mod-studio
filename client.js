@@ -141,6 +141,21 @@ window.__ModuleLoader__.load({
       'overview.godot': 'Godot project',
       'overview.dependencies': 'Dependencies',
       'overview.library': 'Base library',
+      'overview.libraryNone': 'None (vanilla)',
+      'overview.libraryBase': 'BaseLib',
+      'overview.libraryRitsu': 'RitsuLib',
+      'overview.libraryAuto': 'Detected automatically',
+      'overview.libraryManual': 'Manually selected',
+      'overview.detected': 'Detected',
+      'overview.externalDependencies': 'External libraries',
+      'overview.externalHint': 'Added to the mod manifest as dependencies. The studio does not generate code for them.',
+      'overview.dependencyPlaceholder': 'Library id, e.g. MyCoolLib',
+      'overview.addDependency': 'Add dependency',
+      'overview.saveSettings': 'Save project settings',
+      'overview.vanillaHint': 'Vanilla mode: code sync is manual. The studio still writes localization drafts with class-name keys.',
+      'overview.frameworkMissing': 'The selected base library is not listed in the manifest dependencies yet.',
+      'overview.invalidDependency': 'Invalid dependency id.',
+      'overview.settingsSaved': 'Project settings saved.',
       'overview.cardBase': 'Card base class',
       'overview.pools': 'Pools',
       'overview.localization': 'Localization files',
@@ -676,6 +691,21 @@ window.__ModuleLoader__.load({
       'overview.godot': 'Godot 工程',
       'overview.dependencies': '依赖',
       'overview.library': '基础库',
+      'overview.libraryNone': '无（纯原版）',
+      'overview.libraryBase': 'BaseLib',
+      'overview.libraryRitsu': 'RitsuLib',
+      'overview.libraryAuto': '自动检测',
+      'overview.libraryManual': '手动选择',
+      'overview.detected': '检测到',
+      'overview.externalDependencies': '外部库依赖',
+      'overview.externalHint': '会写入 mod 清单的 dependencies；创作台不负责这些库的代码生成。',
+      'overview.dependencyPlaceholder': '库 ID，例如 MyCoolLib',
+      'overview.addDependency': '添加依赖',
+      'overview.saveSettings': '保存工程设置',
+      'overview.vanillaHint': '纯原版模式：代码同步为手动模式；创作台仍会按类名键写本地化草稿。',
+      'overview.frameworkMissing': '当前选择的基础库还没有写入清单依赖。',
+      'overview.invalidDependency': '依赖 ID 不合法。',
+      'overview.settingsSaved': '工程设置已保存。',
       'overview.cardBase': '卡牌基类',
       'overview.pools': '卡池 / 遗物池 / 药水池',
       'overview.localization': '本地化文件',
@@ -2787,7 +2817,78 @@ window.__ModuleLoader__.load({
     }
 
 
-    function OverviewPage({ t, state, drafts }) {
+    function ProjectSettingsCard({ t, project, onSave }) {
+      const [library, setLibrary] = useState(project.library || 'none')
+      const [dependencies, setDependencies] = useState(project.externalDependencies || [])
+      const [dependencyInput, setDependencyInput] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [message, setMessage] = useState(null)
+      useEffect(() => {
+        setLibrary(project.library || 'none')
+        setDependencies(project.externalDependencies || [])
+        setMessage(null)
+      }, [project.root, project.library, project.externalDependencies])
+      const addDependency = () => {
+        const id = dependencyInput.trim()
+        if (!id) return
+        if (!/^[A-Za-z0-9_.-]{1,80}$/.test(id)) {
+          setMessage({ error: true, text: t('overview.invalidDependency') || id })
+          return
+        }
+        if (dependencies.some((entry) => entry.toLowerCase() === id.toLowerCase())) return
+        setDependencies([...dependencies, id])
+        setDependencyInput('')
+        setMessage(null)
+      }
+      const save = async () => {
+        setBusy(true)
+        setMessage(null)
+        try {
+          await onSave({ library, externalDependencies: dependencies })
+          setMessage({ text: t('overview.settingsSaved') || 'Saved' })
+        } catch (error) {
+          setMessage({ error: true, text: error.message })
+        } finally {
+          setBusy(false)
+        }
+      }
+      const frameworkId = library === 'base' ? 'BaseLib' : library === 'ritsu' ? 'RitsuLib' : null
+      const frameworkMissing = Boolean(frameworkId) && !(project.dependencies || []).some((dep) => String(dep.id || dep).toLowerCase() === frameworkId.toLowerCase())
+      const detected = project.libraryDetected || 'none'
+      return h('section', { className: 'ms2-card ms2-projectSettings' },
+        h('h3', null, h(Icon, { name: 'folder', size: 15 }), t('overview.library')),
+        h('div', { className: 'ms2-fields' },
+          h(FieldRow, { label: t('overview.library') }, h(SelectInput, {
+            value: library,
+            options: ['none', 'base', 'ritsu'],
+            labels: { none: t('overview.libraryNone'), base: t('overview.libraryBase'), ritsu: t('overview.libraryRitsu') },
+            onChange: (event) => setLibrary(event.target.value),
+          })),
+          h('p', { className: 'ms2-hint' }, `${t('overview.detected')}: ${detected === 'base' ? 'BaseLib' : detected === 'ritsu' ? 'RitsuLib' : t('overview.libraryNone')} · ${project.librarySource === 'manual' ? t('overview.libraryManual') : t('overview.libraryAuto')}`),
+        ),
+        library === 'none' ? h('p', { className: 'ms2-hint' }, t('overview.vanillaHint')) : null,
+        frameworkMissing ? h('p', { className: 'ms2-hint ms2-warnText' }, t('overview.frameworkMissing')) : null,
+        h('div', { className: 'ms2-section' },
+          h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'package', size: 15 }), t('overview.externalDependencies')),
+          h('div', { className: 'ms2-pills' }, dependencies.length
+            ? dependencies.map((id) => h('span', { key: id, className: 'ms2-pill' }, id,
+              h('button', { type: 'button', className: 'ms2-iconBtn', title: t('collection.delete'), onClick: () => setDependencies(dependencies.filter((entry) => entry !== id)) }, h(Icon, { name: 'close', size: 11 })),
+            ))
+            : h('span', { className: 'ms2-hint' }, '—')),
+          h('div', { className: 'ms2-actionsRow' },
+            h(TextInput, { value: dependencyInput, placeholder: t('overview.dependencyPlaceholder'), onChange: (event) => setDependencyInput(event.target.value), onKeyDown: (event) => { if (event.key === 'Enter') addDependency() } }),
+            h('button', { type: 'button', className: 'ms2-btn tiny', onClick: addDependency }, h(Icon, { name: 'plus', size: 12 }), t('overview.addDependency')),
+          ),
+          h('p', { className: 'ms2-hint' }, t('overview.externalHint')),
+        ),
+        h('div', { className: 'ms2-actionsRow' },
+          h('button', { type: 'button', className: 'ms2-btn accent', disabled: busy, onClick: save }, h(Icon, { name: 'save', size: 14 }), t('overview.saveSettings')),
+        ),
+        message ? h('p', { className: message.error ? 'ms2-errorText' : 'ms2-hint' }, message.text) : null,
+      )
+    }
+
+    function OverviewPage({ t, state, drafts, onSaveSettings }) {
       const project = state.project || {}
       const scan = state.scan || {}
       const counts = scan.counts || {}
@@ -2866,7 +2967,7 @@ window.__ModuleLoader__.load({
       const rows = [
         [t('overview.id'), project.modId || '—'],
         [t('overview.namespace'), project.namespace || '—'],
-        [t('overview.library'), project.library === 'base' ? 'BaseLib' : project.library === 'ritsu' ? 'RitsuLib' : '—'],
+        [t('overview.library'), project.library === 'base' ? 'BaseLib' : project.library === 'ritsu' ? 'RitsuLib' : t('overview.libraryNone')],
         [t('overview.frames'), project.frameSource === 'source-area' ? t('overview.framesSource') : t('overview.framesBundled')],
         [t('overview.cardBase'), project.cardBase || '—'],
         [t('overview.pools'), [project.cardPool, project.relicPool, project.potionPool].filter(Boolean).join(' / ') || '—'],
@@ -2891,7 +2992,7 @@ window.__ModuleLoader__.load({
             h('h2', null, project.modName || project.modId || t('title')),
             h('p', null, t('overview.heroBody')),
             h('div', { className: 'ms2-heroMeta' },
-              h('span', { className: 'ms2-pill' }, project.library === 'base' ? 'BaseLib' : project.library === 'ritsu' ? 'RitsuLib' : '—'),
+              h('span', { className: 'ms2-pill' }, project.library === 'base' ? 'BaseLib' : project.library === 'ritsu' ? 'RitsuLib' : t('overview.libraryNone')),
               h('span', { className: 'ms2-pill muted' }, project.modId || '—'),
               h('span', { className: 'ms2-pill muted' }, `${scan.filesScanned ?? 0} files`),
             ),
@@ -2904,6 +3005,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ms2-statLabel' }, t(`tab.${kind}`)),
           h('span', { className: 'ms2-statSub' }, `${code} ${t('overview.implemented')} · ${draft} ${t('overview.drafts')}`),
         ))),
+        h(ProjectSettingsCard, { t, project, onSave: onSaveSettings }),
         h('div', { className: 'ms2-overviewGrid' },
           h('section', { className: 'ms2-card ms2-modList' },
             h('h3', null, h(Icon, { name: 'folder', size: 15 }), t('overview.mod')),
@@ -5715,7 +5817,7 @@ window.__ModuleLoader__.load({
         if (!state || !state.project) return null
         if (tab === 'source') return h(SourceAreaPage, { t, status: source, pickDirectory, onStatus: (next) => { setSource(next); if (state.project) loadState() } })
         if (tab === 'tips') return h(HoverTipsPage, { t, project: state.project, drafts, onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })) })
-        if (tab === 'overview') return h(OverviewPage, { t, state, drafts })
+        if (tab === 'overview') return h(OverviewPage, { t, state, drafts, onSaveSettings: async (settings) => { const next = await api('project-settings', settings); setState(next) } })
         if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: typeof items === 'function' ? items(previous.design || []) : items })) })
         if (tab === 'character') return h(CharacterPage, { t, character: drafts.character, project: state.project, state, onChange: (value) => updateDrafts((previous) => ({ ...previous, character: value })) })
         if (tab === 'cards') return h(CardsPage, {
@@ -5993,6 +6095,11 @@ window.__ModuleLoader__.load({
 .ms2-gameDescription .ms2-rich{display:block;}
 .ms2-rt-img{display:inline-block;height:1.35em;width:auto;max-width:2.4em;vertical-align:-.22em;margin:0 2px;object-fit:contain;filter:drop-shadow(0 1px 1px rgba(0,0,0,.45));}
 .ms2-flavor{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);font-style:italic;margin:0;}
+.ms2-projectSettings{margin:12px 0;}
+.ms2-projectSettings .ms2-pills{align-items:center;}
+.ms2-projectSettings .ms2-pill{gap:4px;}
+.ms2-projectSettings .ms2-pill .ms2-iconBtn{padding:0;width:16px;height:16px;}
+.ms2-warnText{color:#d9a441;}
 .ms2-smart{background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:9px;}
 .ms2-smart strong{font-size:11px;color:var(--dsw-alias-label-secondary);}
 .ms2-smart p{margin:4px 0 0;font-size:12.5px;line-height:1.6;white-space:pre-wrap;}
@@ -6477,4 +6584,6 @@ window.__ModuleLoader__.load({
     }
   },
 })
+
+
 

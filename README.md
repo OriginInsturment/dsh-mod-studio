@@ -6,6 +6,20 @@
 
 左侧栏「杀戮尖塔2创作台」图标 → 主面板。没有工程时先选择包含 `project.godot` 与 `.csproj` 的文件夹（也支持手动输入绝对路径）。当前工程会保存在 `$DSH_HOME/mod-studio/state.json`。顶部工程栏右侧的「移除当前工程」只从创作台卸载，不删除工程文件，便于切换或新建工程。
 
+## 基础库与外部依赖
+
+- 概览页可以手动选择当前工程的基础库：
+  - `无（纯原版）`
+  - `BaseLib`
+  - `RitsuLib`
+- 默认按 `.csproj` 与 Mod 清单自动检测；手动选择会覆盖检测结果并保存到 `$DSH_HOME/mod-studio/projects/<工程哈希>.json`。
+- 代码生成和本地化键规则跟随选择：
+  - BaseLib：命名空间前缀键，`Custom*Model` 骨架；
+  - RitsuLib：`MOD_CATEGORY_CLASS` 键，`Mod*Template` 骨架；
+  - 无：代码同步进入手动模式，不生成基础库代码；本地化使用类名键（`CLASS.title` 等），需自行接入原版注册。
+- 外部库依赖可以在概览页添加/删除，会写入 Mod 清单的 `dependencies`，并保留已有 BaseLib/RitsuLib 依赖和版本字段。
+- 创作台只生成所选基础库的代码；外部库的代码生成由外部库自行负责，创作台不会为它们生成类。
+
 ## 子页面
 
 | 页面 | 作用 |
@@ -75,7 +89,7 @@
 
 无法访问翻译服务时会报告失败条数，不会删除已有 en 文件。翻译会把 zhs 文本发送给第三方机器翻译服务（Google / MyMemory），仅用于生成 en 文件。
 
-## 卡牌库（1.0.10）
+## 卡牌库（1.0.11）
 
 - 稀有度与游戏 `CardRarity` 对齐：Basic / Common / Uncommon / Rare / Ancient / Event / Token / Status / Curse / Quest；不再使用 Special。筛选、排序、预设和生成代码同步使用这些值。
 - 稀有度卡框：Ancient 使用原版远古卡框，Quest 使用原版任务卡框，其余按类型；`banner` / `ancient-banner` 也从原版图集提取为插件内置素材。
@@ -232,6 +246,14 @@
 - 初始页改为教程约定的 INITIAL，选项本地化同时写 RitsuLib 单键 .options.<OPTION> 与 BaseLib .title/.description。
 - 导入事件会识别无选项结束页和 SetEventFinished 目标。
 
+## 1.0.11 基础库与外部依赖
+
+- 概览页新增基础库选择：无（纯原版）、BaseLib、RitsuLib；默认自动检测，手动选择持久化并按所选规则生成。
+- BaseLib 使用命名空间键与 Custom*Model；RitsuLib 使用 MOD_CATEGORY_CLASS 键与 Mod*Template；无基础库时停止生成框架代码，只保留草稿和类名键本地化。
+- 概览页可添加/删除外部库依赖，写入 Mod 清单 dependencies，保留已有 BaseLib/RitsuLib 依赖和版本字段。
+- 外部库只作为依赖展示和写入，创作台不生成它们的代码。
+- 选择的基础库尚未出现在清单依赖时，概览页会提示。
+
 ## 验证
 
 ```bash
@@ -265,6 +287,8 @@ node tools/mod-studio.client-races.test.mjs
 - 卡框预览 PNG 已内置在插件 `assets/frames/` 中，版权归 Mega Crit，仅用于本地预览；插件移植后无需源码区也能显示。
 - 知识库文本整理自教程站点（CC BY-NC-SA 4.0），仅用于个人非商业 mod 开发参考。
 - 详见 [NOTICE.md](NOTICE.md)。
+
+
 
 
 
