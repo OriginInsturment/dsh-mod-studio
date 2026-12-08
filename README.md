@@ -1,14 +1,10 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-杀戮尖塔 2 mod 创作页面（v1.0.0）。它会读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以直接吸收工程内外的 Markdown 文档；最后只在你按下「同步到代码」时写入 C# 与本地化。
-
-## 安装
-
-在 DeepSeek Harness 的 **Plugins** 页面选择 **Add plugin**，安装本包（npm 包名 `dsh-mod-studio`，或本仓库 Release 中的 `.tgz`），然后启用并刷新页面。插件自带卡框、默认卡图/图标、知识库和测试资源，不依赖其他社区插件。
+杀戮尖塔 2 mod 创作页面（v0.5）。它会读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以直接吸收工程内外的 Markdown 文档；最后只在你按下「同步到代码」时写入 C# 与本地化。
 
 ## 入口
 
-左侧栏「杀戮尖塔2创作台」图标 → 主面板。没有工程时先选择包含 `project.godot` 与 `.csproj` 的文件夹（也支持手动输入绝对路径）。当前工程会保存在 `$DSH_HOME/mod-studio/state.json`。
+左侧栏「杀戮尖塔2创作台」图标 → 主面板。没有工程时先选择包含 `project.godot` 与 `.csproj` 的文件夹（也支持手动输入绝对路径）。当前工程会保存在 `$DSH_HOME/mod-studio/state.json`。顶部工程栏右侧的「移除当前工程」只从创作台卸载，不删除工程文件，便于切换或新建工程。
 
 ## 子页面
 
@@ -37,6 +33,9 @@
 ## 卡牌预设
 
 - 结构化字段：类型/稀有度/目标/费用/卡池；攻击（伤害、次数、升级）；格挡；抽牌；能量；施加或获得状态（`Vulnerable`、`Weak`、`Strength`、项目自定义 Power 等）。
+- 目标覆盖 `TargetType` 全枚举：任意敌人、全体敌人、随机敌人、任意非自身友方单位、全体友方单位、任意玩家、自身、无目标、指定位置（无生物）、奥斯提。
+- 状态效果行明确区分「基础层数」与「升级增加」：第二个数字只影响升级后数值，右侧「显示升级后预览」会同步改变描述；状态行下方显示基础/升级后总层数和状态词条解释。
+- 每个状态效果可单独覆盖目标（跟随卡牌目标、任意敌人、全体敌人、随机敌人、任意友方、全体友方、任意玩家、自身、奥斯提）。
 - **描述生成**：按效果生成 `造成{Damage:diff()}点伤害。`、`获得{Block:diff()}点[gold]格挡[/gold]。`、`抽{Cards:diff()}张牌。`、`给出{...}` 等标准句式；可以手动改写，手动后不再自动覆盖。
 - 卡图/卡框路径支持 `res://` 或工程相对路径，并可从工程图片中下拉选择、实时预览。
 - 生成代码时，RitsuLib 工程写 `CardAssetProfile.PortraitPath` / `FramePath`；BaseLib 工程的卡框写入注释（基类没有公开的单卡卡框覆盖点）。
@@ -76,7 +75,7 @@
 
 无法访问翻译服务时会报告失败条数，不会删除已有 en 文件。翻译会把 zhs 文本发送给第三方机器翻译服务（Google / MyMemory），仅用于生成 en 文件。
 
-## 卡牌库（1.0.0）
+## 卡牌库（1.0.1）
 
 - 稀有度与游戏 `CardRarity` 对齐：Basic / Common / Uncommon / Rare / Ancient / Event / Token / Status / Curse / Quest；不再使用 Special。筛选、排序、预设和生成代码同步使用这些值。
 - 稀有度卡框：Ancient 使用原版远古卡框，Quest 使用原版任务卡框，其余按类型；`banner` / `ancient-banner` 也从原版图集提取为插件内置素材。
@@ -154,6 +153,17 @@
 - 药水/事件/附魔：RitsuLib 生成最小骨架；BaseLib 下事件/药水/附魔仍标注 `base-*-manual`（只写草稿与本地化）。
 - 角色：RitsuLib 用 `Ironclad` 占位资源；BaseLib 在三个池都存在时生成 `PlaceholderCharacterModel`。
 - 生成后请在 Rider/VS Code 编译；游戏处于抢先体验，API 可能变化。
+
+## 验证
+
+```bash
+node tools/mod-studio.test.mjs
+node tools/mod-studio.leiheng.test.mjs
+node tools/mod-studio.v3.test.mjs
+node tools/mod-studio.client.test.mjs
+```
+
+覆盖：RitsuLib fixture 全流程、BaseLib 工程解析与生成、关键词/动态变量库、关键词位置与升级差异、项目图片读取、本地化键、快速操作、客户端工厂/双语键/依赖检查。
 
 ## 限制
 

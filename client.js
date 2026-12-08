@@ -5,7 +5,7 @@
  * a draft until the explicit Sync action writes generated C# and localization.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-mod-studio',
+  id: '@local/dsh-mod-studio',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -26,6 +26,10 @@ window.__ModuleLoader__.load({
       'project.pathPlaceholder': 'Absolute folder path, e.g. D:\\Projects\\MyMod',
       'project.save': 'Open',
       'project.refresh': 'Rescan',
+      'project.remove': 'Remove current project',
+      'project.removeTitle': 'Remove current project?',
+      'project.removeBody': 'This only detaches the project from Creation Studio. Draft files, generated code, and the project folder stay untouched. You can then choose another project or create a new one.',
+      'project.removeConfirm': 'Remove project',
       'project.root': 'Root',
       'sync.button': 'Sync to code',
       'sync.dirty': 'Draft changes not saved',
@@ -175,6 +179,17 @@ window.__ModuleLoader__.load({
       'field.type': 'Type',
       'field.rarity': 'Rarity',
       'field.target': 'Target',
+      'target.anyEnemy': 'Any enemy',
+      'target.allEnemies': 'All enemies',
+      'target.randomEnemy': 'Random enemy',
+      'target.anyAlly': 'Any non-self ally',
+      'target.allAllies': 'All allies',
+      'target.anyPlayer': 'Any player',
+      'target.self': 'Self',
+      'target.none': 'No target',
+      'target.targetedNoCreature': 'Targeted, no creature',
+      'target.osty': 'Osty',
+      'card.targetHint': 'The target controls damage and default status targets; each status effect can override it below.',
       'field.pool': 'Pool class',
       'field.damage': 'Damage',
       'field.block': 'Block',
@@ -279,9 +294,16 @@ window.__ModuleLoader__.load({
       'card.powers': 'Apply / gain powers',
       'card.addPower': 'Add power effect',
       'card.powerName': 'Power class',
-      'card.powerAmount': 'Amount',
-      'card.powerUpgrade': 'Upgrade +',
+      'card.powerAmount': 'Base stacks',
+      'card.powerUpgrade': 'Upgrade adds',
       'card.powerTarget': 'Apply to',
+      'card.powerFollowCard': 'Follow card target',
+      'card.powerBase': 'Base',
+      'card.powerSummary': 'Base: {base} · Upgraded: {upgraded}',
+      'card.powerUpgradeHint': 'The second number is added only after upgrade; turn on “Show upgraded preview” to verify it.',
+      'card.powerTargetHint': 'Default follows the card target; choosing a target here overrides it for this status only.',
+      'card.previewUpgraded': 'Show upgraded preview',
+      'card.previewBase': 'Show base preview',
       'card.powerEnemy': 'Enemy',
       'card.powerSelf': 'Self',
       'card.noPowers': 'No power effect.',
@@ -514,6 +536,10 @@ window.__ModuleLoader__.load({
       'project.pathPlaceholder': '绝对路径，例如 D:\\Projects\\MyMod',
       'project.save': '打开',
       'project.refresh': '重新扫描',
+      'project.remove': '移除当前工程',
+      'project.removeTitle': '移除当前工程？',
+      'project.removeBody': '只会从创作台中卸载当前工程，不会删除工程目录、草稿或已生成代码。移除后可以切换其他工程或新建工程。',
+      'project.removeConfirm': '移除工程',
       'project.root': '根目录',
       'sync.button': '同步到代码',
       'sync.dirty': '草稿有未保存修改',
@@ -663,6 +689,17 @@ window.__ModuleLoader__.load({
       'field.type': '类型',
       'field.rarity': '稀有度',
       'field.target': '目标',
+      'target.anyEnemy': '任意敌人',
+      'target.allEnemies': '全体敌人',
+      'target.randomEnemy': '随机敌人',
+      'target.anyAlly': '任意非自身友方单位',
+      'target.allAllies': '全体友方单位',
+      'target.anyPlayer': '任意玩家',
+      'target.self': '自身',
+      'target.none': '无目标',
+      'target.targetedNoCreature': '指定位置（无生物）',
+      'target.osty': '奥斯提',
+      'card.targetHint': '卡牌目标决定伤害对象与状态的默认目标；每个状态效果可以在下方单独覆盖。',
       'field.pool': '卡池类',
       'field.damage': '伤害',
       'field.block': '格挡',
@@ -767,9 +804,16 @@ window.__ModuleLoader__.load({
       'card.powers': '施加 / 获得状态',
       'card.addPower': '添加状态效果',
       'card.powerName': '状态类',
-      'card.powerAmount': '数值',
-      'card.powerUpgrade': '升级 +',
+      'card.powerAmount': '基础层数',
+      'card.powerUpgrade': '升级增加',
       'card.powerTarget': '施加给',
+      'card.powerFollowCard': '跟随卡牌目标',
+      'card.powerBase': '基础',
+      'card.powerSummary': '基础：{base} · 升级后：{upgraded}',
+      'card.powerUpgradeHint': '第二个数字只在升级后追加；打开「显示升级后预览」即可验证。',
+      'card.powerTargetHint': '默认跟随卡牌目标；在这里选择则只覆盖本状态的目标。',
+      'card.previewUpgraded': '显示升级后预览',
+      'card.previewBase': '显示基础预览',
       'card.powerEnemy': '敌人',
       'card.powerSelf': '自身',
       'card.noPowers': '没有状态效果。',
@@ -1054,7 +1098,40 @@ window.__ModuleLoader__.load({
 
     const CARD_TYPES = ['Attack', 'Skill', 'Power', 'Status', 'Curse', 'Quest']
     const CARD_RARITIES = ['Basic', 'Common', 'Uncommon', 'Rare', 'Ancient', 'Event', 'Token', 'Status', 'Curse', 'Quest']
-    const CARD_TARGETS = ['AnyEnemy', 'AllEnemies', 'Self', 'None']
+    const CARD_TARGETS = ['AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'None', 'TargetedNoCreature', 'Osty']
+    const POWER_TARGETS = ['card', 'AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'Osty']
+    const TARGET_LABEL_KEY = {
+      AnyEnemy: 'target.anyEnemy', AllEnemies: 'target.allEnemies', RandomEnemy: 'target.randomEnemy',
+      AnyAlly: 'target.anyAlly', AllAllies: 'target.allAllies', AnyPlayer: 'target.anyPlayer',
+      Self: 'target.self', None: 'target.none', TargetedNoCreature: 'target.targetedNoCreature', Osty: 'target.osty',
+    }
+    const TARGET_ZH = {
+      AnyEnemy: '一名敌人', AllEnemies: '所有敌人', RandomEnemy: '随机一名敌人',
+      AnyAlly: '一名友方单位', AllAllies: '所有友方单位', AnyPlayer: '一名玩家',
+      Self: '自身', None: '目标', TargetedNoCreature: '目标', Osty: '奥斯提',
+    }
+
+    function targetLabel(t, value) {
+      return TARGET_LABEL_KEY[value] ? t(TARGET_LABEL_KEY[value]) : String(value || '')
+    }
+
+    function targetPrefixForDescription(target) {
+      return ({
+        AllEnemies: '对所有敌人',
+        AllAllies: '对所有友方单位',
+        AnyAlly: '对一名友方单位',
+        AnyPlayer: '对一名玩家',
+        RandomEnemy: '对随机一名敌人',
+        Osty: '对奥斯提',
+      })[target] || ''
+    }
+
+    function powerTargetForDescription(power, cardTarget) {
+      const value = power?.target
+      if (!value || value === 'card' || value === 'enemy') return cardTarget === 'None' ? 'Self' : cardTarget
+      if (value === 'self') return 'Self'
+      return value
+    }
     const RELIC_RARITIES = ['Starter', 'Common', 'Uncommon', 'Rare', 'Boss', 'Shop', 'Event', 'Ancient']
     const POTION_RARITIES = ['Common', 'Uncommon', 'Rare']
     const GENDERS = ['Masculine', 'Feminine', 'Neutral']
@@ -1103,16 +1180,16 @@ window.__ModuleLoader__.load({
 
     const COMMON_POWERS = ['Vulnerable', 'Weak', 'Strength', 'Dexterity', 'Poison', 'Frail', 'Artifact', 'Regen', 'Thorns', 'Intangible']
     const POWER_META = {
-      Vulnerable: { label: '易伤', mode: 'debuff' },
-      Weak: { label: '虚弱', mode: 'debuff' },
-      Frail: { label: '脆弱', mode: 'debuff' },
-      Poison: { label: '中毒', mode: 'debuff' },
-      Strength: { label: '力量', mode: 'buff' },
-      Dexterity: { label: '敏捷', mode: 'buff' },
-      Artifact: { label: '人工制品', mode: 'buff' },
-      Regen: { label: '再生', mode: 'buff' },
-      Thorns: { label: '荆棘', mode: 'buff' },
-      Intangible: { label: '无实体', mode: 'buff' },
+      Vulnerable: { label: '易伤', mode: 'debuff', description: '受到的攻击伤害增加 50%。' },
+      Weak: { label: '虚弱', mode: 'debuff', description: '造成的攻击伤害降低 25%。' },
+      Frail: { label: '脆弱', mode: 'debuff', description: '获得的格挡降低 25%。' },
+      Poison: { label: '中毒', mode: 'debuff', description: '回合开始时失去等量生命，然后层数减 1。' },
+      Strength: { label: '力量', mode: 'buff', description: '每层使攻击伤害增加 1。' },
+      Dexterity: { label: '敏捷', mode: 'buff', description: '每层使获得的格挡增加 1。' },
+      Artifact: { label: '人工制品', mode: 'buff', description: '抵消下一次负面状态。' },
+      Regen: { label: '再生', mode: 'buff', description: '回合结束时回复等量生命，然后层数减 1。' },
+      Thorns: { label: '荆棘', mode: 'buff', description: '受到攻击时对攻击者造成等量伤害。' },
+      Intangible: { label: '无实体', mode: 'buff', description: '受到的伤害降为 1，回合结束时层数减 1。' },
     }
 
     function uid() {
@@ -1636,11 +1713,14 @@ window.__ModuleLoader__.load({
       const key = `${name.endsWith('Power') ? name : `${name}Power`}:diff()`
       const amount = `{${key}}`
       const label = meta.label
+      const target = powerTargetForDescription(power, cardTarget)
+      const targetText = TARGET_ZH[target] || '目标'
       if (meta.mode === 'debuff') {
-        const prefix = power.target === 'self' ? '给予自身' : cardTarget === 'AllEnemies' ? '给予所有敌人' : '给予'
+        const prefix = target === 'Self' ? '给予自身' : `给予${targetText}`
         return `${prefix}${amount}层[gold]${label}[/gold]。`
       }
-      return `获得${amount}点[gold]${label}[/gold]。`
+      if (target === 'Self' || target === 'None') return `获得${amount}点[gold]${label}[/gold]。`
+      return `使${targetText}获得${amount}点[gold]${label}[/gold]。`
     }
 
     function generateCardDescription(card) {
@@ -1648,11 +1728,14 @@ window.__ModuleLoader__.load({
       const attack = card.hasAttack === true
       const hits = Math.max(1, Number(card.hits) || 1)
       if (attack && Number(card.damage) >= 0) {
-        const target = card.target === 'AllEnemies' ? '对所有敌人' : ''
+        const target = targetPrefixForDescription(card.target)
         const times = hits > 1 ? `${cnTimes(hits)}次` : ''
         lines.push(`${target}造成{Damage:diff()}点伤害${times}。`)
       }
-      if (card.hasBlock === true) lines.push('获得{Block:diff()}点[gold]格挡[/gold]。')
+      if (card.hasBlock === true) {
+        const blockTarget = card.target === 'AllAllies' ? '使所有友方单位获得' : card.target === 'AnyAlly' ? '使一名友方单位获得' : '获得'
+        lines.push(`${blockTarget}{Block:diff()}点[gold]格挡[/gold]。`)
+      }
       if (Number(card.draw) > 0) lines.push('抽{Cards:diff()}张牌。')
       if (Number(card.energy) > 0) lines.push('获得{Energy:energyIcons()}。')
       for (const power of card.powers || []) {
@@ -3131,6 +3214,7 @@ window.__ModuleLoader__.load({
       const description = draft.descriptionManual ? draft.description : generated
       const set = (patch) => setDraft({ ...draft, ...patch })
       const [picker, setPicker] = useState(null)
+      const [previewUpgraded, setPreviewUpgraded] = useState(false)
       const powerOptions = useMemo(() => {
         const names = new Set(COMMON_POWERS)
         for (const power of project.powers || []) names.add(power.className)
@@ -3220,9 +3304,10 @@ window.__ModuleLoader__.load({
               h(FieldRow, { label: t('field.cost') }, h(NumberInput, { value: draft.cost, onChange: (event) => set({ cost: Number(event.target.value) }) })),
               h(FieldRow, { label: t('field.type') }, h(SelectInput, { value: draft.type, options: CARD_TYPES, labels: TYPE_LABEL, onChange: (event) => set({ type: event.target.value }) })),
               h(FieldRow, { label: t('field.rarity') }, h(SelectInput, { value: draft.rarity, options: CARD_RARITIES, labels: RARITY_LABEL, onChange: (event) => set({ rarity: event.target.value }) })),
-              h(FieldRow, { label: t('field.target') }, h(SelectInput, { value: draft.target, options: CARD_TARGETS, onChange: (event) => set({ target: event.target.value }) })),
+              h(FieldRow, { label: t('field.target') }, h(SelectInput, { value: draft.target, options: CARD_TARGETS, labels: Object.fromEntries(CARD_TARGETS.map((value) => [value, targetLabel(t, value)])), onChange: (event) => set({ target: event.target.value }) })),
               h(FieldRow, { label: t('field.pool') }, h(TextInput, { value: draft.pool || '', onChange: (event) => set({ pool: event.target.value }) })),
             ),
+            h('p', { className: 'ms2-hint ms2-full' }, t('card.targetHint')),
             h('div', { className: 'ms2-actionsRow' },
               h(Check, { label: 'X 费', checked: draft.costX === true, onChange: (value) => set({ costX: value }) }),
               h('label', { className: 'ms2-inlineNumber' }, h('span', null, t('field.cost') + ' +'), h(NumberInput, { value: draft.costUpgrade ?? 0, onChange: (event) => set({ costUpgrade: Number(event.target.value) }) })),
@@ -3256,15 +3341,43 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ms2-section' },
               h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'power', size: 15 }), t('card.powers')),
               (draft.powers || []).length === 0 ? h('p', { className: 'ms2-hint' }, t('card.noPowers')) : null,
-              (draft.powers || []).map((power, index) => h('div', { key: index, className: 'ms2-effectRow' },
-                h(SelectInput, { value: power.name || '', options: powerOptions, labels: Object.fromEntries(powerOptions.map((name) => [name, `${powerMeta(name).label} (${name})`])), onChange: (event) => setPower(index, { name: event.target.value }) }),
-                h(NumberInput, { min: 0, value: power.amount ?? 0, onChange: (event) => setPower(index, { amount: Number(event.target.value) }) }),
-                h(NumberInput, { min: 0, value: power.upgrade ?? 0, onChange: (event) => setPower(index, { upgrade: Number(event.target.value) }) }),
-                h(SelectInput, { value: power.target || 'enemy', options: ['enemy', 'self'], labels: { enemy: t('card.powerEnemy'), self: t('card.powerSelf') }, onChange: (event) => setPower(index, { target: event.target.value }) }),
-                h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('collection.delete'), onClick: () => set({ powers: draft.powers.filter((_, powerIndex) => powerIndex !== index) }) }, h(Icon, { name: 'trash', size: 14 })),
-              )),
+              (draft.powers || []).map((power, index) => {
+                const meta = powerMeta(power.name)
+                const projectPower = (project.powers || []).find((entry) => entry.className === power.name || entry.className === `${power.name}Power`)
+                const explanation = projectPower?.descriptionPlain || projectPower?.description || meta.description || ''
+                const base = Number(power.amount) || 0
+                const upgraded = base + (Number(power.upgrade) || 0)
+                const targetValue = power.target === 'self' ? 'Self' : (!power.target || power.target === 'enemy') ? 'card' : power.target
+                return h('div', { key: index, className: 'ms2-powerEffect' },
+                  h('div', { className: 'ms2-effectRow' },
+                    h('label', { className: 'ms2-effectField' },
+                      h('span', null, t('card.powerName')),
+                      h(SelectInput, { value: power.name || '', options: powerOptions, labels: Object.fromEntries(powerOptions.map((name) => [name, `${powerMeta(name).label} (${name})`])), onChange: (event) => setPower(index, { name: event.target.value }) }),
+                    ),
+                    h('label', { className: 'ms2-effectField' },
+                      h('span', null, t('card.powerAmount')),
+                      h(NumberInput, { min: 0, title: t('card.powerAmount'), value: power.amount ?? 0, onChange: (event) => setPower(index, { amount: Number(event.target.value) }) }),
+                    ),
+                    h('label', { className: 'ms2-effectField' },
+                      h('span', null, t('card.powerUpgrade')),
+                      h(NumberInput, { min: 0, title: t('card.powerUpgradeHint'), value: power.upgrade ?? 0, onChange: (event) => setPower(index, { upgrade: Number(event.target.value) }) }),
+                    ),
+                    h('label', { className: 'ms2-effectField' },
+                      h('span', null, t('card.powerTarget')),
+                      h(SelectInput, {
+                        value: targetValue, options: POWER_TARGETS,
+                        labels: { card: t('card.powerFollowCard'), ...Object.fromEntries(POWER_TARGETS.filter((value) => value !== 'card').map((value) => [value, targetLabel(t, value)])) },
+                        onChange: (event) => setPower(index, { target: event.target.value }),
+                      }),
+                    ),
+                    h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('collection.delete'), onClick: () => set({ powers: draft.powers.filter((_, powerIndex) => powerIndex !== index) }) }, h(Icon, { name: 'trash', size: 14 })),
+                  ),
+                  h('p', { className: 'ms2-hint' }, fill(t('card.powerSummary'), { base, upgraded }), explanation ? ` · ${explanation}` : ''),
+                  h('p', { className: 'ms2-hint' }, `${t('card.powerUpgradeHint')} ${t('card.powerTargetHint')}`),
+                )
+              }),
               h('div', { className: 'ms2-actionsRow' },
-                h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => set({ powers: [...(draft.powers || []), { name: 'Vulnerable', amount: 1, upgrade: 1, target: 'enemy' }] }) }, h(Icon, { name: 'plus', size: 13 }), t('card.addPower')),
+                h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => set({ powers: [...(draft.powers || []), { name: 'Vulnerable', amount: 1, upgrade: 1, target: 'card' }] }) }, h(Icon, { name: 'plus', size: 13 }), t('card.addPower')),
                 h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => onNewPower?.() }, h(Icon, { name: 'wand', size: 13 }), t('card.addPowerInline')),
               ),
               h('p', { className: 'ms2-hint' }, t('card.addPowerInlineHint')),
@@ -3344,7 +3457,8 @@ window.__ModuleLoader__.load({
           ),
         ),
         h('aside', { className: 'ms2-presetSide' },
-          h(CardPreview, { t, card: { ...draft, description }, keywordIndex }),
+          h(CardPreview, { t, card: { ...draft, description }, upgraded: previewUpgraded, keywordIndex }),
+          h(Check, { label: t('card.previewUpgraded'), checked: previewUpgraded, onChange: setPreviewUpgraded }),
           h('div', { className: 'ms2-hint ms2-presetNote' }, t('card.presetDesc')),
         ),
         picker ? h(Modal, { title: t('card.addKeyword'), onClose: () => setPicker(null), wide: true },
@@ -5003,6 +5117,7 @@ window.__ModuleLoader__.load({
       const [saveState, setSaveState] = useState('saved')
       const [dirty, setDirty] = useState(false)
       const [confirmSync, setConfirmSync] = useState(false)
+      const [confirmRemove, setConfirmRemove] = useState(false)
       const [manualOpen, setManualOpen] = useState(false)
       const [manual, setManual] = useState('')
       const [images, setImages] = useState([])
@@ -5115,6 +5230,28 @@ window.__ModuleLoader__.load({
           if (picked) await setProject(picked)
         } catch (err) {
           setManualOpen(true); setError(err.message)
+        }
+      }
+
+      const removeProject = async () => {
+        setBusy(true); setError(null)
+        try {
+          const result = await api('clear-project')
+          if (!mounted.current) return
+          setState(result)
+          setDrafts(emptyDrafts())
+          setImages([])
+          setActiveMedia(null)
+          setTab('overview')
+          setConfirmRemove(false)
+          setManualOpen(false)
+          setManual('')
+          setNotice(t('project.removeBody'))
+          await loadSource()
+        } catch (err) {
+          if (mounted.current) setError(err.message)
+        } finally {
+          if (mounted.current) setBusy(false)
         }
       }
 
@@ -5234,6 +5371,7 @@ window.__ModuleLoader__.load({
             h('span', { className: `ms2-saveState ${saveState}` }, dirty ? t('sync.dirty') : saveState === 'saving' ? t('sync.saving') : t('sync.saved')),
             h('button', { type: 'button', className: 'ms2-iconBtn', title: t('project.choose'), onClick: choose, disabled: busy }, h(Icon, { name: 'folder', size: 16 })),
             h('button', { type: 'button', className: 'ms2-iconBtn', title: t('project.refresh'), onClick: rescan, disabled: busy }, h(Icon, { name: 'refresh', size: 16 })),
+            h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('project.remove'), onClick: () => setConfirmRemove(true), disabled: busy }, h(Icon, { name: 'trash', size: 16 })),
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: () => setConfirmSync(true), disabled: busy }, h(Icon, { name: 'save', size: 15 }), busy ? t('sync.running') : t('sync.button')),
           ),
         ),
@@ -5252,6 +5390,13 @@ window.__ModuleLoader__.load({
               h('div', { className: 'ms2-actionsRow' },
                 h('button', { type: 'button', className: 'ms2-btn accent', onClick: runSync }, t('sync.confirm')),
                 h('button', { type: 'button', className: 'ms2-btn', onClick: () => setConfirmSync(false) }, t('sync.cancel')),
+              ),
+            ) : null,
+            confirmRemove ? h('div', { className: 'ms2-confirm' },
+              h('div', null, h('strong', null, t('project.removeTitle')), h('p', { className: 'ms2-hint' }, t('project.removeBody'))),
+              h('div', { className: 'ms2-actionsRow' },
+                h('button', { type: 'button', className: 'ms2-btn danger', onClick: removeProject, disabled: busy }, h(Icon, { name: 'trash', size: 14 }), t('project.removeConfirm')),
+                h('button', { type: 'button', className: 'ms2-btn', onClick: () => setConfirmRemove(false), disabled: busy }, t('common.cancel')),
               ),
             ) : null,
             notice ? h('div', { className: 'ms2-notice' }, h(Icon, { name: 'checkCircle', size: 14 }), notice) : null,
@@ -5464,7 +5609,13 @@ window.__ModuleLoader__.load({
 .ms2-check input{accent-color:var(--dsw-alias-brand-primary);}
 .ms2-section{border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 70%,transparent);}
 .ms2-sectionTitle{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--dsw-alias-label-secondary);}
-.ms2-effectRow{display:grid;grid-template-columns:minmax(130px,1.4fr) 78px 78px 92px 32px;gap:6px;align-items:center;}
+.ms2-effectRow{display:grid;grid-template-columns:minmax(130px,1.4fr) 78px 78px 152px 32px;gap:6px;align-items:end;}
+.ms2-effectField{display:flex;flex-direction:column;gap:3px;min-width:0;}
+.ms2-effectField>span{font-size:11px;line-height:1.2;color:var(--dsw-alias-label-secondary);}
+.ms2-effectField .ms2-input{width:100%;min-width:0;}
+.ms2-powerEffect{border-bottom:1px solid var(--dsw-alias-border-l1);padding:7px 0 8px;}
+.ms2-powerEffect:last-of-type{border-bottom:0;}
+.ms2-powerEffect .ms2-hint{margin:4px 0 0;}
 .ms2-formActions{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:12px;}
 .ms2-card{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:14px;}
 .ms2-card h3{font-size:14px;font-weight:600;margin:0 0 10px;display:flex;align-items:center;gap:6px;}
@@ -5827,6 +5978,8 @@ window.__ModuleLoader__.load({
 }
 @media (max-width:900px){
   .ms2-page{padding:14px;}
+  .ms2-effectRow{grid-template-columns:1fr 1fr;}
+  .ms2-effectRow .ms2-iconBtn{justify-self:start;}
   .ms2-library,.ms2-split,.ms2-codeSplit,.ms2-presetGrid,.ms2-knowledge{flex-direction:column;}
   .ms2-grid{max-height:42vh;}
   .ms2-detailPane,.ms2-presetSide,.ms2-split .ms2-list,.ms2-codeSplit .ms2-list{flex-basis:auto;max-height:46vh;}

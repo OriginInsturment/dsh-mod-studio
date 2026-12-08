@@ -1867,7 +1867,7 @@ function cardSpec(card) {
   const rarity = card.rarity === 'Special'
     ? 'Event'
     : (['Basic', 'Common', 'Uncommon', 'Rare', 'Ancient', 'Event', 'Token', 'Status', 'Curse', 'Quest'].includes(card.rarity) ? card.rarity : 'Common')
-  const target = ['AnyEnemy', 'AllEnemies', 'Self', 'None', 'RandomEnemy'].includes(card.target) ? card.target : 'AnyEnemy'
+  const target = ['AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'None', 'TargetedNoCreature', 'Osty'].includes(card.target) ? card.target : 'AnyEnemy'
   const damage = Math.max(0, numberField(card, 'damage', 0))
   const block = Math.max(0, numberField(card, 'block', 0))
   const legacyDraw = card.effect === 'draw' ? numberField(card, 'effectValue', 0) : 0
@@ -1880,11 +1880,13 @@ function cardSpec(card) {
     .map((power) => {
       const raw = String(power?.name ?? '').replace(/[^A-Za-z0-9_]/g, '')
       const name = raw && !raw.endsWith('Power') ? `${raw}Power` : raw
+      const rawTarget = power?.target === 'self' ? 'Self' : (!power?.target || power?.target === 'enemy') ? 'card' : power?.target
+      const powerTarget = ['card', 'AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'Osty'].includes(rawTarget) ? rawTarget : 'card'
       return {
         name,
         amount: Math.max(0, Number(power?.amount) || 0),
         upgrade: Math.max(0, Number(power?.upgrade) || 0),
-        target: power?.target === 'self' ? 'self' : 'enemy',
+        target: powerTarget,
       }
     })
     .filter((power) => /^[A-Za-z_]\w*$/.test(power.name) && power.amount > 0)
@@ -2014,23 +2016,70 @@ function cardVars(spec) {
 
 function cardBody(spec, style) {
   const nullForgiving = style === 'ritsu' ? '!' : ''
-  const targetExpr = spec.target === 'Self' || spec.target === 'None' ? 'Owner.Creature' : `cardPlay.Target${nullForgiving}`
+  const targetExpr = spec.target === 'Self' || spec.target === 'None'
+    ? 'Owner.Creature'
+    : spec.target === 'Osty'
+      ? 'Owner.Osty!'
+      : `cardPlay.Target${nullForgiving}`
   const powerTarget = (power) => {
-    if (power.target === 'self' || spec.target === 'Self' || spec.target === 'None') return 'Owner.Creature'
-    if (spec.target === 'AllEnemies') return 'CombatState.HittableEnemies'
+    const target = power.target && power.target !== 'card' ? power.target : spec.target
+    if (target === 'Self' || target === 'None') return 'Owner.Creature'
+    if (target === 'AllEnemies' || target === 'AllAllies') {
+      return target === 'AllAllies' ? 'CombatState.Allies' : 'CombatState.HittableEnemies'
+    }
+    if (target === 'RandomEnemy') return 'Owner.RunState.Rng.CombatTargets.NextItem(CombatState.HittableEnemies)'
+    if (target === 'Osty') return 'Owner.Osty!'
     return targetExpr
   }
   const body = []
   if (spec.hasAttack && spec.damage > 0) {
-    body.push(`        await DamageCmd.Attack(DynamicVars.Damage.BaseValue)`)
-    body.push(`            .FromCard(this${style === 'base' ? ', cardPlay' : ''})`)
-    if (spec.target === 'AllEnemies') body.push(`            .TargetingAllOpponents(CombatState)`)
-    else body.push(`            .Targeting(${targetExpr})`)
-    if (spec.hits > 1) body.push(`            .WithHitCount(${spec.hits})`)
-    body.push(`            .WithAttackerFx("vfx/vfx_attack_slash")`)
-    body.push(`            .Execute(choiceContext);`)
+    const buildAttack = (indent, target) => {
+      const pads = ' '.repeat(indent)
+      const lines = []
+      lines.push(`${pads}await DamageCmd.Attack(DynamicVars.Damage.BaseValue)`)
+      lines.push(`${pads}    .FromCard(this${style === 'base' ? ', cardPlay' : ''})`)
+      lines.push(`${pads}    .Targeting(${target})`)
+      if (spec.hits > 1) lines.push(`${pads}    .WithHitCount(${spec.hits})`)
+      lines.push(`${pads}    .WithAttackerFx("vfx/vfx_attack_slash")`)
+      lines.push(`${pads}    .Execute(choiceContext);`)
+      return lines
+    }
+    if (spec.target === 'AllEnemies') {
+      body.push(`        await DamageCmd.Attack(DynamicVars.Damage.BaseValue)`)
+      body.push(`            .FromCard(this${style === 'base' ? ', cardPlay' : ''})`)
+      body.push(`            .TargetingAllOpponents(CombatState)`)
+      if (spec.hits > 1) body.push(`            .WithHitCount(${spec.hits})`)
+      body.push(`            .WithAttackerFx("vfx/vfx_attack_slash")`)
+      body.push(`            .Execute(choiceContext);`)
+    } else if (spec.target === 'RandomEnemy') {
+      body.push(`        await DamageCmd.Attack(DynamicVars.Damage.BaseValue)`)
+      body.push(`            .FromCard(this${style === 'base' ? ', cardPlay' : ''})`)
+      body.push(`            .TargetingRandomOpponents(CombatState)`)
+      if (spec.hits > 1) body.push(`            .WithHitCount(${spec.hits})`)
+      body.push(`            .WithAttackerFx("vfx/vfx_attack_slash")`)
+      body.push(`            .Execute(choiceContext);`)
+    } else if (spec.target === 'AllAllies') {
+      body.push(`        foreach (var ally in CombatState.Allies)`)
+      body.push(`        {`)
+      body.push(...buildAttack(12, 'ally'))
+      body.push(`        }`)
+    } else {
+      body.push(...buildAttack(8, targetExpr))
+    }
   }
-  if (spec.hasBlock && spec.block > 0) body.push(`        await CreatureCmd.GainBlock(Owner.Creature, DynamicVars.Block, cardPlay, false);`)
+  if (spec.hasBlock && spec.block > 0) {
+    const blockTarget = spec.target === 'AllAllies'
+      ? 'CombatState.Allies'
+      : spec.target === 'AnyAlly' || spec.target === 'AnyPlayer' ? `cardPlay.Target${nullForgiving}` : 'Owner.Creature'
+    if (spec.target === 'AllAllies') {
+      body.push(`        foreach (var ally in CombatState.Allies)`)
+      body.push(`        {`)
+      body.push(`            await CreatureCmd.GainBlock(ally, DynamicVars.Block, cardPlay, false);`)
+      body.push(`        }`)
+    } else {
+      body.push(`        await CreatureCmd.GainBlock(${blockTarget}, DynamicVars.Block, cardPlay, false);`)
+    }
+  }
   if (spec.draw > 0) body.push(`        await CardPileCmd.Draw(choiceContext, DynamicVars.Cards.BaseValue, Owner);`)
   if (spec.energy > 0) body.push(`        await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);`)
   for (const power of spec.powers) {
@@ -3044,7 +3093,18 @@ function createStore() {
     }
   }
 
-  return { load, snapshot, setProject, saveDrafts, rescan, sync, knowledge }
+  async function clearProject() {
+    root = null
+    project = null
+    scan = null
+    drafts = emptyDrafts()
+    lastSync = null
+    manifest = { version: 1, files: {}, localization: {} }
+    await fs.rm(GLOBAL_STATE, { force: true }).catch(() => {})
+    return snapshot()
+  }
+
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -3520,6 +3580,10 @@ export function apply(ctx) {
             if (action === 'source-search') return json(200, { ok: true, ...(await searchSource(body.query, body)) })
             if (action === 'set-project') {
               await store.setProject(body.root)
+              return json(200, { ok: true, ...summary(store) })
+            }
+            if (action === 'clear-project') {
+              await store.clearProject()
               return json(200, { ok: true, ...summary(store) })
             }
             if (action === 'save-drafts') {
