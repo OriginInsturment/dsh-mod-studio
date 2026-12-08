@@ -38,7 +38,7 @@ mod_studio({ action: "preview", includeContent: false })
 mod_studio({ action: "sync", write: false })
 mod_studio({ action: "sync", write: true })
 mod_studio({ action: "defaults" })
-mod_studio({ action: "create", parentDir: "C:\\Projects", modId: "MyMod", name: "My Mod", library: "ritsu", gameVersion: "0.113.0" })
+mod_studio({ action: "create", parentDir: "C:\\Projects", modId: "MyMod", name: "My Mod", library: "ritsu", gameVersion: "0.113.0", dependencies: ["STS2-RitsuLib"] })
 mod_studio({ action: "concept" })
 mod_studio({ action: "concept-import", path: "E:\\...\\夜暗.docx", write: true })
 ```
@@ -58,7 +58,7 @@ mod-studio open "D:\Projects\MyMod" --source "E:\Slay the Spire 2"
 # 新建 Godot 4.5.1 Mono 工程
 mod-studio defaults
 mod-studio new --parent "C:\Projects" --mod-id MyMod --name "My Mod" --library base
-mod-studio new --parent "C:\Projects" --mod-id MyMod --name "My Mod" --library ritsu --game-version 0.113.0
+mod-studio new --parent "C:\Projects" --mod-id MyMod --name "My Mod" --library ritsu --game-version 0.113.0 --dependencies BaseLib,MyLib
 
 mod-studio status
 mod-studio docs

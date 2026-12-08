@@ -55,7 +55,7 @@ function usage() {
 
 function parseArgs(argv) {
   const options = { positional: [], flags: new Set(), values: new Map() }
-  const valueOptions = new Set(['project', 'source', 'kinds', 'path', 'parent', 'folder', 'mod-id', 'name', 'author', 'description', 'version', 'namespace', 'game', 'game-version', 'library', 'title'])
+  const valueOptions = new Set(['project', 'source', 'kinds', 'path', 'parent', 'folder', 'mod-id', 'name', 'author', 'description', 'version', 'namespace', 'game', 'game-version', 'library', 'title', 'dependencies'])
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === '--') {
@@ -154,6 +154,7 @@ async function main() {
       gameInstall: options.values.get('game'),
       gameVersion: options.values.get('game-version'),
       library: options.values.get('library'),
+      externalDependencies: options.values.get('dependencies')?.split(',').map((id) => id.trim()).filter(Boolean),
       openAfterCreate: true,
     })
     if (asJson) print(JSON.stringify(result, null, 2))

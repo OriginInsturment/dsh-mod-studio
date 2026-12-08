@@ -776,6 +776,7 @@ export function applyDesignCandidates(drafts, candidates, options = {}) {
   const base = {
     version: 2,
     character: null,
+    characters: [],
     cards: [],
     relics: [],
     powers: [],
@@ -834,6 +835,11 @@ export function applyDesignCandidates(drafts, candidates, options = {}) {
         className: requested,
         sourceDesign: { path: candidate.sourcePath || '', line: candidate.line || 0, title: candidate.name || '' },
       }
+      const characters = Array.isArray(base.characters) ? [...base.characters] : []
+      const savedIndex = characters.findIndex((entry) => entry.className === base.character.className)
+      if (savedIndex >= 0) characters[savedIndex] = base.character
+      else characters.push(base.character)
+      base.characters = characters
       imported.push({ kind, className: base.character.className, name: candidate.name || preset.title })
       existingClasses.add(base.character.className.toLowerCase())
       continue

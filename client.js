@@ -55,6 +55,8 @@ window.__ModuleLoader__.load({
       'project.versionHintRitsu': 'Versions come from RitsuLib compat directories; pick the game API your mod targets.',
       'project.versionHintBase': 'BaseLib projects are locked to the current beta version.',
       'project.versionHintNone': 'Vanilla projects do not pin a framework compatibility target.',
+      'project.dependencies': 'Extra dependency ids',
+      'project.dependenciesHint': 'Comma separated. These ids are written to the mod manifest dependencies; the base library is added automatically.',
       'project.description': 'Description',
       'project.descriptionPlaceholder': 'A short mod description',
       'project.createSolution': 'Create .sln',
@@ -269,6 +271,17 @@ window.__ModuleLoader__.load({
       'character.empty': 'No character preset yet.',
       'character.create': 'Create character preset',
       'character.defaultsHint': 'Creating a character also adds one standard Strike and one standard Defend to its card pool, with 4 starting copies of each.',
+      'character.savePreset': 'Save preset',
+      'character.saved': 'Preset saved.',
+      'character.savedList': 'Saved character presets',
+      'character.savedNone': 'No saved character presets yet. Fill in the form and press Save preset.',
+      'character.loadPreset': 'Load',
+      'character.unsaved': 'Unsaved',
+      'character.deletePreset': 'Delete saved preset',
+      'preset.generate': 'Generate',
+      'preset.generating': 'Generating…',
+      'preset.generated': 'Generated {count} file(s).',
+      'preset.generateHint': 'Generate code and localization for this preset.',
       'character.delete': 'Delete character',
       'character.project': 'Project character',
       'character.projectHint': 'Read from the C# class and localization in this project.',
@@ -753,6 +766,8 @@ window.__ModuleLoader__.load({
       'project.versionHintRitsu': '版本来自 RitsuLib compat 目录，选择你的 mod 要兼容的游戏 API。',
       'project.versionHintBase': 'BaseLib 工程固定使用当前测试版。',
       'project.versionHintNone': '纯原版工程不锁定框架兼容目标。',
+      'project.dependencies': '附加依赖库 ID',
+      'project.dependenciesHint': '用逗号分隔；这些 ID 会写入 mod 清单的 dependencies。基础库会自动写入。',
       'project.description': '描述',
       'project.descriptionPlaceholder': '简短的 mod 描述',
       'project.createSolution': '创建 .sln',
@@ -968,6 +983,17 @@ window.__ModuleLoader__.load({
       'character.empty': '还没有角色预设。',
       'character.create': '创建角色预设',
       'character.defaultsHint': '创建角色时会同时在该角色卡池加入一张标准打击与一张标准防御，初始卡组各 4 张。',
+      'character.savePreset': '保存预设',
+      'character.saved': '预设已保存。',
+      'character.savedList': '已保存的角色预设',
+      'character.savedNone': '还没有保存的角色预设。填写表单后点「保存预设」。',
+      'character.loadPreset': '载入',
+      'character.unsaved': '未保存',
+      'character.deletePreset': '删除已保存预设',
+      'preset.generate': '生成',
+      'preset.generating': '生成中…',
+      'preset.generated': '已生成 {count} 个文件。',
+      'preset.generateHint': '生成该预设的代码与本地化。',
       'character.delete': '删除角色',
       'character.project': '工程角色',
       'character.projectHint': '从本工程的 C# 类和本地化读取。',
@@ -2082,6 +2108,33 @@ window.__ModuleLoader__.load({
       return [view, setView]
     }
 
+    /** Per-preset code generation: saves pending edits, then syncs the studio. */
+    function GenerateButton({ t, kind, preset, onGenerate }) {
+      const [busy, setBusy] = useState(false)
+      const [message, setMessage] = useState(null)
+      const run = async (event) => {
+        event?.stopPropagation?.()
+        if (busy || !preset) return
+        setBusy(true)
+        setMessage(null)
+        try {
+          const result = await onGenerate(kind, preset)
+          const count = (result?.written || 0) + (result?.updated || 0)
+          setMessage(fill(t('preset.generated'), { count }))
+        } catch (error) {
+          setMessage(error.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+      return h('span', { className: 'ms2-generate' },
+        h('button', {
+          type: 'button', className: 'ms2-btn tiny accent', disabled: busy, title: t('preset.generateHint'), onClick: run,
+        }, h(Icon, { name: 'code', size: 12 }), busy ? t('preset.generating') : t('preset.generate')),
+        message ? h('span', { className: 'ms2-generateMsg', title: message }, message) : null,
+      )
+    }
+
     const modalStack = []
     function Modal({ title, onClose, children, wide }) {
       const modalId = useRef({})
@@ -2236,7 +2289,7 @@ window.__ModuleLoader__.load({
         name: 'My Mod', modId: 'MyMod', namespace: 'MyMod', folderName: '',
         author: '', description: '', version: '0.1.0',
         parentDir: '', gameInstall: '', library: 'base',
-        gameVersion: '',
+        gameVersion: '', dependencies: '',
         createSolution: true, createGitIgnore: true,
       })
       const [defaults, setDefaults] = useState(null)
@@ -2294,6 +2347,7 @@ window.__ModuleLoader__.load({
         try {
           const result = await api('create-project', {
             ...form,
+            dependencies: String(form.dependencies || '').split(/[,，\s]+/).map((id) => id.trim()).filter(Boolean),
             folderName: form.folderName.trim() || form.modId,
             name: form.name.trim() || form.modId,
             namespace: form.namespace.trim() || form.modId,
@@ -2353,6 +2407,8 @@ window.__ModuleLoader__.load({
               onChange: (event) => set({ gameVersion: event.target.value }),
             })),
             h('p', { className: 'ms2-hint ms2-full' }, versionHint),
+            h(FieldRow, { label: t('project.dependencies'), full: true }, h(TextInput, { value: form.dependencies, placeholder: 'BaseLib, STS2-RitsuLib', onChange: (event) => set({ dependencies: event.target.value }) })),
+            h('p', { className: 'ms2-hint ms2-full' }, t('project.dependenciesHint')),
             h(FieldRow, { label: t('project.description') }, h(TextInput, { value: form.description, placeholder: t('project.descriptionPlaceholder'), onChange: (event) => set({ description: event.target.value }) })),
           ),
           h('div', { className: 'ms2-actionsRow' },
@@ -2868,15 +2924,33 @@ window.__ModuleLoader__.load({
           ...newCard(),
           className: uniqueClass('Strike'), title: '打击', type: 'Attack', rarity: 'Basic', target: 'AnyEnemy', cost: 1,
           hasAttack: true, damage: 6, hits: 1, upgradeDamage: 3, hasBlock: false, block: 0, upgradeBlock: 0,
-          starter: true, starterCount: 4, pool: '',
+          starter: true, starterCount: 4, starterFor: character.className, pool: '',
         },
         {
           ...newCard(),
           className: uniqueClass('Defend'), title: '防御', type: 'Skill', rarity: 'Basic', target: 'Self', cost: 1,
           hasAttack: false, damage: 0, hits: 1, upgradeDamage: 0, hasBlock: true, block: 5, upgradeBlock: 3,
-          starter: true, starterCount: 4, pool: '',
+          starter: true, starterCount: 4, starterFor: character.className, pool: '',
         },
       ]
+    }
+
+    /** Upsert the working character into the saved preset list. */
+    function saveCharacterPreset(drafts) {
+      const current = drafts.character
+      if (!current) return drafts
+      const list = Array.isArray(drafts.characters) ? drafts.characters : []
+      const index = list.findIndex((entry) => entry.uid === current.uid)
+      const previous = index >= 0 ? list[index] : null
+      const saved = { ...current, savedAt: new Date().toISOString() }
+      const characters = index >= 0 ? list.map((entry, i) => (i === index ? saved : entry)) : [...list, saved]
+      const cards = (drafts.cards || []).map((card) => {
+        if (card.starterFor && previous && card.starterFor === previous.className && previous.className !== saved.className) {
+          return { ...card, starterFor: saved.className }
+        }
+        return card
+      })
+      return { ...drafts, character: saved, characters, cards }
     }
 
     function cardArchetypes(t) {
@@ -4260,8 +4334,10 @@ window.__ModuleLoader__.load({
     /* Character                                                          */
     /* ------------------------------------------------------------------ */
 
-    function CharacterPage({ t, character, project, onChange, onCreate, state }) {
+    function CharacterPage({ t, character, characters, project, onChange, onCreate, onSave, onLoad, onDeletePreset, onGenerate, state }) {
       const projectCharacter = (project.characters || [])[0] || null
+      const savedList = Array.isArray(characters) ? characters : []
+      const savedEntry = savedList.find((entry) => entry.uid === character?.uid) || null
       const [expanded, setExpanded] = useState(false)
       const update = (patch) => onChange({ ...character, ...patch })
       const applyProject = () => {
@@ -4291,7 +4367,8 @@ window.__ModuleLoader__.load({
           title: t('character.title'),
           hint: t('character.desc'),
           actions: h('div', { className: 'ms2-actionsRow' },
-            h('button', { type: 'button', className: 'ms2-btn accent', onClick: () => { if (!character && onCreate) onCreate() }, disabled: Boolean(character) }, h(Icon, { name: 'plus', size: 14 }), t('character.create')),
+            h('button', { type: 'button', className: 'ms2-btn', onClick: onCreate }, h(Icon, { name: 'plus', size: 14 }), t('character.create')),
+            character ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: onSave }, h(Icon, { name: 'save', size: 14 }), t('character.savePreset')) : null,
             character ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: () => onChange(null) }, h(Icon, { name: 'trash', size: 14 }), t('character.delete')) : null,
           ),
         }),
@@ -4356,8 +4433,25 @@ window.__ModuleLoader__.load({
             ),
           ),
         ) : null,
+        h('section', { className: 'ms2-card ms2-charSaved' },
+          h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'user', size: 16 }), t('character.savedList'), h('span', { className: 'ms2-pill muted' }, String(savedList.length))),
+          savedList.length === 0
+            ? h('p', { className: 'ms2-hint' }, t('character.savedNone'))
+            : h('div', { className: 'ms2-savedList' }, savedList.map((entry) => h('div', { key: entry.uid, className: 'ms2-savedRow' },
+              h('div', { className: 'ms2-savedMain' },
+                h('strong', null, entry.title || entry.className),
+                h('code', null, entry.className),
+                h('span', { className: 'ms2-hint' }, `HP ${entry.maxHp ?? '—'} · ${entry.cardPool || '—'} · ${entry.relicPool || '—'}`),
+              ),
+              h('div', { className: 'ms2-savedActions' },
+                h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => onLoad(entry) }, t('character.loadPreset')),
+                h(GenerateButton, { t, kind: 'character', preset: entry, onGenerate }),
+                h('button', { type: 'button', className: 'ms2-btn tiny danger', onClick: () => onDeletePreset(entry) }, h(Icon, { name: 'trash', size: 12 }), t('character.deletePreset')),
+              ),
+            ))),
+        ),
         h('section', { className: 'ms2-card ms2-charPreset' },
-          h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'edit', size: 16 }), t('character.preset')),
+          h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'edit', size: 16 }), t('character.preset'), character ? h('span', { className: savedEntry ? 'ms2-pill' : 'ms2-pill warn' }, savedEntry ? t('character.saved') : t('character.unsaved')) : null),
           character
             ? h('div', { className: 'ms2-form' },
               h('div', { className: 'ms2-actionsRow' }, h(StatusDot, { t, status: statusFor(state, 'character', character.className, true) }), h('span', { className: 'ms2-hint' }, character.className)),
@@ -4970,7 +5064,7 @@ window.__ModuleLoader__.load({
       return h(CardDetailBody, props)
     }
 
-    function CardDetailBody({ t, card, state, onEdit, onImport, onDelete, onDuplicate, showUpgraded, onToggleUpgrade, keywordIndex, variables }) {
+    function CardDetailBody({ t, card, state, onEdit, onImport, onDelete, onDuplicate, onGenerate, showUpgraded, onToggleUpgrade, keywordIndex, variables }) {
       const status = statusFor(state, 'cards', card.className, Boolean(card.uid && !String(card.uid).startsWith('impl:')))
       const baseRich = richCardText(card, false)
       const upgradedRich = richCardText(card, true)
@@ -5066,6 +5160,7 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'ms2-detailActions' },
           card.uid && !String(card.uid).startsWith('impl:') ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: onEdit }, h(Icon, { name: 'edit', size: 14 }), t('card.editPreset')) : null,
+          card.uid && !String(card.uid).startsWith('impl:') ? h(GenerateButton, { t, kind: 'cards', preset: card, onGenerate }) : null,
           card.uid && !String(card.uid).startsWith('impl:') ? h('button', { type: 'button', className: 'ms2-btn', onClick: onDuplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')) : null,
           card.uid && !String(card.uid).startsWith('impl:') ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: onDelete }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')) : null,
           card.uid && String(card.uid).startsWith('impl:') ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: onImport }, h(Icon, { name: 'plus', size: 14 }), t('card.createDraft')) : null,
@@ -5073,7 +5168,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function CardsPage({ t, drafts, presets, project, state, images, onChange, onKeywordsChange, onVariablesChange, onPowersChange, onTipsChange, settings, onSettings }) {
+    function CardsPage({ t, drafts, presets, project, state, images, onChange, onKeywordsChange, onVariablesChange, onPowersChange, onTipsChange, settings, onSettings, onGenerate }) {
       onKeywordsChange = onKeywordsChange || (() => {})
       onVariablesChange = onVariablesChange || (() => {})
       onPowersChange = onPowersChange || (() => {})
@@ -5312,7 +5407,7 @@ window.__ModuleLoader__.load({
                   }))),
                 h('div', { className: 'ms2-detailPane' }, h(CardDetail, {
                   t, card: current, state, project, showUpgraded: detailUpgraded, onToggleUpgrade: setDetailUpgraded, keywordIndex, variables: variableDrafts,
-                  onEdit: editCurrent, onImport: importCard, onDelete: remove, onDuplicate: duplicate,
+                  onEdit: editCurrent, onImport: importCard, onDelete: remove, onDuplicate: duplicate, onGenerate,
                 })),
               ),
             ),
@@ -5419,7 +5514,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function PowersPage({ t, drafts, project, state, images, onChange }) {
+    function PowersPage({ t, drafts, project, state, images, onChange, onGenerate }) {
       const [mode, setMode] = useState('library')
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
@@ -5507,6 +5602,7 @@ window.__ModuleLoader__.load({
                   ),
                   h('div', { className: 'ms2-detailActions' },
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: edit }, h(Icon, { name: 'edit', size: 14 }), t('power.editPreset')) : null,
+                    current.isDraft ? h(GenerateButton, { t, kind: 'powers', preset: current, onGenerate }) : null,
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn', onClick: duplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')) : null,
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: remove }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')) : null,
                     !current.isDraft ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: importPower }, h(Icon, { name: 'plus', size: 14 }), t('power.createDraft')) : null,
@@ -5667,7 +5763,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function RelicsPage({ t, drafts, project, state, images, onChange, onVariablesChange, onTipsChange }) {
+    function RelicsPage({ t, drafts, project, state, images, onChange, onVariablesChange, onTipsChange, onGenerate }) {
       onVariablesChange = onVariablesChange || (() => {})
       onTipsChange = onTipsChange || (() => {})
       const [mode, setMode] = useState('library')
@@ -5814,6 +5910,7 @@ window.__ModuleLoader__.load({
                   ),
                   h('div', { className: 'ms2-detailActions' },
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: edit }, h(Icon, { name: 'edit', size: 14 }), t('relic.editPreset')) : null,
+                    current.isDraft ? h(GenerateButton, { t, kind: 'relics', preset: current, onGenerate }) : null,
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn', onClick: duplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')) : null,
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: remove }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')) : null,
                     !current.isDraft ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: importRelic }, h(Icon, { name: 'plus', size: 14 }), t('relic.createDraft')) : null,
@@ -5926,7 +6023,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function PotionsPage({ t, drafts, project, state, images, onChange }) {
+    function PotionsPage({ t, drafts, project, state, images, onChange, onGenerate }) {
       const [mode, setMode] = useState('library')
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
@@ -6026,6 +6123,7 @@ window.__ModuleLoader__.load({
                   ),
                   h('div', { className: 'ms2-detailActions' },
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: edit }, h(Icon, { name: 'edit', size: 14 }), t('potion.editPreset')) : null,
+                    current.isDraft ? h(GenerateButton, { t, kind: 'potions', preset: current, onGenerate }) : null,
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn', onClick: duplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')) : null,
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: remove }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')) : null,
                     !current.isDraft ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: importPotion }, h(Icon, { name: 'plus', size: 14 }), t('potion.createDraft')) : null,
@@ -6082,7 +6180,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function EnchantmentsPage({ t, drafts, project, state, images, onChange }) {
+    function EnchantmentsPage({ t, drafts, project, state, images, onChange, onGenerate }) {
       const [mode, setMode] = useState('library')
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
@@ -6168,6 +6266,7 @@ window.__ModuleLoader__.load({
                   ),
                   h('div', { className: 'ms2-detailActions' },
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: edit }, h(Icon, { name: 'edit', size: 14 }), t('enchant.editPreset')) : null,
+                    current.isDraft ? h(GenerateButton, { t, kind: 'enchantments', preset: current, onGenerate }) : null,
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn', onClick: duplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')) : null,
                     current.isDraft ? h('button', { type: 'button', className: 'ms2-btn danger', onClick: remove }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')) : null,
                     !current.isDraft ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: importEntry }, h(Icon, { name: 'plus', size: 14 }), t('enchant.createDraft')) : null,
@@ -6353,7 +6452,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function SimpleLibraryPage({ t, kind, title, items, projectEntries, state, onChange, images }) {
+    function SimpleLibraryPage({ t, kind, title, items, projectEntries, state, onChange, images, onGenerate }) {
       const [mode, setMode] = useState('library')
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
@@ -6476,6 +6575,7 @@ window.__ModuleLoader__.load({
                       h(EventDetail, { t, value: current }),
                       h('div', { className: 'ms2-detailActions' },
                         h('button', { type: 'button', className: 'ms2-btn accent', onClick: edit }, h(Icon, { name: 'edit', size: 14 }), t('common.save')),
+                        h(GenerateButton, { t, kind, preset: current, onGenerate }),
                         h('button', { type: 'button', className: 'ms2-btn', onClick: duplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')),
                         h('button', { type: 'button', className: 'ms2-btn danger', onClick: remove }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')),
                       ),
@@ -6483,6 +6583,7 @@ window.__ModuleLoader__.load({
                     : h('div', null,
                       h(SimpleEditor, { t, kind, value: current, onChange: updateCurrent }),
                       current ? h('div', { className: 'ms2-detailActions' },
+                        h(GenerateButton, { t, kind, preset: current, onGenerate }),
                         h('button', { type: 'button', className: 'ms2-btn', onClick: duplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')),
                         h('button', { type: 'button', className: 'ms2-btn danger', onClick: remove }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')),
                       ) : null,
@@ -6720,6 +6821,25 @@ window.__ModuleLoader__.load({
         setState(result); setDrafts(loaded); setActiveMedia(result.project)
       }
 
+      // Every preset carries a Generate action. It saves pending edits first so
+      // the generated code always matches what the user sees.
+      const generatePreset = async (kind, preset) => {
+        if (!preset) return { written: 0, updated: 0 }
+        if (kind === 'character' && preset.uid && latestDrafts.current.character?.uid !== preset.uid) {
+          updateDrafts((previous) => ({ ...previous, character: { ...preset } }))
+        }
+        await flushDrafts()
+        const result = await api('sync')
+        if (!mounted.current) return { written: 0, updated: 0 }
+        acceptProject(result, result.drafts || latestDrafts.current)
+        const report = result.report || {}
+        return {
+          written: (report.written || []).length,
+          updated: (report.updated || []).length,
+          conflicts: (report.conflicts || []).length,
+        }
+      }
+
       useEffect(() => {
         mounted.current = true
         const beforeUnload = (event) => {
@@ -6953,7 +7073,7 @@ window.__ModuleLoader__.load({
         if (tab === 'overview') return h(OverviewPage, { t, state, drafts, onSaveSettings: async (settings) => { const next = await api('project-settings', settings); setState(next) }, onCreateEnum: () => setEnumOpen(true) })
         if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onImported: importDesignPresets, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: typeof items === 'function' ? items(previous.design || []) : items })) })
         if (tab === 'character') return h(CharacterPage, {
-          t, character: drafts.character, project: state.project, state,
+          t, character: drafts.character, characters: drafts.characters || [], project: state.project, state,
           onChange: (value) => updateDrafts((previous) => ({ ...previous, character: value })),
           onCreate: () => {
             const character = newCharacter()
@@ -6964,9 +7084,17 @@ window.__ModuleLoader__.load({
               cards: [...(previous.cards || []), ...defaultStarterCards(character, previous.cards || [], reserved)],
             }))
           },
+          onSave: () => updateDrafts((previous) => saveCharacterPreset(previous)),
+          onLoad: (entry) => updateDrafts((previous) => ({ ...previous, character: { ...entry } })),
+          onDeletePreset: (entry) => updateDrafts((previous) => ({
+            ...previous,
+            characters: (previous.characters || []).filter((item) => item.uid !== entry.uid),
+            character: previous.character?.uid === entry.uid ? null : previous.character,
+          })),
+          onGenerate: generatePreset,
         })
         if (tab === 'cards') return h(CardsPage, {
-          t, drafts, presets: cardArchetypes(t), project: state.project, state, images, settings: drafts.settings || {},
+          t, drafts, presets: cardArchetypes(t), project: state.project, state, images, settings: drafts.settings || {}, onGenerate: generatePreset,
           onChange: (items) => updateDrafts((previous) => ({ ...previous, cards: items })),
           onKeywordsChange: (items) => updateDrafts((previous) => ({ ...previous, keywords: items })),
           onVariablesChange: (items) => updateDrafts((previous) => ({ ...previous, variables: items })),
@@ -6974,11 +7102,11 @@ window.__ModuleLoader__.load({
           onPowersChange: (items) => updateDrafts((previous) => ({ ...previous, powers: items })),
           onSettings: (patch) => updateDrafts((previous) => ({ ...previous, settings: { ...(previous.settings || {}), ...patch } })),
         })
-        if (tab === 'powers') return h(PowersPage, { t, drafts, project: state.project, state, images, onChange: (items) => updateDrafts((previous) => ({ ...previous, powers: items })) })
-        if (tab === 'relics') return h(RelicsPage, { t, drafts, project: state.project, state, images, onVariablesChange: (items) => updateDrafts((previous) => ({ ...previous, variables: items })), onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })), onChange: (items) => updateDrafts((previous) => ({ ...previous, relics: items })) })
-        if (tab === 'potions') return h(PotionsPage, { t, drafts, project: state.project, state, images, onChange: (items) => updateDrafts((previous) => ({ ...previous, potions: items })) })
-        if (tab === 'events') return h(SimpleLibraryPage, { t, kind: 'events', title: t('tab.events'), items: drafts.events, projectEntries: state.project.events, state, images, onChange: (items) => updateDrafts((previous) => ({ ...previous, events: items })) })
-        if (tab === 'enchantments') return h(EnchantmentsPage, { t, drafts, project: state.project, state, images, onChange: (items) => updateDrafts((previous) => ({ ...previous, enchantments: items })) })
+        if (tab === 'powers') return h(PowersPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, powers: items })) })
+        if (tab === 'relics') return h(RelicsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onVariablesChange: (items) => updateDrafts((previous) => ({ ...previous, variables: items })), onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })), onChange: (items) => updateDrafts((previous) => ({ ...previous, relics: items })) })
+        if (tab === 'potions') return h(PotionsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, potions: items })) })
+        if (tab === 'events') return h(SimpleLibraryPage, { t, kind: 'events', title: t('tab.events'), items: drafts.events, projectEntries: state.project.events, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, events: items })) })
+        if (tab === 'enchantments') return h(EnchantmentsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, enchantments: items })) })
         if (tab === 'code') return h(CodePage, { t, scan: state.scan })
         if (tab === 'console') return h(ConsolePage, { t })
         if (tab === 'knowledge') return h(KnowledgePage, { t })
@@ -7474,6 +7602,14 @@ window.__ModuleLoader__.load({
 .ms2-conceptPillar span{font-size:12px;color:var(--dsw-alias-label-secondary);}
 .ms2-conceptList{margin:0;padding-left:18px;display:grid;gap:4px;font-size:12px;color:var(--dsw-alias-label-secondary);}
 .ms2-pill.warn{background:color-mix(in srgb,#ffb454 16%,var(--dsw-alias-bg-base));border-color:color-mix(in srgb,#ffb454 45%,transparent);color:#ffcd87;}
+.ms2-generate{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.ms2-generateMsg{font-size:11px;color:var(--dsw-alias-state-success-primary);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ms2-savedList{display:flex;flex-direction:column;gap:8px;}
+.ms2-savedRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);flex-wrap:wrap;}
+.ms2-savedMain{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;}
+.ms2-savedMain strong{font-size:13px;}
+.ms2-savedMain code{font-size:11px;color:var(--dsw-alias-label-secondary);}
+.ms2-savedActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .ms2-parsePanel{flex:0 0 auto;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:9px;}
 .ms2-parsePanel .ms2-cardTitle{justify-content:flex-start;gap:8px;flex-wrap:wrap;}
 .ms2-parseList{display:flex;flex-direction:column;gap:5px;}
