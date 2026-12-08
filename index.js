@@ -854,10 +854,43 @@ function parseEventFields(block, item) {
   const act = /RegisterActEvent\(typeof\(([A-Za-z_]\w*)\)\)/.exec(attrs)?.[1]
     ?? /Act\.([A-Za-z_]\w*)/.exec(block)?.[1]
     ?? null
+  const path = (name) => {
+    const match = new RegExp(`${name}\\s*:\\s*"([^"]+)"`).exec(block)
+    return match ? match[1].replace(/^res:\/\//i, '') : ''
+  }
+  const pages = new Map()
+  const addOption = (page, option) => {
+    const pageId = String(page || 'START').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'START'
+    const optionId = String(option || 'OPTION').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'OPTION'
+    if (!pages.has(pageId)) pages.set(pageId, new Set())
+    pages.get(pageId).add(optionId)
+  }
+  for (const match of block.matchAll(/InitialOptionKey\(\s*"([^"]+)"/g)) addOption('START', match[1])
+  for (const match of block.matchAll(/ModOptionKey\(\s*"([^"]+)"\s*,\s*"([^"]+)"/g)) addOption(match[1], match[2])
+  if (pages.size === 0) addOption('START', 'LEAVE')
+  const optionTargets = new Map()
+  for (const match of block.matchAll(/private\s+Task\s+Option_([A-Z0-9_]+)\(\)\s*\{([\s\S]*?)\n\s{4}\}/g)) {
+    const calledPage = /Open([A-Z0-9_]+)\(\)/.exec(match[2])?.[1]
+    optionTargets.set(match[1], calledPage || 'END')
+  }
+  const pageOrder = [...pages.keys()].sort((left, right) => left === 'START' ? -1 : right === 'START' ? 1 : left.localeCompare(right))
+  const stages = pageOrder.map((pageId) => ({
+    id: pageId,
+    title: pageId,
+    description: '',
+    backgroundImage: '',
+    backgroundScene: '',
+    options: [...pages.get(pageId)].map((optionId) => ({ id: optionId, title: optionId, description: '', target: optionTargets.get(`${pageId}_${optionId}`) || 'END' })),
+  }))
   return {
     act: act || 'Glory',
     shared: /RegisterSharedEvent/.test(attrs),
-    optionCount: [...block.matchAll(/new\s+EventOption/g)].length,
+    optionCount: stages.reduce((count, stage) => count + stage.options.length, 0),
+    backgroundImage: path('InitialPortraitPath'),
+    backgroundScene: path('BackgroundScenePath'),
+    layoutScene: path('LayoutScenePath'),
+    backgroundMode: path('BackgroundScenePath') ? 'scene' : 'image',
+    stages,
   }
 }
 
@@ -1680,8 +1713,8 @@ function decorateEntry(category, item, extra, localized, project, images, keywor
     image: image.path,
     imageResPath: image.resPath,
     imageExists: image.exists,
-    backgroundImage: background?.path || '',
-    backgroundExists: Boolean(background?.exists),
+    backgroundImage: background?.path || item.backgroundImage || '',
+    backgroundExists: Boolean(background?.exists) || Boolean(item.backgroundImage),
     category,
     localizationKey: localizationPrefixes(category, item.className, project.modId)[0],
   }
@@ -2655,13 +2688,141 @@ ${vars.length > 0 ? `
 `
 }
 
+function normalizeEventStages(event) {
+  const source = Array.isArray(event?.stages) && event.stages.length > 0 ? event.stages : [{
+    id: 'START',
+    title: '初始页',
+    description: event?.description || '',
+    backgroundImage: event?.backgroundImage || '',
+    backgroundScene: event?.backgroundScene || '',
+    options: [{ id: 'LEAVE', title: '离开', description: '', target: 'END' }],
+  }]
+  const usedPages = new Set()
+  const stages = source.map((stage, index) => {
+    let id = String(stage?.id || (index === 0 ? 'START' : `PAGE_${index + 1}`)).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `PAGE_${index + 1}`
+    if (index === 0) id = 'START'
+    if (/^\d/.test(id)) id = `PAGE_${id}`
+    let unique = id
+    let n = 2
+    while (usedPages.has(unique)) unique = `${id}_${n++}`
+    usedPages.add(unique)
+    const usedOptions = new Set()
+    const options = (Array.isArray(stage?.options) ? stage.options : []).map((option, optionIndex) => {
+      let optionId = String(option?.id || `OPTION_${optionIndex + 1}`).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `OPTION_${optionIndex + 1}`
+      let optionUnique = optionId
+      let optionN = 2
+      while (usedOptions.has(optionUnique)) optionUnique = `${optionId}_${optionN++}`
+      usedOptions.add(optionUnique)
+      return {
+        id: optionUnique,
+        title: option?.title || optionUnique,
+        description: option?.description || '',
+        target: String(option?.target || 'END').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'END',
+      }
+    })
+    return {
+      id: unique,
+      title: stage?.title || unique,
+      description: stage?.description || '',
+      backgroundImage: stage?.backgroundImage || '',
+      backgroundScene: stage?.backgroundScene || '',
+      options,
+    }
+  })
+  return {
+    ...event,
+    stages,
+    backgroundImage: event?.backgroundImage || stages[0]?.backgroundImage || '',
+    backgroundScene: event?.backgroundScene || stages[0]?.backgroundScene || '',
+    layoutScene: event?.layoutScene || '',
+    description: event?.description || stages[0]?.description || '',
+  }
+}
+
+function eventOptionKey(stageId, optionId, initial) {
+  return initial
+    ? `InitialOptionKey(${csString(optionId)})`
+    : `ModOptionKey(${csString(stageId)}, ${csString(optionId)})`
+}
+
 function eventCode(event, project) {
   const className = event.className
+  const data = normalizeEventStages(event)
   const act = event.act && /^[A-Za-z_]\w*$/.test(event.act) ? event.act : 'Glory'
+  const initial = data.stages[0]
+  const imageStages = data.stages.filter((stage) => stage.backgroundImage || (stage.id === initial.id && data.backgroundImage))
+  const initialImage = data.backgroundImage || initial.backgroundImage
+  const stageMethods = []
+  const optionMethods = []
+  const optionNames = new Map()
+  for (const stage of data.stages) {
+    const openName = `Open${stage.id}`
+    const optionLines = stage.options.length
+      ? stage.options.map((option) => `            new EventOption(this, ${optionMethodName(stage.id, option.id, optionNames)}, ${eventOptionKey(stage.id, option.id, false)}),`).join('\n')
+      : ''
+    stageMethods.push(`    private void ${openName}()
+    {
+        _currentPage = ${csString(stage.id)};
+        SetEventState(
+            L10NLookup($"{Id.Entry}.pages.${stage.id}.description"),
+            [
+${optionLines}
+            ]);
+    }`)
+    for (const option of stage.options) {
+      const method = optionMethodName(stage.id, option.id, optionNames)
+      const target = option.target && option.target !== 'END' && data.stages.some((entry) => entry.id === option.target)
+        ? `        Open${option.target}();`
+        : `        SetEventFinished(L10NLookup($"{Id.Entry}.pages.${stage.id}.options.${option.id}.description"));`
+      optionMethods.push(`    private Task ${method}()
+    {
+${target}
+        return Task.CompletedTask;
+    }`)
+    }
+  }
+  const initialOptions = initial.options.map((option) => `        new EventOption(this, ${optionMethodName(initial.id, option.id, optionNames)}, ${eventOptionKey(initial.id, option.id, true)}),`).join('\n')
+  const stageBackgrounds = data.stages.filter((stage) => stage.backgroundImage || stage.backgroundScene)
+    .map((stage) => `    // ${stage.id}: ${stage.backgroundScene || stage.backgroundImage}`).join('\n')
+  const assetFields = []
+  if (data.backgroundImage) assetFields.push(`        InitialPortraitPath: ${csString(`res://${String(data.backgroundImage).replace(/^res:\/\//i, '')}`)}`)
+  if (data.backgroundScene) assetFields.push(`        BackgroundScenePath: ${csString(`res://${String(data.backgroundScene).replace(/^res:\/\//i, '')}`)}`)
+  if (data.layoutScene) assetFields.push(`        LayoutScenePath: ${csString(`res://${String(data.layoutScene).replace(/^res:\/\//i, '')}`)}`)
+  const assetProfile = assetFields.length
+    ? `\n    public override EventAssetProfile AssetProfile => new(\n${assetFields.join(',\n')}\n    );\n`
+    : ''
+  const portraitCode = imageStages.length
+    ? `
+    private string _currentPage = ${csString(initial.id)};
+
+    protected override void SetEventState(LocString description, IEnumerable<EventOption> eventOptions)
+    {
+        base.SetEventState(description, eventOptions);
+        ApplyPagePortrait(_currentPage);
+    }
+
+    private void ApplyPagePortrait(string page)
+    {
+        var path = page switch
+        {
+${data.stages.map((stage) => `            ${csString(stage.id)} => ${csString(`res://${String(stage.backgroundImage || initialImage).replace(/^res:\/\//i, '')}`)},`).join('\n')}
+            _ => ${csString(initialImage ? `res://${String(initialImage).replace(/^res:\/\//i, '')}` : '')},
+        };
+        if (string.IsNullOrEmpty(path)) return;
+        if (Node?.GetNodeOrNull<TextureRect>("Portrait") is TextureRect portrait)
+        {
+            portrait.Texture = GD.Load<Texture2D>(path);
+        }
+    }
+`
+    : ''
   return `// <auto-generated by Mod Studio. Extend the pages/options and localization.>
+using System.Collections.Generic;
+using Godot;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Runs;
 using STS2RitsuLib.Interop.AutoRegistration;
 using STS2RitsuLib.Scaffolding.Content;
@@ -2670,22 +2831,28 @@ namespace ${project.namespace ?? 'ModStudio.Generated'};
 
 [RegisterActEvent(typeof(${act}))]
 public sealed class ${className} : ModEventTemplate
-{
-    public override EventAssetProfile AssetProfile => new(
-        InitialPortraitPath: "res://icon.svg"
-    );
-
+{${assetProfile}${portraitCode}
     protected override IReadOnlyList<EventOption> GenerateInitialOptions() => [
-        new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+${initialOptions}
     ];
 
-    private Task Leave()
-    {
-        SetEventFinished(L10NLookup($"{Id.Entry}.pages.LEAVE.description"));
-        return Task.CompletedTask;
-    }
-}
+${stageMethods.join('\n\n')}
+
+${optionMethods.join('\n\n')}
+${stageBackgrounds ? `\n    // Background overrides by page; a custom layout scene is required to swap images at runtime.\n${stageBackgrounds}\n` : ''}}
 `
+}
+
+function optionMethodName(stageId, optionId, names) {
+  const key = `${stageId}::${optionId}`
+  if (names.has(key)) return names.get(key)
+  const base = `Option_${stageId}_${optionId}`
+  let name = base
+  let n = 2
+  const used = new Set(names.values())
+  while (used.has(name)) name = `${base}_${n++}`
+  names.set(key, name)
+  return name
 }
 
 function enchantmentCode(enchantment, project) {
@@ -2843,8 +3010,16 @@ function localizationEntries(project, drafts) {
   }
   for (const event of drafts.events.filter((entry) => entry.enabled !== false)) {
     const key = localizedKey(project, 'EVENT', event.className)
+    const data = normalizeEventStages(event)
     add('events.json', `${key}.title`, event.title || event.className)
-    add('events.json', `${key}.description`, event.description || '')
+    add('events.json', `${key}.description`, event.description || data.stages[0]?.description || '')
+    for (const stage of data.stages) {
+      add('events.json', `${key}.pages.${stage.id}.description`, stage.description || '')
+      for (const option of stage.options) {
+        add('events.json', `${key}.pages.${stage.id}.options.${option.id}.title`, option.title || option.id)
+        add('events.json', `${key}.pages.${stage.id}.options.${option.id}.description`, option.description || '')
+      }
+    }
   }
   for (const enchantment of drafts.enchantments.filter((entry) => entry.enabled !== false)) {
     const key = localizedKey(project, 'ENCHANTMENT', enchantment.className)

@@ -102,6 +102,28 @@ window.__ModuleLoader__.load({
       'tab.powers': 'Powers',
       'tab.relics': 'Relics',
       'tab.events': 'Events',
+      'event.background': 'Event background',
+      'event.backgroundMode': 'Background type',
+      'event.backgroundImage': 'Background image',
+      'event.backgroundScene': 'Background scene',
+      'event.layoutScene': 'Layout scene',
+      'event.story': 'Event story',
+      'event.stages': 'Stages',
+      'event.stageTitle': 'Stage label',
+      'event.pageId': 'Page id',
+      'event.pageDescription': 'Page text',
+      'event.options': 'Options',
+      'event.optionId': 'Option key',
+      'event.optionTitle': 'Option title',
+      'event.optionDescription': 'Result text',
+      'event.target': 'After choosing',
+      'event.end': 'End event',
+      'event.addStage': 'Add stage',
+      'event.addOption': 'Add option',
+      'event.stageBackground': 'Stage background override',
+      'event.backgroundHint': 'Only the initial image is sent to EventAssetProfile; use a background scene or custom layout to swap images between stages.',
+      'event.targetHint': 'Choose End event to stop, or a page id to call SetEventState for the next stage.',
+      'event.localizationHint': 'Generated keys: {event}.pages.{page}.description and .options.{option}.title/.description.',
       'tab.potions': 'Potions',
       'tab.enchantments': 'Enchantments',
       'tab.code': 'Code map',
@@ -613,6 +635,28 @@ window.__ModuleLoader__.load({
       'tab.powers': '状态',
       'tab.relics': '遗物库',
       'tab.events': '事件',
+      'event.background': '事件背景',
+      'event.backgroundMode': '背景类型',
+      'event.backgroundImage': '背景图',
+      'event.backgroundScene': '背景场景',
+      'event.layoutScene': '布局场景',
+      'event.story': '事件故事',
+      'event.stages': '事件阶段',
+      'event.stageTitle': '阶段名称',
+      'event.pageId': '页面 ID',
+      'event.pageDescription': '本页文本',
+      'event.options': '选项',
+      'event.optionId': '选项键',
+      'event.optionTitle': '选项标题',
+      'event.optionDescription': '选项结果文本',
+      'event.target': '选择后',
+      'event.end': '结束事件',
+      'event.addStage': '添加阶段',
+      'event.addOption': '添加选项',
+      'event.stageBackground': '阶段背景覆盖',
+      'event.backgroundHint': '只有初始背景图会写入 EventAssetProfile；阶段间切换图片请使用背景场景或自定义布局。',
+      'event.targetHint': '选择「结束事件」直接结束，或选择页面 ID 调用 SetEventState 进入下一阶段。',
+      'event.localizationHint': '生成键：{event}.pages.{page}.description 与 .options.{option}.title/.description。',
       'tab.potions': '药水',
       'tab.enchantments': '附魔',
       'tab.code': '代码结构',
@@ -2002,10 +2046,68 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function normalizeEventDraft(event) {
+      const source = Array.isArray(event?.stages) && event.stages.length > 0 ? event.stages : [{
+        id: 'START', title: '初始页', description: event?.description || '',
+        backgroundImage: event?.backgroundImage || '', backgroundScene: event?.backgroundScene || '',
+        options: [{ id: 'LEAVE', title: '离开', description: '', target: 'END' }],
+      }]
+      const usedPages = new Set()
+      const stages = source.map((stage, index) => {
+        let id = String(stage?.id || (index === 0 ? 'START' : `PAGE_${index + 1}`)).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `PAGE_${index + 1}`
+        if (index === 0) id = 'START'
+        if (/^\d/.test(id)) id = `PAGE_${id}`
+        let unique = id
+        let n = 2
+        while (usedPages.has(unique)) unique = `${id}_${n++}`
+        usedPages.add(unique)
+        const usedOptions = new Set()
+        const options = (Array.isArray(stage?.options) ? stage.options : []).map((option, optionIndex) => {
+          let optionId = String(option?.id || `OPTION_${optionIndex + 1}`).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `OPTION_${optionIndex + 1}`
+          let uniqueOption = optionId
+          let optionN = 2
+          while (usedOptions.has(uniqueOption)) uniqueOption = `${optionId}_${optionN++}`
+          usedOptions.add(uniqueOption)
+          return {
+            uid: option?.uid || `${id}-${uniqueOption}`,
+            id: uniqueOption,
+            title: option?.title || option?.label || uniqueOption,
+            description: option?.description || '',
+            target: String(option?.target || 'END').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'END',
+          }
+        })
+        return {
+          uid: stage?.uid || unique,
+          id: unique,
+          title: stage?.title || unique,
+          description: stage?.description || '',
+          backgroundImage: stage?.backgroundImage || '',
+          backgroundScene: stage?.backgroundScene || '',
+          options,
+        }
+      })
+      return {
+        ...event,
+        stages,
+        backgroundMode: event?.backgroundMode === 'scene' ? 'scene' : 'image',
+        backgroundImage: event?.backgroundImage || stages[0]?.backgroundImage || '',
+        backgroundScene: event?.backgroundScene || stages[0]?.backgroundScene || '',
+        layoutScene: event?.layoutScene || '',
+        description: event?.description || stages[0]?.description || '',
+      }
+    }
+
     function newSimple(kind) {
       const base = { uid: uid(), enabled: true, descriptionManual: false }
       if (kind === 'potions') return { ...base, className: 'NewPotion', title: '新药水', description: '', rarity: 'Common', target: 'Self', usage: 'CombatOnly', cards: 0, energy: 0, heal: 0, icon: '', outline: '' }
-      if (kind === 'events') return { ...base, descriptionManual: true, className: 'NewEvent', title: '新事件', description: '', act: 'Glory' }
+      if (kind === 'events') return {
+        ...base, descriptionManual: true, className: 'NewEvent', title: '新事件', description: '', act: 'Glory',
+        backgroundMode: 'image', backgroundImage: '', backgroundScene: '', layoutScene: '',
+        stages: [{
+          uid: uid(), id: 'START', title: '初始页', description: '', backgroundImage: '', backgroundScene: '',
+          options: [{ uid: uid(), id: 'LEAVE', title: '离开', description: '', target: 'END' }],
+        }],
+      }
       if (kind === 'enchantments') return { ...base, descriptionManual: true, className: 'NewEnchantment', title: '新附魔', description: '', extraText: '', icon: '', showAmount: true }
       return base
     }
@@ -4888,6 +4990,127 @@ window.__ModuleLoader__.load({
       },
     }
 
+    function EventPresetForm({ t, draft, setDraft, images, onSave, onCancel, editing }) {
+      const event = normalizeEventDraft(draft)
+      const set = (patch) => setDraft({ ...event, ...patch })
+      const setStage = (index, patch) => {
+        const stages = event.stages.map((stage, stageIndex) => stageIndex === index ? { ...stage, ...patch } : stage)
+        set({ stages })
+      }
+      const setOption = (stageIndex, optionIndex, patch) => {
+        const stages = event.stages.map((stage, currentStage) => currentStage !== stageIndex ? stage : {
+          ...stage,
+          options: stage.options.map((option, currentOption) => currentOption === optionIndex ? { ...option, ...patch } : option),
+        })
+        set({ stages })
+      }
+      const addStage = () => {
+        const index = event.stages.length + 1
+        let id = `PAGE_${index}`
+        while (event.stages.some((stage) => stage.id === id)) id += '_2'
+        set({ stages: [...event.stages, { uid: uid(), id, title: `阶段 ${index}`, description: '', backgroundImage: '', backgroundScene: '', options: [] }] })
+      }
+      const addOption = (stageIndex) => {
+        const stage = event.stages[stageIndex]
+        let id = `OPTION_${stage.options.length + 1}`
+        while (stage.options.some((option) => option.id === id)) id += '_2'
+        setOption(stageIndex, stage.options.length, { uid: uid(), id, title: id, description: '', target: 'END' })
+      }
+      return h('div', { className: 'ms2-presetGrid' },
+        h('div', { className: 'ms2-presetMain' },
+          h('div', { className: 'ms2-card ms2-form' },
+            h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'event', size: 16 }), editing ? t('event.stages') : t('collection.add')),
+            h('div', { className: 'ms2-fields' },
+              h(FieldRow, { label: t('field.className') }, h(TextInput, { value: event.className || '', onChange: (change) => set({ className: change.target.value }) })),
+              h(FieldRow, { label: t('field.title') }, h(TextInput, { value: event.title || '', onChange: (change) => set({ title: change.target.value }) })),
+              h(FieldRow, { label: t('field.act') }, h(TextInput, { value: event.act || 'Glory', onChange: (change) => set({ act: change.target.value }) })),
+              h(FieldRow, { label: t('event.backgroundMode') }, h(SelectInput, { value: event.backgroundMode, options: ['image', 'scene'], labels: { image: t('event.backgroundImage'), scene: t('event.backgroundScene') }, onChange: (change) => set({ backgroundMode: change.target.value }) })),
+            ),
+            h('div', { className: 'ms2-section' },
+              h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'image', size: 15 }), t('event.background')),
+              event.backgroundMode === 'scene'
+                ? h('div', { className: 'ms2-fields' },
+                  h(FieldRow, { label: t('event.backgroundScene') }, h(TextInput, { value: event.backgroundScene || '', placeholder: 'res://.../event_bg.tscn', onChange: (change) => set({ backgroundScene: change.target.value }) })),
+                  h(FieldRow, { label: t('event.layoutScene') }, h(TextInput, { value: event.layoutScene || '', placeholder: 'res://.../event_layout.tscn', onChange: (change) => set({ layoutScene: change.target.value }) })),
+                )
+                : h(ImageInput, { label: t('event.backgroundImage'), value: event.backgroundImage || '', images, listId: `ms2-event-bg-${event.uid}`, onChange: (value) => set({ backgroundImage: value }) }),
+              h('p', { className: 'ms2-hint' }, t('event.backgroundHint')),
+            ),
+            h('div', { className: 'ms2-section' },
+              h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'book', size: 15 }), t('event.story')),
+              h('textarea', { className: 'ms2-input ms2-textarea', rows: 4, value: event.description || '', onChange: (change) => set({ description: change.target.value }) }),
+            ),
+            h('div', { className: 'ms2-section' },
+              h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'layers', size: 15 }), t('event.stages')),
+              event.stages.map((stage, stageIndex) => h('div', { key: stage.uid, className: 'ms2-eventStage' },
+                h('div', { className: 'ms2-eventStageHead' },
+                  h('strong', null, stage.title || stage.id),
+                  h('code', null, stage.id),
+                  stageIndex > 0 ? h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('collection.delete'), onClick: () => set({ stages: event.stages.filter((_, index) => index !== stageIndex) }) }, h(Icon, { name: 'trash', size: 13 })) : null,
+                ),
+                h('div', { className: 'ms2-fields' },
+                  h(FieldRow, { label: t('event.pageId') }, h(TextInput, { value: stage.id, disabled: stageIndex === 0, onChange: (change) => setStage(stageIndex, { id: change.target.value }) })),
+                  h(FieldRow, { label: t('event.stageTitle') }, h(TextInput, { value: stage.title || '', onChange: (change) => setStage(stageIndex, { title: change.target.value }) })),
+                  h(FieldRow, { label: t('event.pageDescription'), full: true }, h('textarea', { className: 'ms2-input ms2-textarea', rows: 3, value: stage.description || '', onChange: (change) => setStage(stageIndex, { description: change.target.value }) })),
+                  h(FieldRow, { label: t('event.stageBackground'), full: true }, h('div', { className: 'ms2-eventBackground' },
+                    h(ImageInput, { label: t('event.backgroundImage'), value: stage.backgroundImage || '', images, listId: `ms2-event-stage-${stage.uid}`, onChange: (value) => setStage(stageIndex, { backgroundImage: value }) }),
+                    h(TextInput, { value: stage.backgroundScene || '', placeholder: t('event.backgroundScene'), onChange: (change) => setStage(stageIndex, { backgroundScene: change.target.value }) }),
+                  )),
+                ),
+                h('div', { className: 'ms2-eventOptions' },
+                  stage.options.map((option, optionIndex) => h('div', { key: option.uid, className: 'ms2-eventOptionRow' },
+                    h(FieldRow, { label: t('event.optionId') }, h(TextInput, { value: option.id, onChange: (change) => setOption(stageIndex, optionIndex, { id: change.target.value }) })),
+                    h(FieldRow, { label: t('event.optionTitle') }, h(TextInput, { value: option.title || '', onChange: (change) => setOption(stageIndex, optionIndex, { title: change.target.value }) })),
+                    h(FieldRow, { label: t('event.target') }, h(SelectInput, { value: option.target || 'END', options: ['END', ...event.stages.map((entry) => entry.id)], labels: { END: t('event.end') }, onChange: (change) => setOption(stageIndex, optionIndex, { target: change.target.value }) })),
+                    h(FieldRow, { label: t('event.optionDescription') }, h('textarea', { className: 'ms2-input ms2-textarea', rows: 2, value: option.description || '', onChange: (change) => setOption(stageIndex, optionIndex, { description: change.target.value }) })),
+                    h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('collection.delete'), onClick: () => setStage(stageIndex, { options: stage.options.filter((_, index) => index !== optionIndex) }) }, h(Icon, { name: 'trash', size: 13 })),
+                  )),
+                  h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => addOption(stageIndex) }, h(Icon, { name: 'plus', size: 12 }), t('event.addOption')),
+                ),
+              )),
+              h('button', { type: 'button', className: 'ms2-btn tiny', onClick: addStage }, h(Icon, { name: 'plus', size: 12 }), t('event.addStage')),
+              h('p', { className: 'ms2-hint' }, t('event.targetHint')),
+              h('p', { className: 'ms2-hint' }, t('event.localizationHint')),
+            ),
+            !isValidClass(event.className) ? h('p', { className: 'ms2-errorText' }, t('card.invalidClass')) : null,
+            h('div', { className: 'ms2-formActions' },
+              h('button', { type: 'button', className: 'ms2-btn', onClick: onCancel }, t('common.cancel')),
+              h('button', { type: 'button', className: 'ms2-btn accent', disabled: !isValidClass(event.className), onClick: onSave }, h(Icon, { name: 'save', size: 14 }), editing ? t('common.save') : t('collection.add')),
+            ),
+          ),
+        ),
+        h('aside', { className: 'ms2-presetSide' },
+          h('div', { className: 'ms2-liveCard event' },
+            h('div', { className: 'ms2-liveBody' },
+              h('strong', null, event.title || event.className),
+              h('span', { className: 'ms2-cardMeta' }, `${event.act || 'Glory'} · ${event.stages.length} ${t('event.stages')}`),
+              h('p', { className: 'ms2-liveText' }, cleanGameText(event.description) || '—'),
+              h('div', { className: 'ms2-pills' }, event.stages.map((stage) => h('span', { key: stage.uid, className: 'ms2-pill muted' }, `${stage.id} · ${stage.options.length}`))),
+            ),
+          ),
+        ),
+      )
+    }
+
+    function EventDetail({ t, value }) {
+      const event = normalizeEventDraft(value)
+      return h('div', { className: 'ms2-detail' },
+        h('div', { className: 'ms2-detailHead' }, h('h3', null, event.title || event.className), h('span', { className: 'ms2-pill' }, event.act || 'Glory')),
+        h('p', { className: 'ms2-desc' }, cleanGameText(event.description) || '—'),
+        event.backgroundImage ? h('div', { className: 'ms2-kv' }, h('span', null, t('event.backgroundImage')), h('code', null, event.backgroundImage)) : null,
+        event.backgroundScene ? h('div', { className: 'ms2-kv' }, h('span', null, t('event.backgroundScene')), h('code', null, event.backgroundScene)) : null,
+        h('div', { className: 'ms2-eventDetailStages' }, event.stages.map((stage) => h('div', { key: stage.uid, className: 'ms2-eventStage' },
+          h('div', { className: 'ms2-eventStageHead' }, h('strong', null, stage.title || stage.id), h('code', null, stage.id)),
+          h('p', { className: 'ms2-hint' }, cleanGameText(stage.description) || t('common.none')),
+          stage.options.map((option) => h('div', { key: option.uid, className: 'ms2-eventOptionRead' },
+            h('strong', null, option.title || option.id),
+            h('span', { className: 'ms2-pill muted' }, option.target === 'END' ? t('event.end') : option.target),
+            h('p', { className: 'ms2-hint' }, cleanGameText(option.description) || '—'),
+          )),
+        ))),
+      )
+    }
+
     function SimpleEditor({ t, kind, value, onChange }) {
       const config = SIMPLE_CONFIG[kind]
       if (!value) return h(Empty, { t }, t('common.select'))
@@ -4915,6 +5138,7 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
       const [presetDraft, setPresetDraft] = useState(null)
+      const [editing, setEditing] = useState(false)
       const drafts = items || []
       const projectList = projectEntries || []
       const draftClasses = new Set(drafts.map((item) => item.className))
@@ -4929,12 +5153,18 @@ window.__ModuleLoader__.load({
       const current = merged.find((item) => item.uid === selected) || null
       useEffect(() => { if (selected && !merged.some((item) => item.uid === selected)) setSelected(null) }, [merged, selected])
       useEffect(() => { if (!selected && filtered.length > 0) setSelected(filtered[0].uid) }, [filtered, selected])
-      const start = () => { setPresetDraft({ ...newSimple(kind), uid: uid(), className: uniqueClassName(newSimple(kind).className, [...drafts, ...projectList]) }); setMode('preset') }
+      const start = () => { setPresetDraft({ ...newSimple(kind), uid: uid(), className: uniqueClassName(newSimple(kind).className, [...drafts, ...projectList]) }); setEditing(false); setMode('preset') }
       const save = () => {
         if (!presetDraft) return
         const exists = drafts.some((item) => item.uid === presetDraft.uid)
         onChange(exists ? drafts.map((item) => item.uid === presetDraft.uid ? presetDraft : item) : [...drafts, presetDraft])
-        setSelected(presetDraft.uid); setMode('library'); setPresetDraft(null)
+        setSelected(presetDraft.uid); setEditing(false); setMode('library'); setPresetDraft(null)
+      }
+      const edit = () => {
+        if (!current || String(current.uid).startsWith('impl:')) return
+        setPresetDraft({ ...newSimple(kind), ...current })
+        setEditing(true)
+        setMode('preset')
       }
       const updateCurrent = (patch) => {
         if (!current || String(current.uid).startsWith('impl:')) return
@@ -4963,7 +5193,12 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: start }, h(Icon, { name: 'plus', size: 14 }), t('collection.add')),
           ),
         }),
-        mode === 'preset' && presetDraft
+        mode === 'preset' && presetDraft && kind === 'events'
+          ? h(EventPresetForm, {
+            t, draft: presetDraft, setDraft: setPresetDraft, images,
+            onSave: save, onCancel: () => { setMode('library'); setPresetDraft(null) }, editing: Boolean(editing),
+          })
+          : mode === 'preset' && presetDraft
           ? h('div', { className: 'ms2-presetGrid' },
             h('div', { className: 'ms2-presetMain' }, h('div', { className: 'ms2-card ms2-form' },
               h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: config.icon, size: 16 }), t('page.preset')),
@@ -5004,21 +5239,34 @@ window.__ModuleLoader__.load({
               h('div', { className: 'ms2-detailPane' },
                 current && !current.isDraft
                   ? h('div', { className: 'ms2-detail' },
-                    h('div', { className: 'ms2-detailHead' }, h('h3', null, current.title || current.className), h(StatusDot, { t, status: statusFor(state, kind, current.className, false) })),
-                    h('p', { className: 'ms2-desc' }, cleanGameText(current.description) || '—'),
+                    kind === 'events'
+                      ? h(EventDetail, { t, value: current })
+                      : h(React.Fragment, null,
+                        h('div', { className: 'ms2-detailHead' }, h('h3', null, current.title || current.className), h(StatusDot, { t, status: statusFor(state, kind, current.className, false) })),
+                        h('p', { className: 'ms2-desc' }, cleanGameText(current.description) || '—'),
+                      ),
                     h('div', { className: 'ms2-kvs' },
                       current.file ? h('div', { className: 'ms2-kv' }, h('span', null, t('card.sourceCode')), h('code', null, `${current.file}:${current.line}`)) : null,
                       current.localizationKey ? h('div', { className: 'ms2-kv' }, h('span', null, t('card.localization')), h('code', null, current.localizationKey)) : null,
                     ),
                     h('div', { className: 'ms2-detailActions' }, h('button', { type: 'button', className: 'ms2-btn accent', onClick: importEntry }, h(Icon, { name: 'plus', size: 14 }), t('collection.add'))),
                   )
-                  : h('div', null,
-                    h(SimpleEditor, { t, kind, value: current, onChange: updateCurrent }),
-                    current ? h('div', { className: 'ms2-detailActions' },
-                      h('button', { type: 'button', className: 'ms2-btn', onClick: duplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')),
-                      h('button', { type: 'button', className: 'ms2-btn danger', onClick: remove }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')),
-                    ) : null,
-                  ),
+                  : kind === 'events' && current
+                    ? h('div', null,
+                      h(EventDetail, { t, value: current }),
+                      h('div', { className: 'ms2-detailActions' },
+                        h('button', { type: 'button', className: 'ms2-btn accent', onClick: edit }, h(Icon, { name: 'edit', size: 14 }), t('common.save')),
+                        h('button', { type: 'button', className: 'ms2-btn', onClick: duplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')),
+                        h('button', { type: 'button', className: 'ms2-btn danger', onClick: remove }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')),
+                      ),
+                    )
+                    : h('div', null,
+                      h(SimpleEditor, { t, kind, value: current, onChange: updateCurrent }),
+                      current ? h('div', { className: 'ms2-detailActions' },
+                        h('button', { type: 'button', className: 'ms2-btn', onClick: duplicate }, h(Icon, { name: 'copy', size: 14 }), t('collection.duplicate')),
+                        h('button', { type: 'button', className: 'ms2-btn danger', onClick: remove }, h(Icon, { name: 'trash', size: 14 }), t('collection.delete')),
+                      ) : null,
+                    ),
               ),
             ),
           ),
@@ -5742,6 +5990,18 @@ window.__ModuleLoader__.load({
 .ms2-powerEffect{border-bottom:1px solid var(--dsw-alias-border-l1);padding:7px 0 8px;}
 .ms2-powerEffect:last-of-type{border-bottom:0;}
 .ms2-powerEffect .ms2-hint{margin:4px 0 0;}
+.ms2-eventStage{border:1px solid var(--dsw-alias-border-l1);border-radius:9px;padding:9px;margin:8px 0;background:var(--dsw-alias-bg-layer-2);}
+.ms2-eventStageHead{display:flex;align-items:center;gap:8px;margin-bottom:7px;}
+.ms2-eventStageHead strong{font-size:13px;}
+.ms2-eventStageHead code{font-size:11px;color:var(--dsw-alias-label-secondary);}
+.ms2-eventStageHead .ms2-iconBtn{margin-left:auto;}
+.ms2-eventOptions{border-top:1px dashed var(--dsw-alias-border-l1);margin-top:8px;padding-top:8px;}
+.ms2-eventOptionRow{display:grid;grid-template-columns:130px 1fr 150px 1fr 30px;gap:6px;align-items:end;margin:6px 0;}
+.ms2-eventOptionRow .ms2-textarea{min-height:48px;}
+.ms2-eventBackground{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;}
+.ms2-eventBackground>*{flex:1 1 220px;}
+.ms2-eventDetailStages{display:flex;flex-direction:column;gap:8px;margin-top:10px;}
+.ms2-eventOptionRead{border-top:1px dashed var(--dsw-alias-border-l1);padding-top:5px;margin-top:5px;}
 .ms2-formActions{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:12px;}
 .ms2-card{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:14px;}
 .ms2-card h3{font-size:14px;font-weight:600;margin:0 0 10px;display:flex;align-items:center;gap:6px;}
@@ -6106,6 +6366,7 @@ window.__ModuleLoader__.load({
   .ms2-page{padding:14px;}
   .ms2-effectRow{grid-template-columns:1fr 1fr;}
   .ms2-effectRow .ms2-iconBtn{justify-self:start;}
+  .ms2-eventOptionRow{grid-template-columns:1fr 1fr;}
   .ms2-library,.ms2-split,.ms2-codeSplit,.ms2-presetGrid,.ms2-knowledge{flex-direction:column;}
   .ms2-grid{max-height:42vh;}
   .ms2-detailPane,.ms2-presetSide,.ms2-split .ms2-list,.ms2-codeSplit .ms2-list{flex-basis:auto;max-height:46vh;}

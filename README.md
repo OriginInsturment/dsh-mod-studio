@@ -75,7 +75,7 @@
 
 无法访问翻译服务时会报告失败条数，不会删除已有 en 文件。翻译会把 zhs 文本发送给第三方机器翻译服务（Google / MyMemory），仅用于生成 en 文件。
 
-## 卡牌库（1.0.4）
+## 卡牌库（1.0.5）
 
 - 稀有度与游戏 `CardRarity` 对齐：Basic / Common / Uncommon / Rare / Ancient / Event / Token / Status / Curse / Quest；不再使用 Special。筛选、排序、预设和生成代码同步使用这些值。
 - 稀有度卡框：Ancient 使用原版远古卡框，Quest 使用原版任务卡框，其余按类型；`banner` / `ancient-banner` 也从原版图集提取为插件内置素材。
@@ -91,6 +91,20 @@
 - 导航新增「悬浮提示库」子页：查看所有自定义悬浮提示、引用次数（卡牌/遗物）、新增/编辑/删除；卡牌与遗物预设可直接引用或就地新增。
 - 自定义提示同步写入 `static_hover_tips.json` 并生成 `HoverTips/ModHoverTips.cs`：BaseLib 用 `[CustomEnum]`，RitsuLib 用 `DynamicEnumValueRegistry<StaticHoverTip>`；卡牌/遗物通过 `HoverTipFactory.Static(ModHoverTips.X)` 引用，不直接 `new HoverTip`。
 - 同步时会生成 `Scripts/ModStudio/Generated/Keywords/<类名>.cs`、`DynamicVars/<类名>.cs`，并把关键词/变量标题与描述写入 `card_keywords.json` / `static_hover_tips.json`；卡牌代码会写 `CanonicalKeywords`、`AddKeyword`/`RemoveKeyword`、费用升级和自定义变量。
+
+## 事件预设
+
+- 事件预设包含名称、章节、事件故事、初始背景图、背景场景/布局场景，以及任意数量的阶段。
+- 每个阶段可单独设置背景图或背景场景，并拥有独立页面文本和若干选项。
+- 每个选项包含选项键、标题、结果文本和跳转目标：
+  - `结束事件`：生成 `SetEventFinished(...)`；
+  - 其他页面 ID：生成 `SetEventState(...)` 并调用 `Open<PAGE>()`。
+- 同步时按知识库约定生成：
+  - `events.json`：`.title`、`.description`、`.pages.<PAGE>.description`、`.pages.<PAGE>.options.<OPTION>.title/.description`；
+  - C#：`InitialOptionKey` / `ModOptionKey`、`GenerateInitialOptions`、页面 `SetEventState` 和选项 `Task` 方法；
+  - `EventAssetProfile`：初始背景图、`BackgroundScenePath`、`LayoutScenePath`；
+  - 各阶段背景图会通过 `SetEventState` 覆写 `Portrait` 纹理；阶段背景场景需要自定义布局场景实现。
+- 事件背景可以填写多张阶段图；选项可以选择「结束事件」或跳转到任意页面 ID。
 
 ## 药水 / 附魔
 
@@ -177,6 +191,15 @@
 - 状态目标选项按卡牌目标动态限制；重复状态行会合并数量，生成单一 `PowerVar`。
 - 切换卡牌类型为能力/状态/诅咒/任务时，自动给出合理默认目标。
 
+## 1.0.5 事件预设
+
+- 事件预设新增名称、章节、事件故事、背景图、背景场景和布局场景字段。
+- 事件可以有任意阶段；每个阶段有独立页面 ID、页面文本、阶段背景图和背景场景。
+- 每个阶段有任意数量选项；每个选项包含选项键、标题、结果文本，以及结束事件或跳转到其他页面 ID 的目标。
+- 同步生成完整 `events.json` 页面/选项键，以及 `GenerateInitialOptions`、`Open<Page>`、`SetEventState`、`SetEventFinished` 和选项 `Task` 方法。
+- 阶段背景图通过生成的 `SetEventState` 覆写 `Portrait` 纹理；背景场景与布局场景写入 `EventAssetProfile`，跨阶段场景切换需要自定义布局场景。
+- 已支持导入现有事件的背景、阶段和选项键；选项目标会从生成的 `Open<Page>()` 调用中解析。
+
 ## 验证
 
 ```bash
@@ -209,4 +232,5 @@ node tools/mod-studio.client-races.test.mjs
 - 卡框预览 PNG 已内置在插件 `assets/frames/` 中，版权归 Mega Crit，仅用于本地预览；插件移植后无需源码区也能显示。
 - 知识库文本整理自教程站点（CC BY-NC-SA 4.0），仅用于个人非商业 mod 开发参考。
 - 详见 [NOTICE.md](NOTICE.md)。
+
 
