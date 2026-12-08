@@ -75,7 +75,7 @@
 
 无法访问翻译服务时会报告失败条数，不会删除已有 en 文件。翻译会把 zhs 文本发送给第三方机器翻译服务（Google / MyMemory），仅用于生成 en 文件。
 
-## 卡牌库（1.0.6）
+## 卡牌库（1.0.7）
 
 - 稀有度与游戏 `CardRarity` 对齐：Basic / Common / Uncommon / Rare / Ancient / Event / Token / Status / Curse / Quest；不再使用 Special。筛选、排序、预设和生成代码同步使用这些值。
 - 稀有度卡框：Ancient 使用原版远古卡框，Quest 使用原版任务卡框，其余按类型；`banner` / `ancient-banner` 也从原版图集提取为插件内置素材。
@@ -101,7 +101,7 @@
   - 其他页面 ID：生成 `SetEventState(...)` 并调用 `Open<PAGE>()`。
 - 同步时按知识库约定生成：
   - `events.json`：`.title`、`.description`、`.pages.<PAGE>.description`、`.pages.<PAGE>.options.<OPTION>.title/.description`；
-  - C#：`InitialOptionKey` / `ModOptionKey`、`GenerateInitialOptions`、页面 `SetEventState` 和选项 `Task` 方法；
+  - C#：BaseLib 生成 `CustomEventModel` + `Option(...)` + `PageDescription(...)`；RitsuLib 生成 `InitialOptionKey` / `ModOptionKey`、`SetEventState` 和 `SetEventFinished`；
   - `EventAssetProfile`：初始背景图、`BackgroundScenePath`、`LayoutScenePath`；
   - 各阶段背景图会通过 `SetEventState` 覆写 `Portrait` 纹理；阶段背景场景需要自定义布局场景实现。
 - 事件背景可以填写多张阶段图；选项可以选择「结束事件」或跳转到任意页面 ID。
@@ -164,7 +164,7 @@
 - 抽牌/能量：`CardsVar` + `CardPileCmd.Draw`、`EnergyVar` + `PlayerCmd.GainEnergy`。
 - 状态：`PowerVar<T>` + `PowerCmd.Apply<T>`；升级写 `UpgradeValueBy`。
 - 遗物：`CanonicalVars` + `AfterPlayerTurnStart` / `AfterCombatVictory` / `AfterObtained` 骨架。
-- 药水/事件/附魔：RitsuLib 生成最小骨架；BaseLib 下事件/药水/附魔仍标注 `base-*-manual`（只写草稿与本地化）。
+- 药水/附魔：RitsuLib 生成最小骨架；BaseLib 下药水/附魔仍标注 `base-*-manual`（只写草稿与本地化）。事件在 BaseLib 下生成 `CustomEventModel` 骨架。
 - 角色：RitsuLib 用 `Ironclad` 占位资源；BaseLib 在三个池都存在时生成 `PlaceholderCharacterModel`。
 - 生成后请在 Rider/VS Code 编译；游戏处于抢先体验，API 可能变化。
 
@@ -206,6 +206,12 @@
 - 事件背景解析不再被通用装饰器覆盖；导入事件可以读到 InitialPortraitPath。
 - 阶段背景图通过 SetEventState 切换 Portrait 纹理；无图事件只生成页面/选项代码。
 
+## 1.0.7 BaseLib 事件
+
+- BaseLib 工程的事件预设现在生成 CustomEventModel、Acts、Option(...)、PageDescription(...) 和多阶段选项方法，不再跳过事件代码。
+- RitsuLib 事件继续生成 ModEventTemplate / InitialOptionKey / ModOptionKey / SetEventState。
+- 两种库共用同一套事件页面/选项本地化键。
+
 ## 验证
 
 ```bash
@@ -229,7 +235,7 @@ node tools/mod-studio.client-races.test.mjs
 - 关键词位置默认取游戏源码 `CardKeywordOrder`：虚无在描述上方，消耗在描述下方；如需改位置，请使用自定义关键词预设的 `before/after`。
 - 自定义关键词目前生成新的持有类；要往已有 `xxxKeyword` 类里追加字段，需要手动合并（同名类会被 `class-already-exists` 跳过）。
 - 富文本解析覆盖常见变量与 `IfUpgraded`/`InCombat`/`choose`，无法静态求值的运行时变量会保留变量名。
-- BaseLib 的事件/药水/附魔代码骨架尚未实现。
+- BaseLib 的药水/附魔代码骨架尚未实现；BaseLib 事件已生成 `CustomEventModel` + `Option`/`PageDescription` 骨架。
 - 一个工程只管理一个角色；多角色需要后续扩展。
 
 ## 素材与许可
@@ -238,6 +244,9 @@ node tools/mod-studio.client-races.test.mjs
 - 卡框预览 PNG 已内置在插件 `assets/frames/` 中，版权归 Mega Crit，仅用于本地预览；插件移植后无需源码区也能显示。
 - 知识库文本整理自教程站点（CC BY-NC-SA 4.0），仅用于个人非商业 mod 开发参考。
 - 详见 [NOTICE.md](NOTICE.md)。
+
+
+
 
 
 
