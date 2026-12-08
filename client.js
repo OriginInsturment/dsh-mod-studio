@@ -120,10 +120,11 @@ window.__ModuleLoader__.load({
       'event.end': 'End event',
       'event.addStage': 'Add stage',
       'event.addOption': 'Add option',
+      'event.endHint': 'End stage: no options. Choosing this page calls SetEventFinished.',
       'event.stageBackground': 'Stage background override',
       'event.backgroundHint': 'Only the initial image is sent to EventAssetProfile; use a background scene or custom layout to swap images between stages.',
-      'event.targetHint': 'Choose End event to stop, or a page id to call SetEventState for the next stage.',
-      'event.localizationHint': 'Generated keys: {event}.pages.{page}.description and .options.{option}.title/.description.',
+      'event.targetHint': 'Choose an end stage to call SetEventFinished, or a normal page to call SetEventState for the next stage.',
+      'event.localizationHint': 'Generated keys: {event}.pages.INITIAL.description, .pages.{page}.description, .options.{option} (Ritsu), and .options.{option}.title/.description (BaseLib).',
       'tab.potions': 'Potions',
       'tab.enchantments': 'Enchantments',
       'tab.code': 'Code map',
@@ -654,10 +655,11 @@ window.__ModuleLoader__.load({
       'event.end': '结束事件',
       'event.addStage': '添加阶段',
       'event.addOption': '添加选项',
+      'event.endHint': '结束阶段不需要选项；选择该页面会调用 SetEventFinished 结束事件。',
       'event.stageBackground': '阶段背景覆盖',
       'event.backgroundHint': '只有初始背景图会写入 EventAssetProfile；阶段间切换图片请使用背景场景或自定义布局。',
-      'event.targetHint': '选择「结束事件」直接结束，或选择页面 ID 调用 SetEventState 进入下一阶段。',
-      'event.localizationHint': '生成键：{event}.pages.{page}.description 与 .options.{option}.title/.description。',
+      'event.targetHint': '选择结束阶段会在选择后调用 SetEventFinished；选择普通页面会调用 SetEventState 进入下一阶段。',
+      'event.localizationHint': '生成键：{event}.pages.INITIAL.description、.pages.{page}.description、.options.{option}（Ritsu），以及 .options.{option}.title/.description（BaseLib）。',
       'tab.potions': '药水',
       'tab.enchantments': '附魔',
       'tab.code': '代码结构',
@@ -2050,53 +2052,80 @@ window.__ModuleLoader__.load({
     }
 
     function normalizeEventDraft(event) {
-      const source = Array.isArray(event?.stages) && event.stages.length > 0 ? event.stages : [{
-        id: 'START', title: '初始页', description: event?.description || '',
-        backgroundImage: event?.backgroundImage || '', backgroundScene: event?.backgroundScene || '',
-        options: [{ id: 'LEAVE', title: '离开', description: '', target: 'END' }],
-      }]
+      const source = Array.isArray(event?.stages) && event.stages.length > 0 ? event.stages : [
+        {
+          id: 'INITIAL', title: '初始页', description: event?.description || '',
+          backgroundImage: event?.backgroundImage || '', backgroundScene: event?.backgroundScene || '',
+          options: [{ id: 'LEAVE', title: '离开', description: '', target: 'END' }],
+        },
+        { id: 'END', title: '结束阶段', description: '', backgroundImage: '', backgroundScene: '', terminal: true, options: [] },
+      ]
       const usedPages = new Set()
-      const stages = source.map((stage, index) => {
-        let id = String(stage?.id || (index === 0 ? 'START' : `PAGE_${index + 1}`)).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `PAGE_${index + 1}`
-        if (index === 0) id = 'START'
+      let stages = source.map((stage, index) => {
+        let id = String(stage?.id || (index === 0 ? 'INITIAL' : `PAGE_${index + 1}`)).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `PAGE_${index + 1}`
+        if (index === 0 || id === 'START') id = 'INITIAL'
         if (/^\d/.test(id)) id = `PAGE_${id}`
         let unique = id
         let n = 2
         while (usedPages.has(unique)) unique = `${id}_${n++}`
         usedPages.add(unique)
+        const terminal = index > 0 && (stage?.terminal === true || unique === 'END')
         const usedOptions = new Set()
-        const options = (Array.isArray(stage?.options) ? stage.options : []).map((option, optionIndex) => {
+        const options = terminal ? [] : (Array.isArray(stage?.options) ? stage.options : []).map((option, optionIndex) => {
           let optionId = String(option?.id || `OPTION_${optionIndex + 1}`).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `OPTION_${optionIndex + 1}`
           let uniqueOption = optionId
           let optionN = 2
           while (usedOptions.has(uniqueOption)) uniqueOption = `${optionId}_${optionN++}`
           usedOptions.add(uniqueOption)
+          let target = String(option?.target || 'END').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'END'
+          if (target === 'START') target = 'INITIAL'
           return {
-            uid: option?.uid || `${id}-${uniqueOption}`,
+            uid: option?.uid || `${unique}-${uniqueOption}`,
             id: uniqueOption,
             title: option?.title || option?.label || uniqueOption,
             description: option?.description || '',
-            target: String(option?.target || 'END').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'END',
+            target,
           }
         })
         return {
           uid: stage?.uid || unique,
           id: unique,
-          title: stage?.title || unique,
+          title: stage?.title || (unique === 'INITIAL' ? '初始页' : unique === 'END' ? '结束阶段' : unique),
           description: stage?.description || '',
           backgroundImage: stage?.backgroundImage || '',
           backgroundScene: stage?.backgroundScene || '',
+          terminal,
           options,
         }
       })
+      if (!stages.some((stage) => stage.terminal)) {
+        let endId = 'END'
+        let n = 2
+        while (stages.some((stage) => stage.id === endId)) endId = `END_${n++}`
+        stages.push({ uid: uid(), id: endId, title: '结束阶段', description: '', backgroundImage: '', backgroundScene: '', terminal: true, options: [] })
+      }
+      const initial = stages.find((stage) => stage.id === 'INITIAL') || stages[0]
+      initial.id = 'INITIAL'
+      initial.terminal = false
+      if (initial.options.length === 0) {
+        initial.options = [{ uid: uid(), id: 'LEAVE', title: '离开', description: '', target: stages.find((stage) => stage.terminal)?.id || 'END' }]
+      }
+      stages = [initial, ...stages.filter((stage) => stage !== initial && !stage.terminal), ...stages.filter((stage) => stage !== initial && stage.terminal)]
+      const terminalIds = new Set(stages.filter((stage) => stage.terminal).map((stage) => stage.id))
+      for (const stage of stages) {
+        for (const option of stage.options) {
+          if (option.target === 'END' && !terminalIds.has('END')) option.target = [...terminalIds][0] || option.target
+          if (!stages.some((entry) => entry.id === option.target)) option.target = [...terminalIds][0] || option.target
+        }
+      }
       return {
         ...event,
         stages,
         backgroundMode: event?.backgroundMode === 'scene' ? 'scene' : 'image',
-        backgroundImage: event?.backgroundImage || stages[0]?.backgroundImage || '',
-        backgroundScene: event?.backgroundScene || stages[0]?.backgroundScene || '',
+        backgroundImage: event?.backgroundImage || initial.backgroundImage || '',
+        backgroundScene: event?.backgroundScene || initial.backgroundScene || '',
         layoutScene: event?.layoutScene || '',
-        description: event?.description || stages[0]?.description || '',
+        description: event?.description || initial.description || '',
       }
     }
 
@@ -2107,8 +2136,10 @@ window.__ModuleLoader__.load({
         ...base, descriptionManual: true, className: 'NewEvent', title: '新事件', description: '', act: 'Glory',
         backgroundMode: 'image', backgroundImage: '', backgroundScene: '', layoutScene: '',
         stages: [{
-          uid: uid(), id: 'START', title: '初始页', description: '', backgroundImage: '', backgroundScene: '',
+          uid: uid(), id: 'INITIAL', title: '初始页', description: '', backgroundImage: '', backgroundScene: '', terminal: false,
           options: [{ uid: uid(), id: 'LEAVE', title: '离开', description: '', target: 'END' }],
+        }, {
+          uid: uid(), id: 'END', title: '结束阶段', description: '', backgroundImage: '', backgroundScene: '', terminal: true, options: [],
         }],
       }
       if (kind === 'enchantments') return { ...base, descriptionManual: true, className: 'NewEnchantment', title: '新附魔', description: '', extraText: '', icon: '', showAmount: true }
@@ -5010,16 +5041,28 @@ window.__ModuleLoader__.load({
         set({ stages })
       }
       const addStage = () => {
-        const index = event.stages.length + 1
-        let id = `PAGE_${index}`
-        while (event.stages.some((stage) => stage.id === id)) id += '_2'
-        set({ stages: [...event.stages, { uid: uid(), id, title: `阶段 ${index}`, description: '', backgroundImage: '', backgroundScene: '', options: [] }] })
+        const terminalIndex = event.stages.findIndex((stage) => stage.terminal)
+        const insertAt = terminalIndex >= 0 ? terminalIndex : event.stages.length
+        let index = insertAt
+        let id = `PAGE_${index + 1}`
+        while (event.stages.some((stage) => stage.id === id)) {
+          index += 1
+          id = `PAGE_${index + 1}`
+        }
+        const stages = [...event.stages]
+        stages.splice(insertAt, 0, { uid: uid(), id, title: `阶段 ${index + 1}`, description: '', backgroundImage: '', backgroundScene: '', terminal: false, options: [] })
+        set({ stages })
       }
       const addOption = (stageIndex) => {
         const stage = event.stages[stageIndex]
+        if (!stage || stage.terminal) return
         let id = `OPTION_${stage.options.length + 1}`
         while (stage.options.some((option) => option.id === id)) id += '_2'
-        setOption(stageIndex, stage.options.length, { uid: uid(), id, title: id, description: '', target: 'END' })
+        setStage(stageIndex, {
+          options: [...stage.options, {
+            uid: uid(), id, title: id, description: '', target: event.stages.find((entry) => entry.terminal)?.id || 'END',
+          }],
+        })
       }
       return h('div', { className: 'ms2-presetGrid' },
         h('div', { className: 'ms2-presetMain' },
@@ -5051,7 +5094,8 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'ms2-eventStageHead' },
                   h('strong', null, stage.title || stage.id),
                   h('code', null, stage.id),
-                  stageIndex > 0 ? h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('collection.delete'), onClick: () => set({ stages: event.stages.filter((_, index) => index !== stageIndex) }) }, h(Icon, { name: 'trash', size: 13 })) : null,
+                  stage.terminal ? h('span', { className: 'ms2-pill muted' }, t('event.end')) : null,
+                  stageIndex > 0 && !stage.terminal ? h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('collection.delete'), onClick: () => set({ stages: event.stages.filter((_, index) => index !== stageIndex) }) }, h(Icon, { name: 'trash', size: 13 })) : null,
                 ),
                 h('div', { className: 'ms2-fields' },
                   h(FieldRow, { label: t('event.pageId') }, h(TextInput, { value: stage.id, disabled: stageIndex === 0, onChange: (change) => setStage(stageIndex, { id: change.target.value }) })),
@@ -5062,16 +5106,18 @@ window.__ModuleLoader__.load({
                     h(TextInput, { value: stage.backgroundScene || '', placeholder: t('event.backgroundScene'), onChange: (change) => setStage(stageIndex, { backgroundScene: change.target.value }) }),
                   )),
                 ),
-                h('div', { className: 'ms2-eventOptions' },
-                  stage.options.map((option, optionIndex) => h('div', { key: option.uid, className: 'ms2-eventOptionRow' },
-                    h(FieldRow, { label: t('event.optionId') }, h(TextInput, { value: option.id, onChange: (change) => setOption(stageIndex, optionIndex, { id: change.target.value }) })),
-                    h(FieldRow, { label: t('event.optionTitle') }, h(TextInput, { value: option.title || '', onChange: (change) => setOption(stageIndex, optionIndex, { title: change.target.value }) })),
-                    h(FieldRow, { label: t('event.target') }, h(SelectInput, { value: option.target || 'END', options: ['END', ...event.stages.map((entry) => entry.id)], labels: { END: t('event.end') }, onChange: (change) => setOption(stageIndex, optionIndex, { target: change.target.value }) })),
-                    h(FieldRow, { label: t('event.optionDescription') }, h('textarea', { className: 'ms2-input ms2-textarea', rows: 2, value: option.description || '', onChange: (change) => setOption(stageIndex, optionIndex, { description: change.target.value }) })),
-                    h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('collection.delete'), onClick: () => setStage(stageIndex, { options: stage.options.filter((_, index) => index !== optionIndex) }) }, h(Icon, { name: 'trash', size: 13 })),
-                  )),
-                  h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => addOption(stageIndex) }, h(Icon, { name: 'plus', size: 12 }), t('event.addOption')),
-                ),
+                stage.terminal
+                  ? h('p', { className: 'ms2-hint ms2-eventTerminalHint' }, t('event.endHint'))
+                  : h('div', { className: 'ms2-eventOptions' },
+                    stage.options.map((option, optionIndex) => h('div', { key: option.uid, className: 'ms2-eventOptionRow' },
+                      h(FieldRow, { label: t('event.optionId') }, h(TextInput, { value: option.id, onChange: (change) => setOption(stageIndex, optionIndex, { id: change.target.value }) })),
+                      h(FieldRow, { label: t('event.optionTitle') }, h(TextInput, { value: option.title || '', onChange: (change) => setOption(stageIndex, optionIndex, { title: change.target.value }) })),
+                      h(FieldRow, { label: t('event.target') }, h(SelectInput, { value: option.target || 'END', options: event.stages.map((entry) => entry.id), labels: Object.fromEntries(event.stages.map((entry) => [entry.id, entry.terminal ? `${entry.id} · ${t('event.end')}` : entry.id])), onChange: (change) => setOption(stageIndex, optionIndex, { target: change.target.value }) })),
+                      h(FieldRow, { label: t('event.optionDescription') }, h('textarea', { className: 'ms2-input ms2-textarea', rows: 2, value: option.description || '', onChange: (change) => setOption(stageIndex, optionIndex, { description: change.target.value }) })),
+                      h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('collection.delete'), onClick: () => setStage(stageIndex, { options: stage.options.filter((_, index) => index !== optionIndex) }) }, h(Icon, { name: 'trash', size: 13 })),
+                    )),
+                    h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => addOption(stageIndex) }, h(Icon, { name: 'plus', size: 12 }), t('event.addOption')),
+                  ),
               )),
               h('button', { type: 'button', className: 'ms2-btn tiny', onClick: addStage }, h(Icon, { name: 'plus', size: 12 }), t('event.addStage')),
               h('p', { className: 'ms2-hint' }, t('event.targetHint')),
@@ -5105,11 +5151,11 @@ window.__ModuleLoader__.load({
         event.backgroundImage ? h('div', { className: 'ms2-kv' }, h('span', null, t('event.backgroundImage')), h('code', null, event.backgroundImage)) : null,
         event.backgroundScene ? h('div', { className: 'ms2-kv' }, h('span', null, t('event.backgroundScene')), h('code', null, event.backgroundScene)) : null,
         h('div', { className: 'ms2-eventDetailStages' }, event.stages.map((stage) => h('div', { key: stage.uid, className: 'ms2-eventStage' },
-          h('div', { className: 'ms2-eventStageHead' }, h('strong', null, stage.title || stage.id), h('code', null, stage.id)),
+          h('div', { className: 'ms2-eventStageHead' }, h('strong', null, stage.title || stage.id), h('code', null, stage.id), stage.terminal ? h('span', { className: 'ms2-pill muted' }, t('event.end')) : null),
           h('p', { className: 'ms2-hint' }, cleanGameText(stage.description) || t('common.none')),
-          stage.options.map((option) => h('div', { key: option.uid, className: 'ms2-eventOptionRead' },
+          stage.terminal ? null : stage.options.map((option) => h('div', { key: option.uid, className: 'ms2-eventOptionRead' },
             h('strong', null, option.title || option.id),
-            h('span', { className: 'ms2-pill muted' }, option.target === 'END' ? t('event.end') : option.target),
+            h('span', { className: 'ms2-pill muted' }, event.stages.find((entry) => entry.id === option.target)?.terminal ? t('event.end') : option.target),
             h('p', { className: 'ms2-hint' }, cleanGameText(option.description) || '—'),
           )),
         ))),

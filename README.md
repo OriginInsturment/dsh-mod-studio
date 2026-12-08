@@ -75,7 +75,7 @@
 
 无法访问翻译服务时会报告失败条数，不会删除已有 en 文件。翻译会把 zhs 文本发送给第三方机器翻译服务（Google / MyMemory），仅用于生成 en 文件。
 
-## 卡牌库（1.0.9）
+## 卡牌库（1.0.10）
 
 - 稀有度与游戏 `CardRarity` 对齐：Basic / Common / Uncommon / Rare / Ancient / Event / Token / Status / Curse / Quest；不再使用 Special。筛选、排序、预设和生成代码同步使用这些值。
 - 稀有度卡框：Ancient 使用原版远古卡框，Quest 使用原版任务卡框，其余按类型；`banner` / `ancient-banner` 也从原版图集提取为插件内置素材。
@@ -94,17 +94,19 @@
 
 ## 事件预设
 
-- 事件预设包含名称、章节、事件故事、初始背景图、背景场景/布局场景，以及任意数量的阶段。
-- 每个阶段可单独设置背景图或背景场景，并拥有独立页面文本和若干选项。
+- 事件预设至少包含初始阶段 `INITIAL` 和结束阶段 `END`；结束阶段没有选项。
+- 事件预设包含名称、章节、事件故事、初始背景图，背景场景/布局场景，以及任意数量的中间阶段。
+- 每个阶段可单独设置背景图或背景场景，并拥有独立页面文本；只有非结束阶段有选项。
 - 每个选项包含选项键、标题、结果文本和跳转目标：
-  - `结束事件`：生成 `SetEventFinished(...)`；
+  - 结束阶段：生成 `SetEventFinished(...)`，使用结束阶段页面文本；
   - 其他页面 ID：生成 `SetEventState(...)` 并调用 `Open<PAGE>()`。
-- 同步时按知识库约定生成：
-  - `events.json`：`.title`、`.description`、`.pages.<PAGE>.description`、`.pages.<PAGE>.options.<OPTION>.title/.description`；
+- 同步时按教程约定生成：
+  - `events.json`：`.title`、`.description`、`.pages.INITIAL.description`、`.pages.<PAGE>.description`；
+  - RitsuLib 选项键：`.pages.<PAGE>.options.<OPTION>`（单键文本）；同时写 `.title/.description` 供 BaseLib 显式 `LocString` 使用；
   - C#：BaseLib 生成 `CustomEventModel` + `Option(...)` + `PageDescription(...)`；RitsuLib 生成 `InitialOptionKey` / `ModOptionKey`、`SetEventState` 和 `SetEventFinished`；
   - `EventAssetProfile`：初始背景图、`BackgroundScenePath`、`LayoutScenePath`；
   - 各阶段背景图会通过 `SetEventState` 覆写 `Portrait` 纹理；阶段背景场景需要自定义布局场景实现。
-- 事件背景可以填写多张阶段图；选项可以选择「结束事件」或跳转到任意页面 ID。
+- 初始页 ID 固定为 `INITIAL`；结束阶段没有「添加选项」按钮，也不会生成选项方法。
 
 ## 药水 / 附魔
 
@@ -221,6 +223,15 @@
 - 事件初始页没有单独文本时回退到事件故事，.pages.START.description 不再为空。
 - 补充卡牌目标/状态目标的自动描述，减少错误的目标文案。
 
+## 1.0.10 事件页面补全
+
+- 事件默认包含 INITIAL 初始页和 END 结束页；旧事件会自动补结束页。
+- 结束阶段没有选项，不能添加选项，也不会生成 OpenEND。
+- 修复「添加选项」按钮只尝试更新现有行、不追加新行的问题。
+- 选择结束阶段生成 SetEventFinished(...)，使用结束阶段页面文本。
+- 初始页改为教程约定的 INITIAL，选项本地化同时写 RitsuLib 单键 .options.<OPTION> 与 BaseLib .title/.description。
+- 导入事件会识别无选项结束页和 SetEventFinished 目标。
+
 ## 验证
 
 ```bash
@@ -254,6 +265,8 @@ node tools/mod-studio.client-races.test.mjs
 - 卡框预览 PNG 已内置在插件 `assets/frames/` 中，版权归 Mega Crit，仅用于本地预览；插件移植后无需源码区也能显示。
 - 知识库文本整理自教程站点（CC BY-NC-SA 4.0），仅用于个人非商业 mod 开发参考。
 - 详见 [NOTICE.md](NOTICE.md)。
+
+
 
 
 

@@ -859,29 +859,60 @@ function parseEventFields(block, item) {
     return match ? match[1].replace(/^res:\/\//i, '') : ''
   }
   const pages = new Map()
+  const pageId = (value) => String(value || 'INITIAL').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'INITIAL'
+  const addPage = (page) => {
+    const id = pageId(page)
+    if (!pages.has(id)) pages.set(id, new Set())
+    return pages.get(id)
+  }
   const addOption = (page, option) => {
-    const pageId = String(page || 'START').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'START'
+    const id = pageId(page)
     const optionId = String(option || 'OPTION').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'OPTION'
-    if (!pages.has(pageId)) pages.set(pageId, new Set())
-    pages.get(pageId).add(optionId)
+    addPage(id).add(optionId)
   }
-  for (const match of block.matchAll(/InitialOptionKey\(\s*"([^"]+)"/g)) addOption('START', match[1])
+  for (const match of block.matchAll(/pages\.([A-Z0-9_]+)\.description/g)) addPage(match[1])
+  for (const match of block.matchAll(/PageDescription\(\s*"([A-Z0-9_]+)"\s*\)/g)) addPage(match[1])
+  for (const match of block.matchAll(/Open([A-Z0-9_]+)\(\)/g)) addPage(match[1])
+  for (const match of block.matchAll(/InitialOptionKey\(\s*"([^"]+)"/g)) addOption('INITIAL', match[1])
   for (const match of block.matchAll(/ModOptionKey\(\s*"([^"]+)"\s*,\s*"([^"]+)"/g)) addOption(match[1], match[2])
-  if (pages.size === 0) addOption('START', 'LEAVE')
   const optionTargets = new Map()
+  const terminalPages = new Set()
   for (const match of block.matchAll(/private\s+Task\s+Option_([A-Z0-9_]+)\(\)\s*\{([\s\S]*?)\n\s{4}\}/g)) {
-    const calledPage = /Open([A-Z0-9_]+)\(\)/.exec(match[2])?.[1]
-    optionTargets.set(match[1], calledPage || 'END')
+    const body = match[2]
+    const calledPage = /Open([A-Z0-9_]+)\(\)/.exec(body)?.[1]
+    const finishedPage = /SetEventFinished\([^)]*pages\.([A-Z0-9_]+)(?:\.options\.[A-Z0-9_]+)?\.description/.exec(body)?.[1]
+      ?? /SetEventFinished\(\s*PageDescription\(\s*"([A-Z0-9_]+)"\s*\)/.exec(body)?.[1]
+    if (finishedPage) terminalPages.add(finishedPage)
+    optionTargets.set(match[1], finishedPage || calledPage || 'END')
   }
-  const pageOrder = [...pages.keys()].sort((left, right) => left === 'START' ? -1 : right === 'START' ? 1 : left.localeCompare(right))
-  const stages = pageOrder.map((pageId) => ({
-    id: pageId,
-    title: pageId,
-    description: '',
-    backgroundImage: '',
-    backgroundScene: '',
-    options: [...pages.get(pageId)].map((optionId) => ({ id: optionId, title: optionId, description: '', target: optionTargets.get(`${pageId}_${optionId}`) || 'END' })),
-  }))
+  for (const match of block.matchAll(/SetEventFinished\([^)]*pages\.([A-Z0-9_]+)(?:\.options\.[A-Z0-9_]+)?\.description/g)) terminalPages.add(match[1])
+  for (const match of block.matchAll(/SetEventFinished\(\s*PageDescription\(\s*"([A-Z0-9_]+)"\s*\)/g)) terminalPages.add(match[1])
+  const pageOrder = [...pages.keys()].sort((left, right) => left === 'INITIAL' ? -1 : right === 'INITIAL' ? 1 : left.localeCompare(right))
+  let stages = pageOrder.map((id) => {
+    const terminal = id !== 'INITIAL' && (terminalPages.has(id) || (pages.get(id)?.size ?? 0) === 0)
+    const options = terminal ? [] : [...(pages.get(id) || [])].map((optionId) => ({
+      id: optionId,
+      title: optionId,
+      description: '',
+      target: optionTargets.get(`${id}_${optionId}`) || (id === 'INITIAL' ? optionTargets.get(`START_${optionId}`) : undefined) || 'END',
+    }))
+    return {
+      id,
+      title: id === 'INITIAL' ? '初始页' : terminal ? '结束阶段' : id,
+      description: '',
+      backgroundImage: '',
+      backgroundScene: '',
+      terminal,
+      options,
+    }
+  })
+  if (!stages.some((stage) => stage.terminal)) {
+    let endId = 'END'
+    let n = 2
+    while (stages.some((stage) => stage.id === endId)) endId = `END_${n++}`
+    stages.push({ id: endId, title: '结束阶段', description: '', backgroundImage: '', backgroundScene: '', terminal: true, options: [] })
+  }
+  stages = [...stages.filter((stage) => !stage.terminal), ...stages.filter((stage) => stage.terminal)]
   return {
     act: act || 'Glory',
     shared: /RegisterSharedEvent/.test(attrs),
@@ -2720,53 +2751,84 @@ ${vars.length > 0 ? `
 }
 
 function normalizeEventStages(event) {
-  const source = Array.isArray(event?.stages) && event.stages.length > 0 ? event.stages : [{
-    id: 'START',
-    title: '初始页',
-    description: event?.description || '',
-    backgroundImage: event?.backgroundImage || '',
-    backgroundScene: event?.backgroundScene || '',
-    options: [{ id: 'LEAVE', title: '离开', description: '', target: 'END' }],
-  }]
+  const source = Array.isArray(event?.stages) && event.stages.length > 0 ? event.stages : [
+    {
+      id: 'INITIAL',
+      title: '初始页',
+      description: event?.description || '',
+      backgroundImage: event?.backgroundImage || '',
+      backgroundScene: event?.backgroundScene || '',
+      options: [{ id: 'LEAVE', title: '离开', description: '', target: 'END' }],
+    },
+    { id: 'END', title: '结束阶段', description: '', backgroundImage: '', backgroundScene: '', terminal: true, options: [] },
+  ]
   const usedPages = new Set()
-  const stages = source.map((stage, index) => {
-    let id = String(stage?.id || (index === 0 ? 'START' : `PAGE_${index + 1}`)).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `PAGE_${index + 1}`
-    if (index === 0) id = 'START'
+  let stages = source.map((stage, index) => {
+    let id = String(stage?.id || (index === 0 ? 'INITIAL' : `PAGE_${index + 1}`)).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `PAGE_${index + 1}`
+    if (index === 0 || id === 'START') id = 'INITIAL'
     if (/^\d/.test(id)) id = `PAGE_${id}`
     let unique = id
     let n = 2
     while (usedPages.has(unique)) unique = `${id}_${n++}`
     usedPages.add(unique)
+    const terminal = index > 0 && (stage?.terminal === true || unique === 'END')
     const usedOptions = new Set()
-    const options = (Array.isArray(stage?.options) ? stage.options : []).map((option, optionIndex) => {
+    const options = terminal ? [] : (Array.isArray(stage?.options) ? stage.options : []).map((option, optionIndex) => {
       let optionId = String(option?.id || `OPTION_${optionIndex + 1}`).toUpperCase().replace(/[^A-Z0-9_]/g, '_') || `OPTION_${optionIndex + 1}`
       let optionUnique = optionId
       let optionN = 2
       while (usedOptions.has(optionUnique)) optionUnique = `${optionId}_${optionN++}`
       usedOptions.add(optionUnique)
+      let target = String(option?.target || 'END').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'END'
+      if (target === 'START') target = 'INITIAL'
       return {
         id: optionUnique,
         title: option?.title || optionUnique,
         description: option?.description || '',
-        target: String(option?.target || 'END').toUpperCase().replace(/[^A-Z0-9_]/g, '_') || 'END',
+        target,
       }
     })
     return {
       id: unique,
-      title: stage?.title || unique,
+      title: stage?.title || (unique === 'INITIAL' ? '初始页' : unique === 'END' ? '结束阶段' : unique),
       description: stage?.description || '',
       backgroundImage: stage?.backgroundImage || '',
       backgroundScene: stage?.backgroundScene || '',
+      terminal,
       options,
     }
   })
+  if (!stages.some((stage) => stage.terminal)) {
+    let endId = 'END'
+    let n = 2
+    while (stages.some((stage) => stage.id === endId)) endId = `END_${n++}`
+    stages.push({ id: endId, title: '结束阶段', description: '', backgroundImage: '', backgroundScene: '', terminal: true, options: [] })
+  }
+  const initial = stages.find((stage) => stage.id === 'INITIAL') || stages[0]
+  initial.id = 'INITIAL'
+  initial.terminal = false
+  if (initial.options.length === 0) {
+    initial.options = [{ id: 'LEAVE', title: '离开', description: '', target: stages.find((stage) => stage.terminal)?.id || 'END' }]
+  }
+  stages = [initial, ...stages.filter((stage) => stage !== initial && !stage.terminal), ...stages.filter((stage) => stage !== initial && stage.terminal)]
+  const terminalIds = new Set(stages.filter((stage) => stage.terminal).map((stage) => stage.id))
+  for (const stage of stages) {
+    for (const option of stage.options) {
+      if (option.target === 'END' && !terminalIds.has('END')) {
+        option.target = [...terminalIds][0] || option.target
+      }
+      if (!stages.some((entry) => entry.id === option.target)) {
+        option.target = [...terminalIds][0] || option.target
+      }
+    }
+  }
   return {
     ...event,
     stages,
-    backgroundImage: event?.backgroundImage || stages[0]?.backgroundImage || '',
-    backgroundScene: event?.backgroundScene || stages[0]?.backgroundScene || '',
+    backgroundImage: event?.backgroundImage || initial.backgroundImage || '',
+    backgroundScene: event?.backgroundScene || initial.backgroundScene || '',
     layoutScene: event?.layoutScene || '',
-    description: event?.description || stages[0]?.description || '',
+    description: event?.description || initial.description || '',
   }
 }
 
@@ -2788,6 +2850,7 @@ function eventCode(event, project) {
   const optionMethods = []
   const optionNames = new Map()
   for (const stage of data.stages) {
+    if (stage.terminal) continue
     const openName = `Open${stage.id}`
     const optionLines = stage.options.length
       ? stage.options.map((option) => `            new EventOption(this, ${optionMethodName(stage.id, option.id, optionNames)}, ${eventOptionKey(stage.id, option.id, false)}),`).join('\n')
@@ -2803,9 +2866,12 @@ ${optionLines}
     }`)
     for (const option of stage.options) {
       const method = optionMethodName(stage.id, option.id, optionNames)
-      const target = option.target && option.target !== 'END' && data.stages.some((entry) => entry.id === option.target)
-        ? `        Open${option.target}();`
-        : `        SetEventFinished(L10NLookup($"{Id.Entry}.pages.${stage.id}.options.${option.id}.description"));`
+      const targetStage = data.stages.find((entry) => entry.id === option.target)
+      const target = targetStage?.terminal
+        ? `        _currentPage = ${csString(targetStage.id)};\n        SetEventFinished(L10NLookup($"{Id.Entry}.pages.${targetStage.id}.description"));`
+        : targetStage
+          ? `        Open${targetStage.id}();`
+          : `        _currentPage = ${csString(data.stages.find((entry) => entry.terminal)?.id || 'END')};\n        SetEventFinished(L10NLookup($"{Id.Entry}.pages.${data.stages.find((entry) => entry.terminal)?.id || 'END'}.description"));`
       optionMethods.push(`    private Task ${method}()
     {
 ${target}
@@ -2898,6 +2964,7 @@ function eventCodeBase(event, project) {
   const optionLoc = (stageId, optionId, field) => `new LocString("events", $"{Id.Entry}.pages.${stageId}.options.${optionId}.${field}")`
   const optionExpression = (stageId, option, initialPage) => `Option(${optionMethodName(stageId, option.id, optionNames)}, ${optionLoc(stageId, option.id, 'title')}, ${optionLoc(stageId, option.id, 'description')})`
   for (const stage of data.stages) {
+    if (stage.terminal) continue
     const options = stage.options.map((option) => `            ${optionExpression(stage.id, option, false)},`).join('\n')
     stageMethods.push(`    private void Open${stage.id}()
     {
@@ -2908,9 +2975,12 @@ ${options}
     }`)
     for (const option of stage.options) {
       const method = optionMethodName(stage.id, option.id, optionNames)
-      const target = option.target && option.target !== 'END' && data.stages.some((entry) => entry.id === option.target)
-        ? `        Open${option.target}();`
-        : `        SetEventFinished(${optionLoc(stage.id, option.id, 'description')});`
+      const targetStage = data.stages.find((entry) => entry.id === option.target)
+      const target = targetStage?.terminal
+        ? `        _currentPage = ${csString(targetStage.id)};\n        SetEventFinished(PageDescription(${csString(targetStage.id)}));`
+        : targetStage
+          ? `        Open${targetStage.id}();`
+          : `        _currentPage = ${csString(data.stages.find((entry) => entry.terminal)?.id || 'END')};\n        SetEventFinished(PageDescription(${csString(data.stages.find((entry) => entry.terminal)?.id || 'END')}));`
       optionMethods.push(`    private Task ${method}()
     {
 ${target}
@@ -3140,6 +3210,7 @@ function localizationEntries(project, drafts) {
       const pageDescription = stage.description || (stage.id === 'START' ? event.description : '')
       add('events.json', `${key}.pages.${stage.id}.description`, pageDescription || '')
       for (const option of stage.options) {
+        add('events.json', `${key}.pages.${stage.id}.options.${option.id}`, option.title || option.id)
         add('events.json', `${key}.pages.${stage.id}.options.${option.id}.title`, option.title || option.id)
         add('events.json', `${key}.pages.${stage.id}.options.${option.id}.description`, option.description || '')
       }
