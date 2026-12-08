@@ -449,6 +449,25 @@
 - **角色页布局修复**：预设编辑面板出现时不再压缩角色卡（滚动页内的面板保持自然高度，
   角色卡最小高度锁定），避免头像与文字错位。
 
+## 本地插件更新（每次改动必做）
+
+创作台在 profile 里是**按 tarball 安装**的：`$DSH_HOME/profiles/<profile>/package.json` 里写的是
+`"dsh-mod-studio": "file:<workspace>/dist/dsh-mod-studio-<版本>.tgz"`。
+因此只把文件复制进 `node_modules/dsh-mod-studio` 不会改变插件版本，下次 `pnpm install` 还会被 tarball 覆盖。
+
+每次改完代码都要先更新本地插件，再决定是否上传：
+
+```bash
+node tools/deploy-local.mjs --install
+```
+
+- 打包当前仓库到 `dist/dsh-mod-studio-<package.json 版本>.tgz`；
+- 把 profile 的依赖指向新 tarball 并安装；
+- 结束时校验 profile 内的版本与仓库一致，不一致会报错。
+
+在 DSH 内的等价做法是 `plugin_manager install_bundle target=file:<tgz 绝对路径>`。
+装好后：**界面改动刷新创作台页面即可，Host 侧改动（index.js）需要重启 DSH**。
+
 ## 验证
 
 ```bash
