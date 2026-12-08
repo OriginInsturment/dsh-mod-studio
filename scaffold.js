@@ -433,7 +433,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 
-namespace ${namespace}.Script;
+namespace ${namespace};
 
 [ModInitializer(nameof(Initialize))]
 public partial class MainFile : Node
@@ -500,7 +500,7 @@ Open \`project.godot\` with Godot ${GODOT_VERSION} Mono, then build the C# solut
 
 ## Layout
 
-- \`Script/MainFile.cs\` — mod initializer
+- \`MainFile.cs\` — mod initializer (project root)
 - \`${modId}/localization/zhs/\` — localization
 - \`${modId}/images/\` — card, power and relic art
 - \`${modId}.json\` — mod manifest
@@ -613,7 +613,7 @@ export async function createGodotProject(input = {}) {
       baseLibDir: versionInfo.baseLibDir, ritsuLibDir: versionInfo.ritsuLibDir,
     }),
     '.gitignore': gitignoreContent(),
-    'Script/MainFile.cs': mainFileContent(modId, namespace),
+    'MainFile.cs': mainFileContent(modId, namespace),
     [`${modId}/localization/zhs/cards.json`]: '{}\n',
     [`${modId}/localization/zhs/relics.json`]: '{}\n',
     [`${modId}/localization/zhs/powers.json`]: '{}\n',
@@ -658,3 +658,5 @@ export async function createGodotProject(input = {}) {
     files: Object.keys(files),
   }
 }
+
+

@@ -23,6 +23,44 @@ import {
 
 export const DESIGN_KINDS = Object.freeze(['character', 'cards', 'relics', 'powers', 'potions', 'events', 'enchantments'])
 
+// A detailed design is only enough to build a preset when the fields the preset
+// cannot invent are present. Anything listed here is reported back as "conditions
+// missing" so the author knows exactly which terms to add.
+export const KIND_REQUIREMENTS = Object.freeze({
+  character: [
+    { key: 'maxHp', label: '最大生命', hint: '最大生命：80' },
+    { key: 'startingGold', label: '初始金币', hint: '初始金币：99' },
+  ],
+  cards: [
+    { key: 'cost', label: '费用', hint: '费用：1' },
+    { key: 'type', label: '类型', hint: '类型：攻击' },
+  ],
+  relics: [
+    { key: 'rarity', label: '稀有度', hint: '稀有度：普通' },
+    { key: 'effect', label: '效果', hint: '效果：每回合开始抽 1 张牌' },
+  ],
+  powers: [
+    { key: 'description', label: '描述', hint: '描述：每层造成 1 点伤害' },
+  ],
+  potions: [
+    { key: 'rarity', label: '稀有度', hint: '稀有度：普通' },
+    { key: 'effect', label: '效果', hint: '效果：回复 10 点生命' },
+  ],
+  events: [
+    { key: 'description', label: '事件文本', hint: '描述：你在塔中遇到……' },
+  ],
+  enchantments: [
+    { key: 'description', label: '描述', hint: '描述：附魔后的效果说明' },
+  ],
+})
+
+/** Terms a design must state before a preset can be generated for that kind. */
+export function missingRequirements(kind, fields) {
+  const required = KIND_REQUIREMENTS[kind] || []
+  return required.filter((entry) => !String(fields?.[entry.key] ?? '').trim())
+}
+
+
 const KIND_ALIASES = Object.freeze({
   character: ['角色', '人物', 'character', 'characters'],
   cards: ['卡牌', '卡', '卡牌设计', 'cards', 'card'],
@@ -667,6 +705,10 @@ export function parseDesignText(text, options = {}) {
       + (fields.effect || fields.description || fields.story ? 0.22 : 0)
       + (fullEffects.length > 0 ? 0.22 : 0)
       + (fields.className ? 0.11 : 0))
+    const missing = missingRequirements(kind, fields)
+    if (missing.length > 0) {
+      candidateWarnings.push(`条件不足：缺少${missing.map((entry) => entry.label).join('、')}。`)
+    }
     candidates.push({
       id: `${kind}-${index}-${line}`,
       kind,
@@ -675,6 +717,8 @@ export function parseDesignText(text, options = {}) {
       line,
       evidence: evidence || [],
       confidence: Number(confidence.toFixed(2)),
+      missing,
+      ready: missing.length === 0,
       warnings: [...candidateWarnings],
       effects: fullEffects,
       effectSummary: fullEffects.length ? fullEffects.map(describeEffect) : ['未识别到结构化效果'],
@@ -1186,3 +1230,4 @@ export function conceptReferenceMarkdown(brief) {
 }
 
 export { KIND_LABELS, CARD_TYPES, CARD_RARITIES, RELIC_RARITIES, CARD_TARGETS, parseAmount, cleanPowerName, POWER_ALIASES, titleCase }
+

@@ -68,8 +68,9 @@ check('BaseLib project locks to beta version', created.gameVersion === '0.114.0'
 const manifest = JSON.parse(await fs.readFile(path.join(created.root, 'ScaffoldMod.json'), 'utf8'))
 check('mod manifest has id/name/dependency', manifest.id === 'ScaffoldMod' && manifest.name === 'Scaffold Mod' && manifest.dependencies?.[0]?.id === 'BaseLib' && manifest.dependencies?.[0]?.min_version === 'v3.4.9', manifest)
 check('mod manifest targets beta version', manifest.min_game_version === '0.114.0', manifest)
-const mainFile = await fs.readFile(path.join(created.root, 'Script', 'MainFile.cs'), 'utf8')
-check('entry class uses ModInitializer and namespace', mainFile.includes('[ModInitializer(nameof(Initialize))]') && mainFile.includes('namespace ScaffoldMod.Script;'), mainFile)
+const mainFile = await fs.readFile(path.join(created.root, 'MainFile.cs'), 'utf8')
+check('entry class uses ModInitializer and namespace', mainFile.includes('[ModInitializer(nameof(Initialize))]') && mainFile.includes('namespace ScaffoldMod;'), mainFile)
+check('entry class sits at the project root', await fs.stat(path.join(created.root, 'Script')).then(() => false).catch(() => true), await fs.readdir(created.root).catch(() => []))
 check('entry logger is disambiguated from Godot.Logger', mainFile.includes('MegaCrit.Sts2.Core.Logging.Logger Logger') && !mainFile.includes('public static readonly Logger Logger'), mainFile)
 check('creates localization files for the analyzer', await fs.stat(path.join(created.root, 'ScaffoldMod', 'localization', 'zhs', 'cards.json')).then((stat) => stat.isFile()).catch(() => false), await fs.readdir(path.join(created.root, 'ScaffoldMod', 'localization', 'zhs')).catch(() => []))
 check('creates solution and gitignore', await fs.stat(path.join(created.root, 'ScaffoldMod.sln')).then(() => true).catch(() => false) && await fs.stat(path.join(created.root, '.gitignore')).then(() => true).catch(() => false))
@@ -132,3 +133,4 @@ check('API project is scannable', apiCreated.project?.namespace === 'ApiMod' && 
 await fs.rm(tempRoot, { recursive: true, force: true })
 console.log(failed === 0 ? 'ALL PASS' : `${failed} FAILED`)
 process.exit(failed === 0 ? 0 : 1)
+

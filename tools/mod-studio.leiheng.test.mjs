@@ -135,7 +135,9 @@ check('reads a project doc', docResult.ok === true && docResult.text.includes('D
 const noneSettings = await call({ action: 'project-settings', library: 'none', externalDependencies: ['ExternalLib'] })
 check('project settings switch to vanilla and persist external dependency', noneSettings.ok === true && noneSettings.project?.library === 'none' && noneSettings.project?.librarySource === 'manual' && noneSettings.project?.externalDependencies?.includes('ExternalLib'), noneSettings.project)
 const baseManifest = JSON.parse(await fs.readFile(path.join(baseRoot, 'BaseMod.json'), 'utf8'))
-check('external dependency is written to manifest', (baseManifest.dependencies || []).some((dep) => (dep.id || dep) === 'ExternalLib') && (baseManifest.dependencies || []).some((dep) => (dep.id || dep) === 'BaseLib'), baseManifest.dependencies)
+check('external dependency is written to manifest', (baseManifest.dependencies || []).some((dep) => (dep.id || dep) === 'ExternalLib'), baseManifest.dependencies)
+// Switching to vanilla must also drop the framework entry, otherwise the manifest lies about the project.
+check('vanilla drops the framework dependency', !(baseManifest.dependencies || []).some((dep) => (dep.id || dep) === 'BaseLib'), baseManifest.dependencies)
 const noneSync = await call({ action: 'sync', drafts: baseDrafts })
 check('vanilla mode skips framework code generation', noneSync.ok === true && (noneSync.report?.conflicts || []).some((entry) => entry.reason === 'vanilla-manual'), noneSync.report)
 const noneLoc = JSON.parse(await fs.readFile(path.join(baseRoot, 'BaseMod/localization/zhs/cards.json'), 'utf8'))
@@ -146,4 +148,5 @@ check('project settings can switch back to BaseLib', baseSettings.ok === true &&
 await fs.rm(tempRoot, { recursive: true, force: true })
 console.log(failed === 0 ? 'ALL PASS' : `${failed} FAILED`)
 process.exit(failed === 0 ? 0 : 1)
+
 

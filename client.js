@@ -247,6 +247,25 @@ window.__ModuleLoader__.load({
       'overview.frameworkMissing': 'The selected base library is not listed in the manifest dependencies yet.',
       'overview.invalidDependency': 'Invalid dependency id.',
       'overview.settingsSaved': 'Project settings saved.',
+      'designGen.button': 'Generate from design',
+      'designGen.title': 'Generate preset from a design document',
+      'designGen.hint': 'Parses a concrete design (one character, card, relic...) into a ready-to-generate preset.',
+      'designGen.parse': 'Parse design',
+      'designGen.parsing': 'Parsing...',
+      'designGen.needsParse': 'Choose a document, then parse it to review the candidates.',
+      'designGen.noDocs': 'This project has no design document yet; add one on the design page first.',
+      'designGen.noCandidates': 'No candidate of this kind was found in the document.',
+      'designGen.missingTitle': 'Not enough information',
+      'designGen.missingHint': 'Add these terms to the design, then parse again:',
+      'designGen.duplicateTitle': 'Name already taken',
+      'designGen.duplicateRule': 'Will be generated as {name} (appends 1, 2, 3... to avoid the collision).',
+      'designGen.acceptRename': 'Use the suggested name',
+      'designGen.generate': 'Generate selected ({count})',
+      'designGen.imported': 'Imported {count} preset(s)',
+      'designGen.ready': 'Ready',
+      'overview.manifestSynced': 'Dependency list written to the mod manifest.',
+      'overview.rewriteManifest': 'Rewrite manifest',
+      'overview.autoWriteHint': 'Choosing a framework or editing dependencies writes <mod>.json right away; no separate save needed.',
       'overview.cardBase': 'Card base class',
       'overview.pools': 'Pools',
       'overview.localization': 'Localization files',
@@ -759,6 +778,8 @@ window.__ModuleLoader__.load({
       'common.save': 'Save',
       'common.cancel': 'Cancel',
       'common.close': 'Close',
+      'common.collapse': 'Collapse',
+      'common.expand': 'Expand',
       'common.error': 'Something went wrong',
       'common.select': 'Select an entry to see details.',
       'common.none': 'None',
@@ -1002,6 +1023,25 @@ window.__ModuleLoader__.load({
       'overview.frameworkMissing': '当前选择的基础库还没有写入清单依赖。',
       'overview.invalidDependency': '依赖 ID 不合法。',
       'overview.settingsSaved': '工程设置已保存。',
+      'designGen.button': '从设计生成',
+      'designGen.title': '从设计文档生成预设',
+      'designGen.hint': '把一份具体设计（单个角色/卡牌/遗物……）解析成可直接生成的预设。',
+      'designGen.parse': '解析设计',
+      'designGen.parsing': '解析中…',
+      'designGen.needsParse': '先选择文档，再点「解析设计」查看候选。',
+      'designGen.noDocs': '工程里还没有设计文档，请先在设计文档页新增。',
+      'designGen.noCandidates': '文档中没有找到该类内容的候选。',
+      'designGen.missingTitle': '条件不足',
+      'designGen.missingHint': '请在设计中补全以下词条后重新解析：',
+      'designGen.duplicateTitle': '名称已被占用',
+      'designGen.duplicateRule': '将生成 {name}（自动追加 1、2、3… 避免重名）。',
+      'designGen.acceptRename': '使用建议名称',
+      'designGen.generate': '生成所选（{count}）',
+      'designGen.imported': '已导入 {count} 个预设',
+      'designGen.ready': '可生成',
+      'overview.manifestSynced': '依赖清单已写入 mod 清单。',
+      'overview.rewriteManifest': '重新写入清单',
+      'overview.autoWriteHint': '选择基础库或增删依赖会立即写入 <mod>.json，无需再单独保存。',
       'overview.cardBase': '卡牌基类',
       'overview.pools': '卡池 / 遗物池 / 药水池',
       'overview.localization': '本地化文件',
@@ -1513,6 +1553,8 @@ window.__ModuleLoader__.load({
       'common.save': '保存',
       'common.cancel': '取消',
       'common.close': '关闭',
+      'common.collapse': '收起',
+      'common.expand': '展开',
       'common.error': '出错了',
       'common.select': '选择条目查看详情。',
       'common.none': '无',
@@ -3490,6 +3532,13 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // Entry point for "generate a preset from a detailed design": every preset
+    // surface offers it so the author does not have to start from the design page.
+    function DesignGenButton({ t, kind, onGenerateFromDesign }) {
+      if (!onGenerateFromDesign) return null
+      return h('button', { type: 'button', className: 'ms2-btn', onClick: () => onGenerateFromDesign(kind) },
+        h(Icon, { name: 'wand', size: 14 }), t('designGen.button'))
+    }
     function SubTabs({ t, value, onChange, presetLabel }) {
       return h('div', { className: 'ms2-subtabs' },
         h('button', { type: 'button', className: value === 'library' ? 'is-active' : '', onClick: () => onChange('library') }, h(Icon, { name: 'library', size: 14 }), t('page.library')),
@@ -3859,6 +3908,24 @@ window.__ModuleLoader__.load({
         setDependencies(project.externalDependencies || [])
         setMessage(null)
       }, [project.root, project.library, project.externalDependencies])
+      // Every change writes the mod manifest right away: the dependency list is a
+      // property of the project file, not of a form the author can forget to save.
+      const persist = async (nextLibrary, nextDependencies, statusKey) => {
+        setBusy(true)
+        setMessage(null)
+        try {
+          await onSave({ library: nextLibrary, externalDependencies: nextDependencies })
+          setMessage({ text: t(statusKey || 'overview.settingsSaved') })
+        } catch (error) {
+          setMessage({ error: true, text: error.message })
+        } finally {
+          setBusy(false)
+        }
+      }
+      const changeLibrary = (nextLibrary) => {
+        setLibrary(nextLibrary)
+        persist(nextLibrary, dependencies, 'overview.manifestSynced')
+      }
       const addDependency = () => {
         const id = dependencyInput.trim()
         if (!id) return
@@ -3867,23 +3934,18 @@ window.__ModuleLoader__.load({
           return
         }
         if (dependencies.some((entry) => entry.toLowerCase() === id.toLowerCase())) return
-        setDependencies([...dependencies, id])
+        const next = [...dependencies, id]
+        setDependencies(next)
         setDependencyInput('')
-        setMessage(null)
+        persist(library, next, 'overview.manifestSynced')
       }
-      const save = async () => {
-        setBusy(true)
-        setMessage(null)
-        try {
-          await onSave({ library, externalDependencies: dependencies })
-          setMessage({ text: t('overview.settingsSaved') || 'Saved' })
-        } catch (error) {
-          setMessage({ error: true, text: error.message })
-        } finally {
-          setBusy(false)
-        }
+      const removeDependency = (id) => {
+        const next = dependencies.filter((entry) => entry !== id)
+        setDependencies(next)
+        persist(library, next, 'overview.manifestSynced')
       }
-      const frameworkId = library === 'base' ? 'BaseLib' : library === 'ritsu' ? 'RitsuLib' : null
+      const save = async () => persist(library, dependencies, 'overview.settingsSaved')
+      const frameworkId = library === 'base' ? 'BaseLib' : library === 'ritsu' ? 'STS2-RitsuLib' : null
       const frameworkMissing = Boolean(frameworkId) && !(project.dependencies || []).some((dep) => String(dep.id || dep).toLowerCase() === frameworkId.toLowerCase())
       const detected = project.libraryDetected || 'none'
       return h('section', { className: 'ms2-card ms2-projectSettings' },
@@ -3891,29 +3953,31 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ms2-fields' },
           h(FieldRow, { label: t('overview.library') }, h(SelectInput, {
             value: library,
+            disabled: busy,
             options: ['none', 'base', 'ritsu'],
             labels: { none: t('overview.libraryNone'), base: t('overview.libraryBase'), ritsu: t('overview.libraryRitsu') },
-            onChange: (event) => setLibrary(event.target.value),
+            onChange: (event) => changeLibrary(event.target.value),
           })),
           h('p', { className: 'ms2-hint' }, `${t('overview.detected')}: ${detected === 'base' ? 'BaseLib' : detected === 'ritsu' ? 'RitsuLib' : t('overview.libraryNone')} · ${project.librarySource === 'manual' ? t('overview.libraryManual') : t('overview.libraryAuto')}`),
         ),
+        h('p', { className: 'ms2-hint' }, t('overview.autoWriteHint')),
         library === 'none' ? h('p', { className: 'ms2-hint' }, t('overview.vanillaHint')) : null,
         frameworkMissing ? h('p', { className: 'ms2-hint ms2-warnText' }, t('overview.frameworkMissing')) : null,
         h('div', { className: 'ms2-section' },
           h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'package', size: 15 }), t('overview.externalDependencies')),
           h('div', { className: 'ms2-pills' }, dependencies.length
             ? dependencies.map((id) => h('span', { key: id, className: 'ms2-pill' }, id,
-              h('button', { type: 'button', className: 'ms2-iconBtn', title: t('collection.delete'), onClick: () => setDependencies(dependencies.filter((entry) => entry !== id)) }, h(Icon, { name: 'close', size: 11 })),
+              h('button', { type: 'button', className: 'ms2-iconBtn', title: t('collection.delete'), onClick: () => removeDependency(id) }, h(Icon, { name: 'close', size: 11 })),
             ))
             : h('span', { className: 'ms2-hint' }, '—')),
           h('div', { className: 'ms2-actionsRow' },
             h(TextInput, { value: dependencyInput, placeholder: t('overview.dependencyPlaceholder'), onChange: (event) => setDependencyInput(event.target.value), onKeyDown: (event) => { if (event.key === 'Enter') addDependency() } }),
-            h('button', { type: 'button', className: 'ms2-btn tiny', onClick: addDependency }, h(Icon, { name: 'plus', size: 12 }), t('overview.addDependency')),
+            h('button', { type: 'button', className: 'ms2-btn tiny', disabled: busy, onClick: addDependency }, h(Icon, { name: 'plus', size: 12 }), t('overview.addDependency')),
           ),
           h('p', { className: 'ms2-hint' }, t('overview.externalHint')),
         ),
         h('div', { className: 'ms2-actionsRow' },
-          h('button', { type: 'button', className: 'ms2-btn accent', disabled: busy, onClick: save }, h(Icon, { name: 'save', size: 14 }), t('overview.saveSettings')),
+          h('button', { type: 'button', className: 'ms2-btn', disabled: busy, onClick: save }, h(Icon, { name: 'save', size: 14 }), t('overview.rewriteManifest')),
         ),
         message ? h('p', { className: message.error ? 'ms2-errorText' : 'ms2-hint' }, message.text) : null,
       )
@@ -4102,6 +4166,8 @@ window.__ModuleLoader__.load({
       const [parseBusy, setParseBusy] = useState(false)
       const [parseNotice, setParseNotice] = useState(null)
       const [generation, setGeneration] = useState(null)
+      const [showDocs, setShowDocs] = useState(true)
+      const [showConcept, setShowConcept] = useState(false)
       const [concept, setConcept] = useState(null)
       const [conceptBusy, setConceptBusy] = useState(false)
       const [conceptNotice, setConceptNotice] = useState(null)
@@ -4321,7 +4387,9 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ms2-designDocsHead' },
             h('strong', null, h(Icon, { name: 'folder', size: 14 }), t('design.projectDocs')),
             h('span', { className: 'ms2-hint' }, t('design.importHint')),
+            h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => setShowDocs((value) => !value) }, h(Icon, { name: showDocs ? 'chevron' : 'plus', size: 12 }), showDocs ? t('common.collapse') : t('common.expand')),
           ),
+          showDocs ? h(React.Fragment, null,
           (project.docs || []).length === 0
             ? h('p', { className: 'ms2-hint' }, t('design.noDocs'))
             : h('div', { className: 'ms2-docChips' }, (project.docs || []).map((doc) => h('div', { key: doc.path, className: 'ms2-docChip' },
@@ -4357,6 +4425,7 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'ms2-btn tiny', disabled: conceptBusy || !externalPath.trim(), onClick: () => useAsConcept(externalPath.trim()) }, t('concept.use')),
           ),
           notice ? h('p', { className: 'ms2-noticeInline' }, notice) : null,
+          ) : null,
         ),
         h('section', { className: 'ms2-card ms2-concept' },
           h('div', { className: 'ms2-cardTitle' },
@@ -4365,7 +4434,9 @@ window.__ModuleLoader__.load({
             concept ? h('span', { className: 'ms2-pill' }, fill(t('concept.revision'), { n: concept.revision })) : null,
             concept?.stale ? h('span', { className: 'ms2-pill warn' }, t('concept.stale')) : null,
             concept?.sourceMissing ? h('span', { className: 'ms2-pill warn' }, t('concept.sourceMissing')) : null,
+            h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => setShowConcept((value) => !value) }, h(Icon, { name: showConcept ? 'chevron' : 'plus', size: 12 }), showConcept ? t('common.collapse') : t('common.expand')),
           ),
+          showConcept ? h(React.Fragment, null,
           h('p', { className: 'ms2-hint' }, t('concept.advisory')),
           concept
             ? h('div', { className: 'ms2-conceptBody' },
@@ -4413,6 +4484,7 @@ window.__ModuleLoader__.load({
                 : null,
             ),
           conceptNotice ? h('p', { className: 'ms2-noticeInline' }, conceptNotice) : null,
+          ) : null,
         ),
         parseResult ? h('div', { className: 'ms2-card ms2-parsePanel' },
           h('div', { className: 'ms2-cardTitle' },
@@ -4481,8 +4553,10 @@ window.__ModuleLoader__.load({
                 ),
                 preview
                   ? h('div', { className: 'ms2-docPreview' }, h(Markdown, { text: current.content || '' }))
-                  : h(FieldRow, { label: t('field.docContent'), full: true },
-                    h('textarea', { className: 'ms2-input ms2-textarea ms2-docText', rows: 18, value: current.content || '', onChange: (event) => update({ content: event.target.value }) }),
+                  : h('div', { className: 'ms2-designDocEditor' },
+                    h(FieldRow, { label: t('field.docContent'), full: true },
+                      h('textarea', { className: 'ms2-input ms2-textarea ms2-docText', rows: 10, value: current.content || '', onChange: (event) => update({ content: event.target.value }) }),
+                    ),
                   ),
                 h(FieldRow, { label: t('field.docAcceptance'), full: true },
                   h('textarea', { className: 'ms2-input ms2-textarea', rows: 4, value: current.acceptance || '', onChange: (event) => update({ acceptance: event.target.value }) }),
@@ -4498,7 +4572,7 @@ window.__ModuleLoader__.load({
     /* Character                                                          */
     /* ------------------------------------------------------------------ */
 
-    function CharacterPage({ t, character, characters, project, onChange, onCreate, onSave, onLoad, onDeletePreset, onGenerate, onRescan, onDeleteCharacter, state }) {
+    function CharacterPage({ t, character, characters, project, onChange, onCreate, onSave, onLoad, onDeletePreset, onGenerate, onRescan, onDeleteCharacter, onGenerateFromDesign, state }) {
       // Prefer the project class that matches the active draft so a freshly
       // generated character shows up even when the project already had one.
       const projectCharacters = project.characters || []
@@ -4562,6 +4636,7 @@ window.__ModuleLoader__.load({
           hint: t('character.desc'),
           actions: h('div', { className: 'ms2-actionsRow' },
             h('button', { type: 'button', className: 'ms2-btn', onClick: onCreate }, h(Icon, { name: 'plus', size: 14 }), t('character.create')),
+            h(DesignGenButton, { t, kind: 'character', onGenerateFromDesign }),
             character ? h('button', { type: 'button', className: 'ms2-btn accent', onClick: onSave }, h(Icon, { name: 'save', size: 14 }), t('character.savePreset')) : null,
           ),
         }),
@@ -5504,7 +5579,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function CardsPage({ t, drafts, presets, project, state, images, onChange, onKeywordsChange, onVariablesChange, onPowersChange, onTipsChange, settings, onSettings, onGenerate, onCreatePool, onDeletePool, busy }) {
+    function CardsPage({ t, drafts, presets, project, state, images, onChange, onKeywordsChange, onVariablesChange, onPowersChange, onTipsChange, settings, onSettings, onGenerate, onCreatePool, onDeletePool, busy, onGenerateFromDesign }) {
       onKeywordsChange = onKeywordsChange || (() => {})
       onVariablesChange = onVariablesChange || (() => {})
       onPowersChange = onPowersChange || (() => {})
@@ -5687,6 +5762,7 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: mode === 'pools' ? 'is-active' : '', onClick: () => setMode('pools') }, h(Icon, { name: 'package', size: 14 }), t('pool.subtab')),
             ),
             mode === 'library' ? h('div', { className: 'ms2-presetRow' }, Object.entries(presets).map(([key, preset]) => h('button', { key, type: 'button', className: 'ms2-chip', onClick: () => startPreset(key) }, preset.label))) : null,
+            h(DesignGenButton, { t, kind: 'cards', onGenerateFromDesign }),
           ),
         }),
         mode === 'pools'
@@ -5856,7 +5932,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function PowersPage({ t, drafts, project, state, images, onChange, onGenerate }) {
+    function PowersPage({ onGenerateFromDesign,  t, drafts, project, state, images, onChange, onGenerate }) {
       const [mode, setMode] = useState('library')
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
@@ -5908,6 +5984,7 @@ window.__ModuleLoader__.load({
           actions: h('div', { className: 'ms2-actionsRow' },
             h(SubTabs, { t, value: mode, onChange: (value) => { if (value === 'preset' && !presetDraft) start(); else setMode(value) }, presetLabel: t('power.newPreset') }),
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: start }, h(Icon, { name: 'plus', size: 14 }), t('power.newPreset')),
+            h(DesignGenButton, { t, kind: 'powers', onGenerateFromDesign }),
           ),
         }),
         mode === 'preset' && presetDraft
@@ -6105,7 +6182,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function RelicsPage({ t, drafts, project, state, images, onChange, onVariablesChange, onTipsChange, onGenerate, onCreatePool, onDeletePool, busy }) {
+    function RelicsPage({ t, drafts, project, state, images, onChange, onVariablesChange, onTipsChange, onGenerate, onCreatePool, onDeletePool, busy, onGenerateFromDesign }) {
       onVariablesChange = onVariablesChange || (() => {})
       onTipsChange = onTipsChange || (() => {})
       const [mode, setMode] = useState('library')
@@ -6205,6 +6282,7 @@ window.__ModuleLoader__.load({
           actions: h('div', { className: 'ms2-actionsRow' },
             h(SubTabs, { t, value: mode, onChange: (value) => { if (value === 'preset' && !presetDraft) start(); else setMode(value) }, presetLabel: t('relic.newPreset') }),
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: start }, h(Icon, { name: 'plus', size: 14 }), t('relic.newPreset')),
+            h(DesignGenButton, { t, kind: 'relics', onGenerateFromDesign }),
           ),
         }),
         mode === 'pools'
@@ -6370,7 +6448,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function PotionsPage({ t, drafts, project, state, images, onChange, onGenerate, onCreatePool, onDeletePool, busy }) {
+    function PotionsPage({ t, drafts, project, state, images, onChange, onGenerate, onCreatePool, onDeletePool, busy, onGenerateFromDesign }) {
       const [mode, setMode] = useState('library')
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
@@ -6429,6 +6507,7 @@ window.__ModuleLoader__.load({
           actions: h('div', { className: 'ms2-actionsRow' },
             h(SubTabs, { t, value: mode, onChange: (value) => { if (value === 'preset' && !presetDraft) start(); else setMode(value) }, presetLabel: t('potion.newPreset') }),
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: start }, h(Icon, { name: 'plus', size: 14 }), t('potion.newPreset')),
+            h(DesignGenButton, { t, kind: 'potions', onGenerateFromDesign }),
           ),
         }),
         mode === 'pools'
@@ -6532,7 +6611,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function EnchantmentsPage({ t, drafts, project, state, images, onChange, onGenerate }) {
+    function EnchantmentsPage({ onGenerateFromDesign,  t, drafts, project, state, images, onChange, onGenerate }) {
       const [mode, setMode] = useState('library')
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
@@ -6584,6 +6663,7 @@ window.__ModuleLoader__.load({
           actions: h('div', { className: 'ms2-actionsRow' },
             h(SubTabs, { t, value: mode, onChange: (value) => { if (value === 'preset' && !presetDraft) start(); else setMode(value) }, presetLabel: t('enchant.newPreset') }),
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: start }, h(Icon, { name: 'plus', size: 14 }), t('enchant.newPreset')),
+            h(DesignGenButton, { t, kind: 'enchantments', onGenerateFromDesign }),
           ),
         }),
         mode === 'preset' && presetDraft
@@ -6804,7 +6884,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function SimpleLibraryPage({ t, kind, title, items, projectEntries, state, onChange, images, onGenerate }) {
+    function SimpleLibraryPage({ onGenerateFromDesign,  t, kind, title, items, projectEntries, state, onChange, images, onGenerate }) {
       const [mode, setMode] = useState('library')
       const [selected, setSelected] = useState(null)
       const [query, setQuery] = useState('')
@@ -6862,6 +6942,7 @@ window.__ModuleLoader__.load({
           actions: h('div', { className: 'ms2-actionsRow' },
             h(SubTabs, { t, value: mode, onChange: (value) => { if (value === 'preset' && !presetDraft) start(); else setMode(value) }, presetLabel: t('collection.presets') }),
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: start }, h(Icon, { name: 'plus', size: 14 }), t('collection.add')),
+            h(DesignGenButton, { t, kind: 'events', onGenerateFromDesign }),
           ),
         }),
         mode === 'preset' && presetDraft && kind === 'events'
@@ -7146,6 +7227,9 @@ window.__ModuleLoader__.load({
       const [compiling, setCompiling] = useState(false)
       const [confirmRemove, setConfirmRemove] = useState(false)
       const [enumOpen, setEnumOpen] = useState(false)
+      const [designGen, setDesignGen] = useState(null)
+      const designGenRef = useRef(null)
+      designGenRef.current = designGen
       const [newProjectOpen, setNewProjectOpen] = useState(false)
       const [manualOpen, setManualOpen] = useState(false)
       const [manual, setManual] = useState('')
@@ -7354,6 +7438,69 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // "Generate a preset from a detailed design": parse the chosen document for
+      // one content kind, surface missing terms and name collisions, then import
+      // the ready candidates with collision-free class names.
+      const openDesignGen = (kind) => {
+        const docs = state?.project?.docs || []
+        setDesignGen({
+          kind,
+          docPath: docs[0]?.path || '',
+          candidates: null,
+          error: null,
+          busy: false,
+          selected: new Set(),
+          acceptRename: true,
+        })
+      }
+      const updateDesignGen = (patch) => setDesignGen((current) => (current ? { ...current, ...patch } : current))
+      const runDesignParse = async () => {
+        const current = designGenRef.current
+        if (!current?.docPath) return
+        updateDesignGen({ busy: true, error: null, candidates: null })
+        try {
+          const result = await api('parse-design', { path: current.docPath, kinds: [current.kind] })
+          const candidates = result.candidates || []
+          updateDesignGen({
+            busy: false,
+            candidates,
+            selected: new Set(candidates.filter((candidate) => candidate.ready).map((candidate) => candidate.id)),
+          })
+        } catch (err) {
+          updateDesignGen({ busy: false, error: err.message })
+        }
+      }
+      const runDesignImport = async () => {
+        const current = designGenRef.current
+        if (!current?.candidates) return
+        const chosen = current.candidates.filter((candidate) => current.selected.has(candidate.id) && candidate.ready)
+        if (chosen.length === 0) return
+        updateDesignGen({ busy: true, error: null })
+        try {
+          const payload = chosen.map((candidate) => {
+            const className = candidate.duplicate && current.acceptRename ? candidate.suggestion : candidate.className
+            return { ...candidate, className, preset: { ...candidate.preset, className } }
+          })
+          const result = await api('import-presets', { candidates: payload, drafts: latestDrafts.current, projectRoot: projectRoot.current })
+          if (!mounted.current) return
+          latestDrafts.current = result.drafts
+          setDrafts(result.drafts)
+          dirtyRef.current = false
+          setDirty(false)
+          setNotice(fill(t('designGen.imported'), { count: (result.imported || []).length }))
+          setDesignGen(null)
+        } catch (err) {
+          updateDesignGen({ busy: false, error: err.message })
+        }
+      }
+      const toggleDesignCandidate = (id) => setDesignGen((current) => {
+        if (!current) return current
+        const selected = new Set(current.selected)
+        if (selected.has(id)) selected.delete(id); else selected.add(id)
+        return { ...current, selected }
+      })
+      const designGenReady = designGen?.candidates?.filter((candidate) => candidate.ready && designGen.selected.has(candidate.id)) || []
+      const panelDocs = state?.project?.docs || []
       // Pool and character mutations go through the host: they touch project files
       // and the ownership manifest, not just the draft.
       const runHostAction = async (action, body, noticeText) => {
@@ -7516,7 +7663,7 @@ window.__ModuleLoader__.load({
         if (tab === 'tips') return h(HoverTipsPage, { t, project: state.project, drafts, onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })) })
         if (tab === 'overview') return h(OverviewPage, { t, state, drafts, compiling, onCompile: compileProject, onSaveSettings: async (settings) => { const next = await api('project-settings', settings); setState(next) }, onCreateEnum: () => setEnumOpen(true) })
         if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onImported: importDesignPresets, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: typeof items === 'function' ? items(previous.design || []) : items })) })
-        if (tab === 'character') return h(CharacterPage, {
+        if (tab === 'character') return h(CharacterPage, { onGenerateFromDesign: openDesignGen,
           t, character: drafts.character, characters: drafts.characters || [], project: state.project, state,
           onChange: (value) => updateDrafts((previous) => ({ ...previous, character: value })),
           onCreate: () => {
@@ -7539,7 +7686,7 @@ window.__ModuleLoader__.load({
           onRescan: rescan,
           onDeleteCharacter: deleteCharacter,
         })
-        if (tab === 'cards') return h(CardsPage, {
+        if (tab === 'cards') return h(CardsPage, { onGenerateFromDesign: openDesignGen,
           t, drafts, presets: cardArchetypes(t), project: state.project, state, images, settings: drafts.settings || {}, onGenerate: generatePreset,
           onCreatePool: createPool, onDeletePool: deletePool, busy,
           onChange: (items) => updateDrafts((previous) => ({ ...previous, cards: items })),
@@ -7549,11 +7696,11 @@ window.__ModuleLoader__.load({
           onPowersChange: (items) => updateDrafts((previous) => ({ ...previous, powers: items })),
           onSettings: (patch) => updateDrafts((previous) => ({ ...previous, settings: { ...(previous.settings || {}), ...patch } })),
         })
-        if (tab === 'powers') return h(PowersPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, powers: items })) })
-        if (tab === 'relics') return h(RelicsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onCreatePool: createPool, onDeletePool: deletePool, busy, onVariablesChange: (items) => updateDrafts((previous) => ({ ...previous, variables: items })), onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })), onChange: (items) => updateDrafts((previous) => ({ ...previous, relics: items })) })
-        if (tab === 'potions') return h(PotionsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onCreatePool: createPool, onDeletePool: deletePool, busy, onChange: (items) => updateDrafts((previous) => ({ ...previous, potions: items })) })
-        if (tab === 'events') return h(SimpleLibraryPage, { t, kind: 'events', title: t('tab.events'), items: drafts.events, projectEntries: state.project.events, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, events: items })) })
-        if (tab === 'enchantments') return h(EnchantmentsPage, { t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, enchantments: items })) })
+        if (tab === 'powers') return h(PowersPage, { onGenerateFromDesign: openDesignGen, t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, powers: items })) })
+        if (tab === 'relics') return h(RelicsPage, { onGenerateFromDesign: openDesignGen, t, drafts, project: state.project, state, images, onGenerate: generatePreset, onCreatePool: createPool, onDeletePool: deletePool, busy, onVariablesChange: (items) => updateDrafts((previous) => ({ ...previous, variables: items })), onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })), onChange: (items) => updateDrafts((previous) => ({ ...previous, relics: items })) })
+        if (tab === 'potions') return h(PotionsPage, { onGenerateFromDesign: openDesignGen, t, drafts, project: state.project, state, images, onGenerate: generatePreset, onCreatePool: createPool, onDeletePool: deletePool, busy, onChange: (items) => updateDrafts((previous) => ({ ...previous, potions: items })) })
+        if (tab === 'events') return h(SimpleLibraryPage, { onGenerateFromDesign: openDesignGen, t, kind: 'events', title: t('tab.events'), items: drafts.events, projectEntries: state.project.events, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, events: items })) })
+        if (tab === 'enchantments') return h(EnchantmentsPage, { onGenerateFromDesign: openDesignGen, t, drafts, project: state.project, state, images, onGenerate: generatePreset, onChange: (items) => updateDrafts((previous) => ({ ...previous, enchantments: items })) })
         if (tab === 'code') return h(CodePage, { t, scan: state.scan })
         if (tab === 'console') return h(ConsolePage, { t })
         if (tab === 'knowledge') return h(KnowledgePage, { t })
@@ -7657,6 +7804,62 @@ window.__ModuleLoader__.load({
               onClose: () => setEnumOpen(false),
               onCreated: (result) => setQuickMessage(`${t('quick.enum')}: ${result.file || t('console.ok')}`),
             }) : null,
+            designGen ? h(Modal, { title: t('designGen.title'), onClose: () => { if (!designGen.busy) setDesignGen(null) }, wide: true },
+              h(React.Fragment, null,
+                h('p', { className: 'ms2-hint' }, t('designGen.hint')),
+                panelDocs.length === 0
+                  ? h('p', { className: 'ms2-hint' }, t('designGen.noDocs'))
+                  : h('div', { className: 'ms2-designGenBar' },
+                    h(SelectInput, {
+                      value: designGen.docPath,
+                      options: panelDocs.map((doc) => doc.path),
+                      labels: Object.fromEntries(panelDocs.map((doc) => [doc.path, doc.name])),
+                      onChange: (event) => updateDesignGen({ docPath: event.target.value, candidates: null }),
+                    }),
+                    h('button', { type: 'button', className: 'ms2-btn accent', disabled: designGen.busy || !designGen.docPath, onClick: runDesignParse },
+                      h(Icon, { name: 'wand', size: 14 }), designGen.busy ? t('designGen.parsing') : t('designGen.parse')),
+                  ),
+                designGen.error ? h('p', { className: 'ms2-errorText' }, designGen.error) : null,
+                designGen.candidates
+                  ? (designGen.candidates.length === 0
+                    ? h('p', { className: 'ms2-hint' }, t('designGen.noCandidates'))
+                    : h('div', { className: 'ms2-designGenList' }, designGen.candidates.map((candidate) => {
+                      const ready = candidate.ready !== false
+                      return h('div', { key: candidate.id, className: `ms2-designGenRow${ready ? '' : ' is-blocked'}` },
+                        h('label', { className: 'ms2-designGenHead' },
+                          h('input', {
+                            type: 'checkbox', checked: designGen.selected.has(candidate.id), disabled: !ready,
+                            onChange: () => toggleDesignCandidate(candidate.id),
+                          }),
+                          h('strong', null, candidate.name),
+                          h('code', null, candidate.className),
+                          h('span', { className: 'ms2-pill muted' }, `${Math.round((candidate.confidence || 0) * 100)}%`),
+                          ready
+                            ? h('span', { className: 'ms2-pill' }, t('designGen.ready'))
+                            : h('span', { className: 'ms2-pill warn' }, t('designGen.missingTitle')),
+                        ),
+                        ready ? null : h('div', { className: 'ms2-designGenMissing' },
+                          h('span', null, t('designGen.missingHint')),
+                          h('ul', null, (candidate.missing || []).map((entry) => h('li', { key: entry.key }, `${entry.label} · ${entry.hint}`))),
+                        ),
+                        candidate.duplicate ? h('div', { className: 'ms2-designGenDuplicate' },
+                          h(Icon, { name: 'alert', size: 13 }),
+                          h('span', null, `${t('designGen.duplicateTitle')}: ${candidate.duplicate.className}`),
+                          h('span', null, fill(t('designGen.duplicateRule'), { name: candidate.duplicate.suggestion })),
+                          h('label', { className: 'ms2-check' },
+                            h('input', { type: 'checkbox', checked: designGen.acceptRename, onChange: (event) => updateDesignGen({ acceptRename: event.target.checked }) }),
+                            t('designGen.acceptRename')),
+                        ) : null,
+                      )
+                    })))
+                  : h('p', { className: 'ms2-hint' }, t('designGen.needsParse')),
+                h('div', { className: 'ms2-modalActions' },
+                  h('button', { type: 'button', className: 'ms2-btn', disabled: designGen.busy, onClick: () => setDesignGen(null) }, t('common.cancel')),
+                  h('button', { type: 'button', className: 'ms2-btn accent', disabled: designGen.busy || designGenReady.length === 0, onClick: runDesignImport },
+                    fill(t('designGen.generate'), { count: designGenReady.length })),
+                ),
+              ),
+            ) : null,
             newProjectOpen ? h(NewProjectModal, {
               t,
               onClose: () => setNewProjectOpen(false),
@@ -7704,7 +7907,7 @@ window.__ModuleLoader__.load({
 .ms2-navItem.is-active:before{content:"";position:absolute;left:-10px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--dsw-alias-brand-primary);}
 .ms2-main{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;}
 .ms2-body{flex:1 1 auto;min-height:0;display:flex;}
-.ms2-page{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;min-width:0;padding:18px 22px;gap:12px;overflow:hidden;}
+.ms2-page{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;min-width:0;padding:18px 22px;gap:12px;overflow:auto;overscroll-behavior:contain;}
 .ms2-page.ms2-scroll{overflow:auto;}
 /* Scrollable pages keep every panel at its natural height; without this the
    preset editor squeezes the character hero and its portrait/text misalign. */
@@ -7867,9 +8070,18 @@ window.__ModuleLoader__.load({
 .ms2-rowSummary{font-size:10.5px;color:var(--dsw-alias-label-secondary);white-space:nowrap;}
 .ms2-rowIcon{width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);}
 .ms2-list{flex:1 1 auto;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);overflow:auto;min-height:0;}
-.ms2-split{display:flex;gap:14px;flex:1 1 auto;min-height:0;}
+/* Split pages (list + editor/detail) need their own bounded height: the page
+   scrolls, but each pane keeps scrolling internally so the two columns stay
+   aligned instead of being stretched by the tallest content. */
+.ms2-split,.ms2-library,.ms2-presetGrid,.ms2-codeSplit,.ms2-knowledge,.ms2-sourceSplit{display:flex;gap:14px;flex:0 0 auto;height:clamp(380px,60vh,1100px);min-height:0;}
+.ms2-split .ms2-list,.ms2-split .ms2-editor,.ms2-codeSplit .ms2-list,.ms2-codeSplit .ms2-editor,.ms2-knowledgeNav,.ms2-knowledgeBody{height:100%;}
 .ms2-split .ms2-list{flex:0 0 330px;}
-.ms2-editor{flex:1 1 auto;min-width:0;min-height:0;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:14px;}
+.ms2-editor{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:14px;}
+/* The markdown body owns the leftover height so long documents scroll inside the
+   editor pane instead of pushing the page (and the list) out of alignment. */
+.ms2-designDocEditor{flex:1 1 auto;min-height:0;display:flex;}
+.ms2-designDocEditor .ms2-field{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:6px;}
+.ms2-designDocEditor textarea{flex:1 1 auto;min-height:220px;resize:vertical;}
 .ms2-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:36px 18px;color:var(--dsw-alias-label-secondary);font-size:13px;text-align:center;min-height:140px;}
 .ms2-emptyIcon{width:54px;height:54px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);opacity:.8;}
 .ms2-empty p{margin:0;max-width:40ch;}
@@ -7939,6 +8151,7 @@ window.__ModuleLoader__.load({
 .ms2-docLink{display:flex;align-items:center;gap:7px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-primary);font-size:12.5px;padding:7px 2px;cursor:pointer;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);text-underline-offset:3px;}
 .ms2-docLink:hover{background:var(--dsw-alias-bg-layer-2);}
 .ms2-docPreview{border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:10px;background:var(--dsw-alias-bg-base);max-height:340px;overflow:auto;margin-top:6px;}
+.ms2-editor .ms2-docPreview{flex:1 1 auto;max-height:none;min-height:240px;}
 .ms2-pre{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.55;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:11px;overflow:auto;white-space:pre-wrap;}
 .ms2-notice,.ms2-errorBar,.ms2-report{display:flex;align-items:center;gap:6px;padding:6px 18px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);font-size:11.5px;color:var(--dsw-alias-label-secondary);flex:0 0 auto;flex-wrap:wrap;}
 .ms2-notice{color:var(--dsw-alias-state-success-primary);}
@@ -8035,11 +8248,11 @@ window.__ModuleLoader__.load({
 .ms2-designDocs{border:1px solid var(--dsw-alias-border-l1);border-radius:11px;padding:10px 12px;background:var(--dsw-alias-bg-layer-1);flex:0 0 auto;display:flex;flex-direction:column;gap:7px;}
 .ms2-designDocsHead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .ms2-designDocsHead strong{display:flex;align-items:center;gap:6px;font-size:12px;}
-.ms2-designDocsHead .ms2-hint{margin:0;}
-.ms2-docChips{display:flex;gap:6px;flex-wrap:wrap;max-height:130px;overflow:auto;}
+.ms2-designDocsHead .ms2-hint{margin:0;flex:1 1 auto;min-width:0;}
+.ms2-docChips{display:flex;gap:6px;flex-wrap:wrap;max-height:min(28vh,220px);overflow:auto;padding-right:2px;}
 .ms2-docChip{display:flex;align-items:center;gap:7px;padding:5px 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);}
 .ms2-docChipMain{display:flex;align-items:center;gap:5px;font-size:12.5px;color:var(--dsw-alias-label-primary);min-width:0;}
-.ms2-docChipMain span{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ms2-docChipMain span{max-width:min(220px,32vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .ms2-docChipMain small{color:var(--dsw-alias-label-secondary);font-size:10px;}
 .ms2-docChipActions{display:flex;gap:4px;}
 .ms2-externalDoc{display:flex;align-items:center;gap:7px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1);}
@@ -8298,6 +8511,18 @@ window.__ModuleLoader__.load({
 .ms2-modalHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--dsw-alias-border-l1);background:linear-gradient(90deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1));}
 .ms2-modalHead h3{font-size:15px;margin:0;}
 .ms2-modalBody{padding:16px 18px;overflow:auto;display:flex;flex-direction:column;gap:10px;}
+/* "Generate from design" review list: blocked candidates show the exact terms to add */
+.ms2-designGenList{display:flex;flex-direction:column;gap:8px;padding-right:4px;}
+.ms2-designGenBar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.ms2-designGenBar .ms2-input{flex:1 1 240px;min-width:180px;}
+.ms2-designGenRow{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-base);}
+.ms2-designGenRow.is-blocked{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary,#e5484d) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#e5484d) 6%,var(--dsw-alias-bg-base));}
+.ms2-designGenHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.ms2-designGenHead code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dsw-alias-label-secondary);}
+.ms2-designGenMissing{font-size:12px;line-height:1.6;color:var(--dsw-alias-state-error-primary,#e5484d);}
+.ms2-designGenMissing ul{margin:2px 0 0;padding-left:18px;display:grid;gap:2px;}
+.ms2-designGenDuplicate{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;line-height:1.6;color:var(--dsw-alias-state-warn-primary,#d19a1f);}
+.ms2-designGenDuplicate .ms2-check{color:inherit;}
 .ms2-modalActions{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:12px;margin-top:2px;}
 .ms2-projectWizardIntro{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);font-size:12.5px;}
 .ms2-projectWizardIntro strong{display:flex;align-items:center;gap:6px;font-weight:600;}
@@ -8313,7 +8538,7 @@ window.__ModuleLoader__.load({
 .ms2-sourceStatus .ms2-pill{margin-left:auto;}
 .ms2-sourceStatus .ms2-pill + .ms2-pill{margin-left:0;}
 .ms2-sourceGlob{width:110px;min-width:0!important;}
-.ms2-sourceSplit{display:flex;gap:12px;flex:1 1 auto;min-height:0;}
+.ms2-sourceSplit{gap:12px;}
 .ms2-sourceTree{flex:0 0 390px;display:flex;flex-direction:column;min-height:0;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);overflow:hidden;}
 .ms2-sourceTreeHead{display:flex;align-items:center;gap:7px;padding:7px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);flex:0 0 auto;}
 .ms2-sourceTreePath{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dsw-alias-label-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -8352,14 +8577,11 @@ window.__ModuleLoader__.load({
   .ms2-effectRow{grid-template-columns:1fr 1fr;}
   .ms2-effectRow .ms2-iconBtn{justify-self:start;}
   .ms2-eventOptionRow{grid-template-columns:1fr 1fr;}
-  .ms2-library,.ms2-split,.ms2-codeSplit,.ms2-presetGrid,.ms2-knowledge{flex-direction:column;}
+  .ms2-library,.ms2-split,.ms2-codeSplit,.ms2-presetGrid,.ms2-knowledge,.ms2-sourceSplit{flex-direction:column;height:auto;overflow:visible;}
   .ms2-grid{max-height:42vh;}
   .ms2-detailPane,.ms2-presetSide,.ms2-split .ms2-list,.ms2-codeSplit .ms2-list{flex-basis:auto;max-height:46vh;}
-  .ms2-warnBanner{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-error-primary,#e5484d) 45%,transparent);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#e5484d) 12%,transparent);color:var(--dsw-alias-state-error-primary,#e5484d);font-size:13px;font-weight:600;}
-.ms2-poolList{display:flex;flex-direction:column;gap:6px;margin-top:10px;}
-.ms2-poolRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);flex-wrap:wrap;}
-.ms2-poolMain{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;}
-.ms2-charHero{flex-direction:column;align-items:flex-start;padding:18px;}
+    .ms2-charHero{flex-direction:column;align-items:flex-start;padding:18px;}
+
   .ms2-charDetailGrid{grid-template-columns:1fr;}
   .ms2-externalDoc{flex-wrap:wrap;}
   .ms2-charGrid{grid-template-columns:1fr;}
@@ -8426,4 +8648,29 @@ window.__ModuleLoader__.load({
     }
   },
 })
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 

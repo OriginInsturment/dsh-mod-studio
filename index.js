@@ -224,11 +224,25 @@ function normalizeExternalDependencies(value) {
   return result.slice(0, 40)
 }
 
+// Remembering the min_version each framework was last seen with keeps a switch
+// round-trip from downgrading the requirement of the project's own manifest.
+function normalizeFrameworkVersions(value) {
+  const result = {}
+  for (const [id, version] of Object.entries(value && typeof value === 'object' ? value : {})) {
+    const key = String(id).trim()
+    const text = String(version ?? '').trim()
+    if (!key || !text) continue
+    result[key] = text
+  }
+  return result
+}
+
 async function readProjectSettings(root) {
   const raw = await readJsonObject(projectSettingsPath(root), {})
   return {
     library: PROJECT_LIBRARIES.has(String(raw?.library)) ? String(raw.library) : null,
     externalDependencies: normalizeExternalDependencies(raw?.externalDependencies),
+    frameworkVersions: normalizeFrameworkVersions(raw?.frameworkVersions),
   }
 }
 
@@ -236,6 +250,7 @@ async function writeProjectSettings(root, settings) {
   const next = {
     library: PROJECT_LIBRARIES.has(String(settings?.library)) ? String(settings.library) : null,
     externalDependencies: normalizeExternalDependencies(settings?.externalDependencies),
+    frameworkVersions: normalizeFrameworkVersions(settings?.frameworkVersions),
   }
   await writeJsonFile(projectSettingsPath(root), next)
   return next
@@ -4616,25 +4631,53 @@ export function createStore() {
       externalDependencies: value?.externalDependencies !== undefined ? value.externalDependencies : current.externalDependencies,
     })
     const frameworkId = nextSettings.library === 'base' ? 'BaseLib' : nextSettings.library === 'ritsu' ? 'STS2-RitsuLib' : null
-    if (value?.externalDependencies !== undefined || frameworkId) {
+    // Selecting a framework is itself a dependency entry, and switching frameworks
+    // must replace the old one instead of accumulating both.
+    const FRAMEWORK_IDS = { baselib: 'BaseLib', 'sts2-ritsulib': 'STS2-RitsuLib', ritsulib: 'STS2-RitsuLib' }
+    const FRAMEWORK_MIN_VERSION = { BaseLib: 'v3.4.9', 'STS2-RitsuLib': '0.6.16' }
+    if (value?.library !== undefined || value?.externalDependencies !== undefined) {
       if (!project.modJsonFile) throw new StudioError('mod-studio/no-manifest', 'The project has no mod manifest to store dependencies.')
       const manifestPath = path.join(root, project.modJsonFile)
       const raw = await readJsonObject(manifestPath, null)
       if (!raw) throw new StudioError('mod-studio/invalid-manifest', 'The mod manifest is not a JSON object.')
       const dependencyId = (dep) => String(typeof dep === 'string' ? dep : dep?.id ?? '')
       const existing = Array.isArray(raw.dependencies) ? raw.dependencies : []
-      const framework = existing.filter((dep) => /baselib|ritsulib/i.test(dependencyId(dep)))
       const existingById = new Map(existing.map((dep) => [dependencyId(dep).toLowerCase(), dep]))
-      const external = value?.externalDependencies !== undefined
-        ? nextSettings.externalDependencies.map((id) => existingById.get(id.toLowerCase()) ?? { id })
-        : existing.filter((dep) => !framework.includes(dep))
-      const dependencies = [...framework, ...external]
-      // Selecting BaseLib/RitsuLib is itself a dependency: keep its id in the manifest.
-      if (frameworkId && !dependencies.some((dep) => dependencyId(dep).toLowerCase() === frameworkId.toLowerCase())) {
-        dependencies.push({ id: frameworkId })
+      // Only the selected framework may survive. Everything else in the framework
+      // family is dropped, so switching back and forth cannot accumulate entries.
+      const inFrameworkFamily = (dep) => {
+        const id = dependencyId(dep).toLowerCase()
+        return Object.hasOwn(FRAMEWORK_IDS, id) || /(^|[-_.])(baselib|ritsulib)$/.test(id)
       }
-      raw.dependencies = dependencies
+      // Without an explicit external list, keep whatever the manifest already
+      // declares instead of wiping author-written dependencies.
+      const externalSource = value?.externalDependencies !== undefined
+        ? nextSettings.externalDependencies
+        : existing.filter((dep) => !inFrameworkFamily(dep)).map(dependencyId).filter(Boolean)
+      const external = externalSource
+        .filter((id) => !inFrameworkFamily({ id }))
+        .map((id) => existingById.get(String(id).toLowerCase()) ?? { id })
+      // Remember every framework version the manifest has carried, then reuse it
+      // when that framework is selected again.
+      const knownVersions = { ...(current.frameworkVersions || {}) }
+      for (const dep of existing) {
+        const canonical = FRAMEWORK_IDS[dependencyId(dep).toLowerCase()]
+        if (canonical && dep?.min_version) knownVersions[canonical] = String(dep.min_version)
+      }
+      const framework = frameworkId
+        ? [existingById.get(frameworkId.toLowerCase()) ?? {
+          id: frameworkId,
+          min_version: knownVersions[frameworkId] ?? FRAMEWORK_MIN_VERSION[frameworkId],
+        }]
+        : []
+      raw.dependencies = [...framework, ...external]
       await writeJsonFile(manifestPath, raw)
+      // Keep the persisted profile settings in step with what the manifest now says.
+      nextSettings.frameworkVersions = knownVersions
+      if (value?.externalDependencies !== undefined) {
+        nextSettings.externalDependencies = external.map(dependencyId)
+      }
+      await writeProjectSettings(root, nextSettings)
     }
     const inspected = applyProjectSettings(await inspectProject(root), nextSettings)
     const nextScan = await scanProject(root, inspected.modId)
@@ -4825,7 +4868,29 @@ export function createStore() {
       path: document.path,
       kinds: Array.isArray(input?.kinds) ? input.kinds : undefined,
     })
-    return { ...parsed, document: { name: document.name, path: document.path } }
+    // Names already taken by drafts or by project code cannot be reused, so each
+    // candidate reports whether it collides and which free name the rule suggests.
+    const taken = new Set()
+    const note = (value) => { const text = String(value ?? '').trim().toLowerCase(); if (text) taken.add(text) }
+    for (const key of ['cards', 'relics', 'powers', 'potions', 'events', 'enchantments']) {
+      for (const item of drafts[key] || []) note(item?.className)
+    }
+    for (const item of drafts.characters || []) note(item?.className)
+    note(drafts.character?.className)
+    for (const item of scan?.items || []) note(item?.className)
+    const nextFree = (className) => {
+      let index = 1
+      while (taken.has(`${className}${index}`.toLowerCase())) index += 1
+      return `${className}${index}`
+    }
+    const candidates = parsed.candidates.map((candidate) => {
+      const className = String(candidate.className ?? '').trim()
+      if (!className) return { ...candidate, suggestion: className, duplicate: null }
+      if (!taken.has(className.toLowerCase())) return { ...candidate, suggestion: className, duplicate: null }
+      const suggestion = nextFree(className)
+      return { ...candidate, suggestion, duplicate: { className, suggestion } }
+    })
+    return { ...parsed, candidates, document: { name: document.name, path: document.path } }
   }
 
   async function importDesign(candidates, options = {}) {
@@ -6023,3 +6088,4 @@ export function apply(ctx) {
     )
   })
 }
+
