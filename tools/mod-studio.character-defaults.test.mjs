@@ -79,13 +79,24 @@ try {
   const strikeCode = files.get('Scripts/Cards/MyCharacterStrike.cs') || ''
   const defendCode = files.get('Scripts/Cards/Defend.cs') || ''
   check('generates the character card pool', files.has('Scripts/Characters/MyCharacterCardPool.cs'), [...files.keys()])
+  check('generates the character relic pool', files.has('Scripts/Characters/MyCharacterRelicPool.cs'), [...files.keys()])
+  check('generates the character potion pool', files.has('Scripts/Characters/MyCharacterPotionPool.cs'), [...files.keys()])
   check('strike registers into the character pool', strikeCode.includes('[RegisterCard(typeof(MyCharacterCardPool))]'), strikeCode.slice(0, 400))
-  check('strike adds four starting copies', strikeCode.includes('[RegisterCharacterStarterCard(typeof(MyCharacter), 4)]'), strikeCode.slice(0, 400))
+  check('starter cards carry no starter attribute', !strikeCode.includes('RegisterCharacterStarterCard') && !defendCode.includes('RegisterCharacterStarterCard'), strikeCode.slice(0, 400))
   check('strike keeps vanilla numbers', strikeCode.includes('new DamageVar(6') && strikeCode.includes('UpgradeValueBy(3'), strikeCode)
   check('defend registers into the character pool', defendCode.includes('[RegisterCard(typeof(MyCharacterCardPool))]'), defendCode.slice(0, 400))
-  check('defend adds four starting copies', defendCode.includes('[RegisterCharacterStarterCard(typeof(MyCharacter), 4)]'), defendCode.slice(0, 400))
   check('defend keeps vanilla numbers', defendCode.includes('new BlockVar(5') && defendCode.includes('GainBlock'), defendCode)
   check('generates the character beside its pool', files.has('Scripts/Characters/MyCharacter.cs'), [...files.keys()])
+
+  const characterCode = files.get('Scripts/Characters/MyCharacter.cs') || ''
+  check('character mounts its derived pools', characterCode.includes('ModCharacterTemplate<MyCharacterCardPool, MyCharacterRelicPool, MyCharacterPotionPool>'), characterCode)
+  check('character declares the starting deck', characterCode.includes('protected override IEnumerable<CardModel> LocalStartingDeck => ['), characterCode)
+  check('starting deck has four strikes', (characterCode.match(/ModelDb\.Card<MyCharacterStrike>\(\)/g) || []).length === 4, characterCode)
+  check('starting deck has four defends', (characterCode.match(/ModelDb\.Card<Defend>\(\)/g) || []).length === 4, characterCode)
+  const relicPoolCode = files.get('Scripts/Characters/MyCharacterRelicPool.cs') || ''
+  const potionPoolCode = files.get('Scripts/Characters/MyCharacterPotionPool.cs') || ''
+  check('relic pool overrides only the required member', relicPoolCode.includes(': TypeListRelicPoolModel') && relicPoolCode.includes('override string EnergyColorName') && !relicPoolCode.includes('LabOutlineColor'), relicPoolCode)
+  check('potion pool overrides only the required member', potionPoolCode.includes(': TypeListPotionPoolModel') && potionPoolCode.includes('override string EnergyColorName') && !potionPoolCode.includes('LabOutlineColor'), potionPoolCode)
 
   // Sync must publish the freshly generated character class into the project
   // snapshot, so the character page shows it without waiting for a reload.

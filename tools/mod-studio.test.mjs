@@ -102,10 +102,11 @@ check('state returns design docs', reloaded.drafts?.design?.length === 1, reload
 
 const read = (relative) => fs.readFile(path.join(projectRoot, relative), 'utf8')
 const cardFile = await read('Scripts/Cards/TestCard.cs')
-check('card template has starter attribute', cardFile.includes('[RegisterCharacterStarterCard(typeof(TestCharacter), 1)]'), cardFile.slice(0, 400))
+check('card template omits the legacy starter attribute', !cardFile.includes('RegisterCharacterStarterCard'), cardFile.slice(0, 400))
 check('card template has damage command', cardFile.includes('DamageCmd.Attack'), cardFile.slice(0, 800))
 const charFile = await read('Scripts/Characters/TestCharacter.cs')
-check('character uses generated pool', charFile.includes('ModCharacterTemplate<TestCharacterCardPool, SharedRelicPool, SharedPotionPool>'), charFile.slice(0, 800))
+check('character uses generated pools', charFile.includes('ModCharacterTemplate<TestCharacterCardPool, TestCharacterRelicPool, TestCharacterPotionPool>'), charFile.slice(0, 800))
+check('character declares the starting deck', /LocalStartingDeck\s*=>\s*\[/.test(charFile) && (charFile.match(/ModelDb\.Card<TestCard>\(\)/g) || []).length === 1, charFile.slice(0, 1200))
 const loc = JSON.parse(await read('TestMod/localization/zhs/cards.json'))
 check('localization keeps existing user keys', loc['USER_CARD_KEEP.title'] === '保留我', loc)
 check('localization adds card keys', typeof loc['TESTMOD_CARD_TEST_CARD.title'] === 'string', Object.keys(loc))

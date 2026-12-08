@@ -698,6 +698,7 @@ window.__ModuleLoader__.load({
       'knowledge.card-text': 'Card text standard',
       'knowledge.relic-text': 'Relic text & fields',
       'knowledge.description-text': 'Variables & rich descriptions',
+      'knowledge.code-generation': 'Code generation rules',
       'knowledge.group.start': 'Start here',
       'knowledge.group.content': 'Content',
       'knowledge.group.systems': 'Gameplay',
@@ -1411,6 +1412,7 @@ window.__ModuleLoader__.load({
       'knowledge.card-text': '卡牌描述规范',
       'knowledge.relic-text': '遗物描述与字段',
       'knowledge.description-text': '变量与富文本描述',
+      'knowledge.code-generation': '代码生成规范',
       'knowledge.group.start': '开始',
       'knowledge.group.content': '内容',
       'knowledge.group.systems': '玩法',
@@ -2894,10 +2896,19 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // Pool class names always follow the character class name, so the preset shows
+    // exactly what the generator will emit: <Character>CardPool / RelicPool / PotionPool.
+    function derivedPools(className) {
+      const base = String(className || '').trim() || 'MyCharacter'
+      return { cardPool: `${base}CardPool`, relicPool: `${base}RelicPool`, potionPool: `${base}PotionPool` }
+    }
+
     function newCharacter() {
+      const className = 'MyCharacter'
+      const pools = derivedPools(className)
       return {
-        uid: uid(), enabled: true, className: 'MyCharacter', title: '新角色', description: '', maxHp: 80, startingGold: 99,
-        gender: 'Neutral', color: '#8d7bff', cardPool: '', relicPool: 'SharedRelicPool', potionPool: 'SharedPotionPool',
+        uid: uid(), enabled: true, className, title: '新角色', description: '', maxHp: 80, startingGold: 99,
+        gender: 'Neutral', color: '#8d7bff', ...pools,
       }
     }
 
@@ -4348,9 +4359,22 @@ window.__ModuleLoader__.load({
       const savedList = Array.isArray(characters) ? characters : []
       const savedEntry = savedList.find((entry) => entry.uid === character?.uid) || null
       const [expanded, setExpanded] = useState(false)
-      const update = (patch) => onChange({ ...character, ...patch })
+      // Renaming the class also renames its generated pools, unless the author had
+      // typed a pool name that is not the derived one.
+      const update = (patch) => {
+        const next = { ...character, ...patch }
+        if (patch.className !== undefined) {
+          const before = derivedPools(character?.className)
+          const after = derivedPools(patch.className)
+          for (const key of ['cardPool', 'relicPool', 'potionPool']) {
+            if (!character?.[key] || character[key] === before[key]) next[key] = after[key]
+          }
+        }
+        onChange(next)
+      }
       const applyProject = () => {
         if (!projectCharacter) return
+        const pools = derivedPools(projectCharacter.className)
         onChange({
           ...newCharacter(),
           className: projectCharacter.className,
@@ -4359,9 +4383,9 @@ window.__ModuleLoader__.load({
           maxHp: projectCharacter.maxHp ?? 80,
           startingGold: projectCharacter.startingGold ?? 99,
           gender: projectCharacter.gender || 'Neutral',
-          cardPool: projectCharacter.cardPool || '',
-          relicPool: projectCharacter.relicPool || 'SharedRelicPool',
-          potionPool: projectCharacter.potionPool || 'SharedPotionPool',
+          cardPool: projectCharacter.cardPool || pools.cardPool,
+          relicPool: projectCharacter.relicPool || pools.relicPool,
+          potionPool: projectCharacter.potionPool || pools.potionPool,
         })
       }
       const colorStyle = projectCharacter?.nameColor
@@ -4472,9 +4496,9 @@ window.__ModuleLoader__.load({
                 h(FieldRow, { label: t('field.startingGold') }, h(NumberInput, { value: character.startingGold ?? 99, onChange: (event) => update({ startingGold: Number(event.target.value) }) })),
                 h(FieldRow, { label: t('field.gender') }, h(SelectInput, { value: character.gender || 'Neutral', options: GENDERS, onChange: (event) => update({ gender: event.target.value }) })),
                 h(FieldRow, { label: t('field.color') }, h('input', { className: 'ms2-input ms2-color', type: 'color', value: character.color || '#8d7bff', onChange: (event) => update({ color: event.target.value }) })),
-                h(FieldRow, { label: t('field.cardPool') }, h(TextInput, { value: character.cardPool || '', onChange: (event) => update({ cardPool: event.target.value }) })),
-                h(FieldRow, { label: t('field.relicPool') }, h(TextInput, { value: character.relicPool || '', onChange: (event) => update({ relicPool: event.target.value }) })),
-                h(FieldRow, { label: t('field.potionPool') }, h(TextInput, { value: character.potionPool || '', onChange: (event) => update({ potionPool: event.target.value }) })),
+                h(FieldRow, { label: t('field.cardPool') }, h(TextInput, { value: character.cardPool || derivedPools(character.className).cardPool, placeholder: derivedPools(character.className).cardPool, onChange: (event) => update({ cardPool: event.target.value }) })),
+                h(FieldRow, { label: t('field.relicPool') }, h(TextInput, { value: character.relicPool || derivedPools(character.className).relicPool, placeholder: derivedPools(character.className).relicPool, onChange: (event) => update({ relicPool: event.target.value }) })),
+                h(FieldRow, { label: t('field.potionPool') }, h(TextInput, { value: character.potionPool || derivedPools(character.className).potionPool, placeholder: derivedPools(character.className).potionPool, onChange: (event) => update({ potionPool: event.target.value }) })),
                 h(FieldRow, { label: t('field.description'), full: true }, h('textarea', { className: 'ms2-input ms2-textarea', rows: 3, value: character.description || '', onChange: (event) => update({ description: event.target.value }) })),
               ),
               h(Check, { label: t('field.enabled'), checked: character.enabled !== false, onChange: (value) => update({ enabled: value }) }),
@@ -6711,6 +6735,7 @@ window.__ModuleLoader__.load({
         { id: 'ritsulib-content', label: t('knowledge.ritsulib-content'), icon: 'cards', group: t('knowledge.group.content') },
         { id: 'ritsulib-systems', label: t('knowledge.ritsulib-systems'), icon: 'zap', group: t('knowledge.group.systems') },
         { id: 'ritsulib-tools', label: t('knowledge.ritsulib-tools'), icon: 'package', group: t('knowledge.group.tools') },
+        { id: 'code-generation', label: t('knowledge.code-generation'), icon: 'code', group: t('knowledge.group.reference') },
         { id: 'card-text', label: t('knowledge.card-text'), icon: 'scroll', group: t('knowledge.group.reference') },
         { id: 'relic-text', label: t('knowledge.relic-text'), icon: 'relic', group: t('knowledge.group.reference') },
         { id: 'description-text', label: t('knowledge.description-text'), icon: 'wand', group: t('knowledge.group.reference') },
@@ -7297,6 +7322,9 @@ window.__ModuleLoader__.load({
 .ms2-body{flex:1 1 auto;min-height:0;display:flex;}
 .ms2-page{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;min-width:0;padding:18px 22px;gap:12px;overflow:hidden;}
 .ms2-page.ms2-scroll{overflow:auto;}
+/* Scrollable pages keep every panel at its natural height; without this the
+   preset editor squeezes the character hero and its portrait/text misalign. */
+.ms2-page.ms2-scroll>*{flex:0 0 auto;}
 .ms2-pageHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex:0 0 auto;}
 .ms2-pageTitle h2{font-size:20px;font-weight:650;margin:0 0 3px;letter-spacing:.2px;}
 .ms2-pageTitle p{font-size:13px;color:var(--dsw-alias-label-secondary);margin:0;max-width:72ch;}
@@ -7596,7 +7624,7 @@ window.__ModuleLoader__.load({
 .ms2-charInfo h3{font-size:16px;margin:0;}
 .ms2-charInfo code{font-size:11px;color:var(--dsw-alias-label-secondary);}
 .ms2-charInfo p{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);margin:2px 0 5px;}
-.ms2-charHero{position:relative;display:flex;gap:22px;align-items:center;padding:24px;border:1px solid var(--dsw-alias-border-l1);border-radius:18px;overflow:hidden;background:linear-gradient(120deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1) 62%);box-shadow:0 12px 30px rgba(0,0,0,.12);}
+.ms2-charHero{position:relative;display:flex;gap:22px;align-items:center;padding:24px;border:1px solid var(--dsw-alias-border-l1);border-radius:18px;overflow:hidden;flex:0 0 auto;min-height:188px;background:linear-gradient(120deg,color-mix(in srgb,var(--dsw-alias-brand-primary) 14%,var(--dsw-alias-bg-layer-1)),var(--dsw-alias-bg-layer-1) 62%);box-shadow:0 12px 30px rgba(0,0,0,.12);}
 .ms2-charHeroGlow{position:absolute;right:-40px;top:-80px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent),transparent 65%);filter:blur(6px);pointer-events:none;}
 .ms2-charHeroPortrait{position:relative;z-index:1;width:140px;height:140px;flex:0 0 auto;border-radius:22px;overflow:hidden;background:linear-gradient(145deg,var(--dsw-alias-bg-layer-2),var(--dsw-alias-bg-base));border:1px solid var(--dsw-alias-border-l2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary);box-shadow:0 10px 24px rgba(0,0,0,.24);}
 .ms2-charHeroPortrait img{width:100%;height:100%;object-fit:cover;}

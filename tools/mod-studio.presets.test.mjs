@@ -72,11 +72,15 @@ try {
 
   const previewHero = await call({ action: 'preview-generation', drafts: { character: hero, cards: [starter] } })
   const heroCode = (previewHero.files || []).find((file) => file.path.endsWith('/HeroStrike.cs'))?.content || ''
-  check('starter cards bind to their character', heroCode.includes('[RegisterCharacterStarterCard(typeof(Hero), 4)]'), heroCode.slice(0, 400))
+  check('starter cards no longer self-register', !heroCode.includes('RegisterCharacterStarterCard'), heroCode.slice(0, 400))
+  const heroCharacter = (previewHero.files || []).find((file) => file.path === 'Scripts/Characters/Hero.cs')?.content || ''
+  check('the character carries its starter deck', (heroCharacter.match(/ModelDb\.Card<HeroStrike>\(\)/g) || []).length === 4, heroCharacter)
 
   const previewOther = await call({ action: 'preview-generation', drafts: { character: heroTwo, cards: [starter] } })
   const otherCode = (previewOther.files || []).find((file) => file.path.endsWith('/HeroStrike.cs'))?.content || ''
   check('starter cards of another character do not bind to the active one', !otherCode.includes('RegisterCharacterStarterCard'), otherCode.slice(0, 400))
+  const otherCharacter = (previewOther.files || []).find((file) => file.path === 'Scripts/Characters/HeroTwo.cs')?.content || ''
+  check('a foreign starter stays out of the new deck', !otherCharacter.includes('ModelDb.Card<HeroStrike>()'), otherCharacter)
 
   // Legacy drafts with a single character are migrated into the preset list.
   await call({ action: 'save-drafts', drafts: { character: hero } })
