@@ -1,6 +1,6 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-杀戮尖塔 2 mod 创作页面（v1.0.17）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
+杀戮尖塔 2 mod 创作页面（v1.0.18）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
 
 ## 入口
 
@@ -338,6 +338,12 @@
   mod-studio new --parent "C:\Projects" --mod-id MyMod --name "My Mod" --library base
   ```
 - 当前 Godot 版本固定为 **4.5.1 Mono**。
+
+## 1.0.18 新建工程编译修正
+
+- 新建工程的 `MainFile.cs` 使用完整限定名 `MegaCrit.Sts2.Core.Logging.Logger`，避免与 `Godot.Logger` 产生 CS0104 歧义。
+- 新建工程同时生成空的 `cards.json`、`relics.json`、`powers.json`、`characters.json`、`potions.json`、`events.json`、`enchantments.json`，让 ModAnalyzers 的本地化检查通过，构建警告为 0。
+- 已用 `dotnet build` 实际验证生成工程可编译。
 
 ## 验证
 

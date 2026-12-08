@@ -258,7 +258,7 @@ public partial class MainFile : Node
 {
     public const string ModId = ${csString(modId)};
 
-    public static readonly Logger Logger = new(ModId, LogType.Generic);
+    public static readonly MegaCrit.Sts2.Core.Logging.Logger Logger = new(ModId, LogType.Generic);
 
     public static void Initialize()
     {
@@ -388,6 +388,13 @@ export async function createGodotProject(input = {}) {
     'README.md': readmeContent({ displayName, modId, namespace, library, gameInstall }),
     '.gitignore': gitignoreContent(),
     'Script/MainFile.cs': mainFileContent(modId, namespace),
+    [`${modId}/localization/zhs/cards.json`]: '{}\n',
+    [`${modId}/localization/zhs/relics.json`]: '{}\n',
+    [`${modId}/localization/zhs/powers.json`]: '{}\n',
+    [`${modId}/localization/zhs/characters.json`]: '{}\n',
+    [`${modId}/localization/zhs/potions.json`]: '{}\n',
+    [`${modId}/localization/zhs/events.json`]: '{}\n',
+    [`${modId}/localization/zhs/enchantments.json`]: '{}\n',
     [`${modId}/localization/zhs/.gitkeep`]: '',
     [`${modId}/images/card_portraits/.gitkeep`]: '',
     [`${modId}/images/powers/.gitkeep`]: '',
