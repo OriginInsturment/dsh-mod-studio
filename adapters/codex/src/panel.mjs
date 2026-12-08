@@ -5,6 +5,7 @@ import { StudioDirectoryPanel, zh, en } from '../.build/panel-upstream.mjs'
 
 const mount = createRoot(document.getElementById('studio'))
 
+async function start() {
 try {
   await app.connect()
   const locale = app.getHostContext()?.locale ?? 'zh-CN'
@@ -17,3 +18,5 @@ try {
 } catch (error) {
   mount.render(createElement('p', { role: 'alert' }, `创作台连接失败：${error.message}`))
 }
+}
+start()

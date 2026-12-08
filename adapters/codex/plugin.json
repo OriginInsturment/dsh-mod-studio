@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dsh-mod-studio-codex",
+  "version": "0.1.0",
+  "description": "The original StS2 Creation Studio UI and shared generation pipeline, adapted for Codex.",
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "master · 塔2创作台",
+        "shortDescription": "设计、预设、代码预览与同步",
+        "longDescription": "在 Codex 中使用原创作台界面，选择 BaseLib 或 RitsuLib，解析设计文档、编辑草稿、预览生成并明确同步代码。",
+        "category": "Developer Tools",
+        "capabilities": ["Read", "Write"],
+        "brandColor": "#b4a2f5",
+        "defaultPrompt": ["打开塔2创作台", "读取创作台当前草稿"]
+      }
+    }
+  }
+}

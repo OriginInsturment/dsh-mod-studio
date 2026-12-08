@@ -3,10 +3,10 @@
   "commit": "13d4a75ae9a61d32c1e19f348e8d4d41146f6c44",
   "version": "1.0.21",
   "files": {
-    "index.js": "c0661c394075c84b4af08be70df24ebf86d794c5faf3f1189353b8adabafdc0e",
-    "client.js": "e455a846b1ffe97649f0c8f97d26cd1e2b0ea34f96ba34d6b84cccaf86c809b1",
-    "semantic.js": "426c1444c6a45fcce3cd9d3f8831efebc6c5b3d9b03af3ee25bc3a0e4bbe13b7",
-    "design.js": "c9b9dbb8c60daeddcd8e42563dd240667a8ae6c88b77bd474071aa7ff5192b1e",
-    "scaffold.js": "9dc27b4726bcb678637f2919db40c2109e8bd35f59113e1dbda6b3dfde588fa0"
+    "index.js": "f6c1ff642d1326734139b2a5b04f733e9d6c2ea276eadd60914bc503f8dc576f",
+    "client.js": "5e5b88bd8d555cedb6d8e5c628160d3de9693155946de232a517d0dea01692ab",
+    "semantic.js": "67f1881cdde859e0fc86bb1866ecc0790418cdd4e32f588d19e27175fdd14e9f",
+    "design.js": "9dc86119592257dff3b3128268c3050e88becd6ae2dccaad5cdd3328ae1f5cbc",
+    "scaffold.js": "9894a1aa422ee168c3e80b940ae186d694eb7855608836ee9edbbee52550edeb"
   }
 }
