@@ -191,8 +191,102 @@ const call = async (body) => {
   return await response.json()
 }
 
+await fs.mkdir(path.join(projectRoot, 'Scripts', 'Characters'), { recursive: true })
+await fs.writeFile(path.join(projectRoot, 'Scripts', 'Characters', 'TestCharacter.cs'), `using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Relics;
+using STS2RitsuLib.Interop.AutoRegistration;
+using STS2RitsuLib.Scaffolding.Characters;
+
+namespace TestMod.Scripts.Characters;
+
+[RegisterCharacter]
+public sealed class TestCharacter : ModCharacterTemplate<TestCharacterCardPool, SharedRelicPool, SharedPotionPool>
+{
+    public override IEnumerable<CardModel> StartingDeck => new CardModel[5]
+    {
+        ModelDb.Card<Strike>(),
+        ModelDb.Card<Strike>(),
+        ModelDb.Card<Defend>(),
+        ModelDb.Card<Defend>(),
+        ModelDb.Card<Bash>(),
+    };
+
+    public override IReadOnlyList<RelicModel> StartingRelics => new[]
+    {
+        ModelDb.Relic<TestRelic>(),
+        ModelDb.Relic<TestRelic>(),
+    };
+
+    private void Unrelated()
+    {
+        _ = ModelDb.Card<Unrelated>();
+    }
+}
+`)
+await fs.writeFile(path.join(projectRoot, 'Scripts', 'Cards', 'ScannedStarter.cs'), `using MegaCrit.Sts2.Core.Entities.Cards;
+using STS2RitsuLib.Interop.AutoRegistration;
+using STS2RitsuLib.Scaffolding.Content;
+
+namespace TestMod.Scripts.Cards;
+
+[RegisterCharacterStarterCard(typeof(TestCharacter), 2)]
+[RegisterCard(typeof(TestCharacterCardPool))]
+public sealed class ScannedStarter : ModCardTemplate
+{
+    public ScannedStarter() : base(1, CardType.Attack, CardRarity.Basic, TargetType.AnyEnemy, true) { }
+}
+`)
+await fs.mkdir(path.join(projectRoot, 'Scripts', 'Events'), { recursive: true })
+await fs.writeFile(path.join(projectRoot, 'Scripts', 'Events', 'ScannedEvent.cs'), `using MegaCrit.Sts2.Core.Events;
+using STS2RitsuLib.Interop.AutoRegistration;
+using STS2RitsuLib.Scaffolding.Content;
+
+namespace TestMod.Scripts.Events;
+
+[RegisterActEvent(typeof(Glory))]
+public sealed class ScannedEvent : ModEventTemplate
+{
+    public override EventAssetProfile AssetProfile => new(
+        InitialPortraitPath: "res://TestMod/images/events/scanned.png",
+        BackgroundScenePath: "res://TestMod/scenes/events/scanned.tscn"
+    );
+
+    protected override IReadOnlyList<EventOption> GenerateInitialOptions() => [
+        new EventOption(this, Option_START_GO, InitialOptionKey("GO")),
+    ];
+
+    private Task Option_START_GO()
+    {
+        OpenSECOND();
+        return Task.CompletedTask;
+    }
+
+    private void OpenSECOND() => SetEventState(
+        L10NLookup($"{Id.Entry}.pages.SECOND.description"),
+        [
+            new EventOption(this, Option_SECOND_END, ModOptionKey("SECOND", "END")),
+        ]);
+
+    private Task Option_SECOND_END()
+    {
+        SetEventFinished(L10NLookup($"{Id.Entry}.pages.SECOND.options.END.description"));
+        return Task.CompletedTask;
+    }
+}
+`)
+
 const opened = await call({ action: 'set-project', root: projectRoot })
 check('detects powers', opened.project?.powers?.some((power) => power.className === 'TestPower'), opened.project?.powers)
+check('cards are grouped by pool', (opened.project?.cards || []).some((card) => card.pool === 'TestCardPool') && (opened.project?.cardPools || []).some((pool) => pool.className === 'TestCardPool'), { cards: opened.project?.cards?.map((card) => [card.className, card.pool]), pools: opened.project?.cardPools })
+check('relics are grouped by pool', (opened.project?.relics || []).some((relic) => relic.pool === 'SharedRelicPool') && (opened.project?.relicPools || []).some((pool) => pool.className === 'SharedRelicPool'), { relics: opened.project?.relics?.map((relic) => [relic.className, relic.pool]), pools: opened.project?.relicPools })
+check('exposes fixed code categories', ['manager', 'singleton', 'eventManager', 'card', 'relic', 'power'].every((kind) => Object.hasOwn(opened.scan?.counts || {}, kind)) && opened.scan?.counts?.eventManager === 0, opened.scan?.counts)
+const characterScan = opened.project?.characters?.[0]
+check('scans starter deck counts and ignores unrelated card refs', characterScan?.startingCardCounts?.find((entry) => entry.name === 'Strike')?.count === 2 && characterScan?.startingCardCounts?.find((entry) => entry.name === 'Defend')?.count === 2 && !characterScan?.startingCardCounts?.some((entry) => entry.name === 'Unrelated'), characterScan?.startingCardCounts)
+check('scans duplicate starter relics', characterScan?.startingRelicCounts?.find((entry) => entry.name === 'TestRelic')?.count === 2, characterScan?.startingRelicCounts)
+const scannedStarter = opened.project?.cards?.find((card) => card.className === 'ScannedStarter')
+check('scans starter card attribute and count', scannedStarter?.starter === true && scannedStarter?.starterCount === 2, scannedStarter)
+const scannedEvent = opened.project?.events?.find((event) => event.className === 'ScannedEvent')
+check('scans event background and stages', scannedEvent?.backgroundImage === 'TestMod/images/events/scanned.png' && scannedEvent?.backgroundScene === 'TestMod/scenes/events/scanned.tscn' && scannedEvent?.stages?.some((stage) => stage.id === 'INITIAL' && stage.options?.some((option) => option.id === 'GO' && option.target === 'SECOND')) && scannedEvent?.stages?.some((stage) => stage.id === 'SECOND' && stage.terminal === true && stage.options.length === 0), scannedEvent)
 check('keyword library contains builtin and custom keywords', opened.project?.keywordLibrary?.keywords?.some((keyword) => keyword.code === 'Innate' && keyword.label === '固有') && opened.project?.keywordLibrary?.keywords?.some((keyword) => keyword.code === 'Trick' && keyword.position === 'before'), opened.project?.keywordLibrary?.keywords)
 check('keyword library contains dynamic variables', opened.project?.keywordLibrary?.variables?.some((variable) => variable.key === 'Test-Boost' && variable.className === 'TestBoostVar'), opened.project?.keywordLibrary?.variables)
 check('card exposes resolved keywords', opened.project?.cards?.find((card) => card.className === 'Strike')?.keywordsResolved?.some((keyword) => keyword.label === '固有' && keyword.position === 'before'), opened.project?.cards?.find((card) => card.className === 'Strike')?.keywordsResolved)
@@ -229,9 +323,16 @@ const drafts = {
       uid: 'card-allies', enabled: true, className: 'TeamBuff', title: '团队增幅', description: '',
       cost: 1, type: 'Skill', rarity: 'Uncommon', target: 'AllAllies', pool: '',
       hasAttack: false, damage: 0, hits: 1, upgradeDamage: 0, hasBlock: true, block: 4, upgradeBlock: 2,
-      powers: [{ name: 'Strength', amount: 2, upgrade: 1, target: 'AllAllies' }],
+      powers: [{ name: 'Strength', amount: 2, upgrade: 1, target: 'AllAllies' }, { name: 'Strength', amount: 1, upgrade: 0, target: 'AllAllies' }],
       keywords: [], upgradeKeywordsAdded: [], upgradeKeywordsRemoved: [],
       dynamicVars: [], hoverTips: ['power:Strength'], portrait: '', frame: '', starter: false,
+    },
+    {
+      uid: 'card-no-target', enabled: true, className: 'NoTargetStrike', title: '无目标打击', description: '',
+      cost: 1, type: 'Attack', rarity: 'Common', target: 'None', pool: '',
+      hasAttack: true, damage: 5, hits: 1, upgradeDamage: 0, hasBlock: false, block: 0,
+      powers: [], keywords: [], upgradeKeywordsAdded: [], upgradeKeywordsRemoved: [],
+      dynamicVars: [], hoverTips: [], portrait: '', frame: '', starter: false,
     },
   ],
   relics: [{
@@ -245,7 +346,8 @@ const drafts = {
   }],
   powers: [{
     uid: 'power-1', enabled: true, className: 'DraftPower', title: '草稿状态', description: '每回合抽一张牌。',
-    smartDescription: '', powerType: 'Buff', stackType: 'Counter', instanceType: 'None', icon: '', bigIcon: '',
+    smartDescription: '每回合抽{Amount}张牌。', remoteDescription: '联机时，每回合抽{Amount}张牌。',
+    powerType: 'Buff', stackType: 'Counter', instanceType: 'None', icon: '', bigIcon: '',
   }],
   keywords: [{
     uid: 'keyword-1', enabled: true, className: 'DraftKeywords', fieldName: 'DraftTrick', key: 'Draft-Trick', label: '草稿技巧',
@@ -261,10 +363,24 @@ const drafts = {
   tips: [{
     uid: 'tip-1', enabled: true, key: 'TESTMOD-CUSTOM_TIP', label: '测试提示', description: '这是一条自定义悬浮提示。',
   }],
-  potions: [], events: [], enchantments: [], design: [], settings: { cardFrame: '' },
+  potions: [], events: [{
+    uid: 'event-1', enabled: true, className: 'TestEvent', title: '测试事件', description: '你发现了一扇门。', act: 'Glory',
+    backgroundMode: 'image', backgroundImage: 'TestMod/images/events/test.png', backgroundScene: '', layoutScene: '',
+    stages: [
+      { id: 'INITIAL', title: '开场', description: '门后传来声音。', backgroundImage: '', backgroundScene: '', options: [
+        { id: 'ACCEPT', title: '推门', description: '门后是宝藏。', target: 'REWARD' },
+        { id: 'LEAVE', title: '离开', description: '你转身离开。', target: 'END' },
+      ] },
+      { id: 'REWARD', title: '奖励', description: '你看到了宝藏。', backgroundImage: '', backgroundScene: '', options: [
+        { id: 'DONE', title: '拿走', description: '你拿走了宝藏。', target: 'END' },
+      ] },
+      { id: 'END', title: '结束阶段', description: '事件结束。', backgroundImage: '', backgroundScene: '', terminal: true, options: [] },
+    ],
+  }], enchantments: [], design: [], settings: { cardFrame: '' },
 }
 const synced = await call({ action: 'sync', drafts })
 check('sync succeeds', synced.ok === true, synced.report)
+check('generated cards are included in the project card library', synced.project?.cards?.some((entry) => entry.className === 'PowerStrike' && entry.pool), synced.project?.cards?.find((entry) => entry.className === 'PowerStrike'))
 check('writes power skeleton', (synced.report?.written ?? []).some((file) => file.includes('Powers/DraftPower.cs')), synced.report?.written)
 check('writes card and relic', (synced.report?.written ?? []).some((file) => file.includes('Cards/PowerStrike.cs')) && (synced.report?.written ?? []).some((file) => file.includes('Relics/HealRelic.cs')), synced.report?.written)
 
@@ -272,9 +388,50 @@ const card = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generat
 const hoverTipsCode = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/HoverTips/ModHoverTips.cs'), 'utf8')
 check('generates ritsu hover tip enum holder', hoverTipsCode.includes('DynamicEnumValueRegistry<StaticHoverTip>') && hoverTipsCode.includes('RegisterOwned("CUSTOM_TIP")') && !hoverTipsCode.includes('new HoverTip'), hoverTipsCode)
 check('card has power var and apply', card.includes('new PowerVar<VulnerablePower>(2)') && card.includes('PowerCmd.Apply<VulnerablePower>'), card)
+const eventFile = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Events/TestEvent.cs'), 'utf8')
+check('event generates stages and options', eventFile.includes('InitialOptionKey("ACCEPT")') && eventFile.includes('ModOptionKey("REWARD", "DONE")') && eventFile.includes('OpenREWARD();') && eventFile.includes('SetEventFinished(L10NLookup($"{Id.Entry}.pages.END.description"))') && !eventFile.includes('private void OpenEND()'), eventFile)
+check('event generates background profile', eventFile.includes('InitialPortraitPath: "res://TestMod/images/events/test.png"') && eventFile.includes('ApplyPagePortrait') && eventFile.includes('_currentPage'), eventFile)
+const eventLoc = JSON.parse(await fs.readFile(path.join(projectRoot, 'TestMod/localization/zhs/events.json'), 'utf8'))
+check('event localization includes pages and option keys', eventLoc['TESTMOD_EVENT_TEST_EVENT.pages.INITIAL.description'] === '门后传来声音。' && eventLoc['TESTMOD_EVENT_TEST_EVENT.pages.INITIAL.options.ACCEPT'] === '推门' && eventLoc['TESTMOD_EVENT_TEST_EVENT.pages.INITIAL.options.ACCEPT.title'] === '推门' && eventLoc['TESTMOD_EVENT_TEST_EVENT.pages.REWARD.options.DONE.description'] === '你拿走了宝藏。' && eventLoc['TESTMOD_EVENT_TEST_EVENT.pages.END.description'] === '事件结束。' && !Object.keys(eventLoc).some((key) => key.includes('.pages.END.options.')), eventLoc)
+const cardLoc = JSON.parse(await fs.readFile(path.join(projectRoot, 'TestMod/localization/zhs/cards.json'), 'utf8'))
+check('card localization includes auto description and power keys', cardLoc['TESTMOD_CARD_POWER_STRIKE.title'] === '状态打击' && cardLoc['TESTMOD_CARD_POWER_STRIKE.description'].includes('{VulnerablePower:diff()}') && cardLoc['TESTMOD_CARD_TEAM_BUFF.description'].includes('所有友方单位'), cardLoc)
+const relicLoc = JSON.parse(await fs.readFile(path.join(projectRoot, 'TestMod/localization/zhs/relics.json'), 'utf8'))
+check('relic localization includes description and omits empty flavor', relicLoc['TESTMOD_RELIC_HEAL_RELIC.title'] === '治疗遗物' && relicLoc['TESTMOD_RELIC_HEAL_RELIC.description'].includes('{Heal}') && !('TESTMOD_RELIC_HEAL_RELIC.flavor' in relicLoc), relicLoc)
+const powerLoc = JSON.parse(await fs.readFile(path.join(projectRoot, 'TestMod/localization/zhs/powers.json'), 'utf8'))
+check('power localization includes description, smart and remote keys', powerLoc['TESTMOD_POWER_DRAFT_POWER.description'] === '每回合抽一张牌。' && powerLoc['TESTMOD_POWER_DRAFT_POWER.smartDescription'].includes('{Amount}') && powerLoc['TESTMOD_POWER_DRAFT_POWER.remoteDescription'].includes('{Amount}'), powerLoc)
 const teamCard = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/TeamBuff.cs'), 'utf8')
 check('card supports all-allies targeting', teamCard.includes('TargetType.AllAllies') && teamCard.includes('foreach (var ally in CombatState.Allies)'), teamCard)
 check('all-allies power effect targets allies', teamCard.includes('PowerCmd.Apply<StrengthPower>(choiceContext, CombatState.Allies'), teamCard)
+check('duplicate status rows are consolidated', (teamCard.match(/new PowerVar<StrengthPower>/g) || []).length === 1 && teamCard.includes('new PowerVar<StrengthPower>(3)'), teamCard)
+const noTargetCard = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/NoTargetStrike.cs'), 'utf8')
+check('no-target attack does not self-target', noTargetCard.includes('has no creature') && !noTargetCard.includes('Targeting(Owner.Creature)'), noTargetCard)
+
+const withCharacter = {
+  ...drafts,
+  character: {
+    uid: 'char-1', enabled: true, className: 'DraftHero', title: '草稿角色', description: '',
+    maxHp: 80, startingGold: 99, gender: 'Neutral', color: '#8d7bff',
+    cardPool: '', relicPool: 'SharedRelicPool', potionPool: 'SharedPotionPool',
+  },
+  cards: [...drafts.cards, {
+    uid: 'starter-1', enabled: true, className: 'StarterStrike', title: '起始打击', description: '',
+    cost: 1, type: 'Attack', rarity: 'Basic', target: 'AnyEnemy', pool: '',
+    hasAttack: true, damage: 6, hits: 1, upgradeDamage: 0, hasBlock: false, block: 0,
+    powers: [], keywords: [], upgradeKeywordsAdded: [], upgradeKeywordsRemoved: [],
+    dynamicVars: [], hoverTips: [], portrait: '', frame: '', starter: true, starterCount: 2,
+  }],
+}
+const heroSync = await call({ action: 'sync', drafts: withCharacter })
+check('character sync generates its card pool', heroSync.ok === true && await fs.stat(path.join(projectRoot, 'Scripts/ModStudio/Generated/Pools/DraftHeroCardPool.cs')).then(() => true).catch(() => false), heroSync.report)
+const starterCard = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/StarterStrike.cs'), 'utf8')
+check('starter card uses character and count', starterCard.includes('[RegisterCharacterStarterCard(typeof(DraftHero), 2)]'), starterCard)
+const autoPool = { ...withCharacter, character: { ...withCharacter.character, cardPool: 'DraftHeroCardPool' } }
+await call({ action: 'sync', drafts: autoPool })
+check('manually entered auto pool name keeps the generated pool', await fs.stat(path.join(projectRoot, 'Scripts/ModStudio/Generated/Pools/DraftHeroCardPool.cs')).then(() => true).catch(() => false))
+const disabledHero = { ...autoPool, character: { ...autoPool.character, enabled: false } }
+await call({ action: 'sync', drafts: disabledHero })
+const disabledStarter = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/StarterStrike.cs'), 'utf8')
+check('disabled character removes starter references', !disabledStarter.includes('RegisterCharacterStarterCard'), disabledStarter)
 check('card has multi-hit', card.includes('.WithHitCount(2)'), card)
 check('card has draw', card.includes('CardPileCmd.Draw'), card)
 check('card has upgrade power', card.includes('DynamicVars["VulnerablePower"].UpgradeValueBy(1)'), card)

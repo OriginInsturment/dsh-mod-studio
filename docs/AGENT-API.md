@@ -88,7 +88,7 @@ mod-studio localize
 
 ## 3. HTTP API
 
-浏览器使用 `POST /api/mod-studio`，`action` 与其他调用方一致。新增动作：
+浏览器使用 `POST /api/mod-studio`，与 Agent 和 CLI 复用 Host 操作实现，但 HTTP 的动作名称不同。设计管线动作如下：
 
 - `parse-design`：`{ text, path, docUid, kinds }`
 - `import-presets`：`{ candidates }`
@@ -100,5 +100,5 @@ mod-studio localize
 
 - CLI 和 Agent 工具都不绕过创作台的所有权清单与冲突检查。
 - 源码区始终只读。
-- Agent 工具默认不写；`sync` 必须显式 `write=true`。
+- Agent 工具的 `import`、`sync` 默认仅解析或预览；写入必须显式 `write=true`。`create`、`open`、`localize` 按各自操作创建工程、保存选择或补全本地化。
 - 复杂战斗逻辑仍可能生成 TODO；`preview` 的 diagnostics 会列出上下文不支持的语义动作。

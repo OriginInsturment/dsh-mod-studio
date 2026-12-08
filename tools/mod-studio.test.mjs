@@ -112,6 +112,7 @@ check('localization adds card keys', typeof loc['TESTMOD_CARD_TEST_CARD.title'] 
 
 const editedDrafts = JSON.parse(JSON.stringify(drafts))
 editedDrafts.cards[0].description = '造成{Damage:diff()}点伤害，抽1张牌。'
+ editedDrafts.cards[0].descriptionManual = true
 const second = await call({ action: 'sync', drafts: editedDrafts })
 check('second sync updates localization', second.ok === true, second.report)
 const loc2 = JSON.parse(await read('TestMod/localization/zhs/cards.json'))

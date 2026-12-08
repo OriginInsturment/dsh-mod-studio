@@ -4903,6 +4903,20 @@ function resultText(action, value) {
   return JSON.stringify(value).slice(0, 4000)
 }
 
+// Raw tools.register does not perform defineTool's input validation.
+function validateAgentArgs(args) {
+  const invalid = (field) => { throw new StudioError('mod-studio/bad-request', `Invalid mod_studio argument: ${field}`) }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) invalid('(object required)')
+  for (const key of AGENT_TOOL_PARAMETERS.required) if (!(key in args)) invalid(key)
+  for (const [key, value] of Object.entries(args)) {
+    const spec = AGENT_TOOL_PARAMETERS.properties[key]
+    if (!spec) invalid(key)
+    if (spec.type === 'array') {
+      if (!Array.isArray(value) || value.some((item) => typeof item !== spec.items.type || !spec.items.enum.includes(item))) invalid(key)
+    } else if (typeof value !== spec.type || (spec.enum && !spec.enum.includes(value))) invalid(key)
+  }
+}
+
 function registerAgentTool(ctx, store, serialize) {
   if (!ctx?.tools || typeof ctx.tools.register !== 'function') return
   ctx.effect(
@@ -4922,7 +4936,15 @@ function registerAgentTool(ctx, store, serialize) {
           },
           required: ['text', 'action'],
         },
-        render: (_args, value) => [{ type: 'text', text: value.text }],
+        render: (_args, value) => {
+          const content = [{ type: 'text', text: value.text }]
+          if (value.action === 'preview' || value.action === 'drafts') {
+            const detail = JSON.stringify(value.data, null, 2)
+            const limit = 100000
+            content.push({ type: 'text', text: detail.length <= limit ? detail : `${detail.slice(0, limit)}\n[Creation Studio output truncated at ${limit} characters; request a smaller preview or use the CLI for full output.]` })
+          }
+          return content
+        },
       },
       presentCall: (args) => ({
         card: 'generic',
@@ -4930,9 +4952,12 @@ function registerAgentTool(ctx, store, serialize) {
         kind: args.action === 'preview' || args.action === 'parse' ? 'read' : 'other',
         rawInput: args.path || args.project || args.topic || undefined,
       }),
-      async execute(args) {
+      async execute(args, exec) {
+        exec?.signal?.throwIfAborted()
+        validateAgentArgs(args)
         const action = String(args.action || 'status')
         return await serialize(async () => {
+          exec?.signal?.throwIfAborted()
           if (action === 'status') {
             const snapshot = store.snapshot()
             const value = {
@@ -4985,6 +5010,7 @@ function registerAgentTool(ctx, store, serialize) {
               const value = { ...parsed, write: false }
               return { text: resultText(action, value), action, data: value }
             }
+            exec?.signal?.throwIfAborted()
             const imported = await store.importDesign(parsed.candidates, { replaceCharacter: args.replaceCharacter === true })
             const value = { ...imported, parse: parsed, write: true }
             return { text: resultText(action, value), action, data: value }
@@ -5084,6 +5110,11 @@ export function apply(ctx) {
             const action = body?.action
             if (projectActions.has(action) && body.projectRoot !== undefined && body.projectRoot !== store.snapshot().root) {
               throw new StudioError('mod-studio/project-changed', 'The selected project changed. Reload before retrying.', 409)
+            }
+            if (action === 'directory-capability') {
+              const picker = scoped.get('directoryPicker')
+              const kind = picker?.capability?.()?.kind
+              return json(200, { ok: true, kind: kind === 'native' || kind === 'browse' ? kind : 'unsupported' })
             }
             if (action === 'state') return json(200, { ok: true, ...summary(store) })
             if (action === 'project-defaults') {

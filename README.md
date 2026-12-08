@@ -1,10 +1,20 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-杀戮尖塔 2 mod 创作页面（v1.0.19）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
+杀戮尖塔 2 mod 创作页面（v1.0.21）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
 
 ## 入口
 
 左侧栏「杀戮尖塔2创作台」图标 → 主面板。没有工程时先选择包含 `project.godot` 与 `.csproj` 的文件夹（也支持手动输入绝对路径），或按「新建 Godot 工程」创建 Godot 4.5.1 Mono 工程。当前工程会保存在 `$DSH_HOME/mod-studio/state.json`。顶部工程栏右侧的「移除当前工程」只从创作台卸载，不删除工程文件，便于切换或新建工程。
+
+## DSH 兼容性（v1.0.21）
+
+- 目录选择先读取当前 Host 的 `directoryPicker.capability().kind`：`native` 使用原生选择器，`browse` 使用创作台内的目录浏览弹窗。源码目录、工程目录、新建工程父目录共用同一流程；始终支持输入绝对路径。
+- 目录浏览支持面包屑、路径跳转、空目录、加载错误重试与截断提示；仅能确认已成功加载的当前目录。取消不会自动启动另一种选择器；过期目录请求与卸载后的结果会丢弃。
+- 本机 Desktop 的原生选择优先使用 Desktop bridge，远程连接使用 Host 的选择接口；原生窗口显示在 Host 所在机器。
+- Agent 工具入口按声明的参数结构检查类型、枚举、必填项及未知字段，避免原始工具注册绕过参数校验。
+- Agent 工具在排队执行前及设计解析后写入前检查 DSH 取消信号；已进入文件写入阶段的操作仍按原有事务流程完成。
+- `preview` 与 `drafts` 的模型可见输出包含内容数据，最多 100,000 字符，超出会明确提示截断。
+- 对照接口版本：DSH `0.2.2-rc.5`；其他版本尚未做完整运行矩阵验证。
 
 ## 基础库与外部依赖
 
@@ -369,7 +379,6 @@
 
 ```bash
 node tools/mod-studio.test.mjs
-node tools/mod-studio.leiheng.test.mjs
 node tools/mod-studio.v3.test.mjs
 node tools/mod-studio.scaffold.test.mjs
 node tools/mod-studio.design.test.mjs
@@ -379,7 +388,10 @@ node tools/mod-studio.localization.test.mjs
 node tools/mod-studio.sync-safety.test.mjs
 node tools/mod-studio.host-regressions.test.mjs
 node tools/mod-studio.client-races.test.mjs
+node tools/mod-studio.compat.test.mjs
 ```
+
+以上测试使用独立临时工程。`tools/mod-studio.leiheng.test.mjs` 是依赖本机 LeiHeng 工程路径的可选集成测试，不属于通用验证清单。
 
 覆盖：RitsuLib fixture 全流程、BaseLib 工程解析与生成、关键词/动态变量库、关键词位置与升级差异、项目图片读取、本地化键、快速操作、客户端工厂/双语键/依赖检查。
 
@@ -392,7 +404,7 @@ node tools/mod-studio.client-races.test.mjs
 - 设计解析是**结构化解析**，不是通用自然语言理解：只识别文档列出的字段、表格、紧凑行和效果句式；无法识别的正文保留并给出 warning。
 - 设计文档中的 DOCX/PDF 不会被自动解析为预设；需要先吸收为 Markdown 或粘贴正文。
 - 语义管线只生成已列出的动作；事件选项效果目前只保存/提示，不生成战斗命令。
-- Agent 工具和 CLI 默认不写；`sync` 必须显式 `write=true` / `--write`，且仍受所有权清单约束。
+- Agent 工具和 CLI 的 `import`、`sync` 默认仅解析或预览；写入必须显式 `write=true` / `--write`，且同步仍受所有权清单约束。`create`、`open`、`localize` 按各自操作创建工程、保存选择或补全本地化。
 - 关键词位置默认取游戏源码 `CardKeywordOrder`：虚无在描述上方，消耗在描述下方；如需改位置，请使用自定义关键词预设的 `before/after`。
 - 自定义关键词目前生成新的持有类；要往已有 `xxxKeyword` 类里追加字段，需要手动合并（同名类会被 `class-already-exists` 跳过）。
 - 富文本解析覆盖常见变量与 `IfUpgraded`/`InCombat`/`choose`，无法静态求值的运行时变量会保留变量名。

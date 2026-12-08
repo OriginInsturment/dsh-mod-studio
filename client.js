@@ -131,6 +131,9 @@ window.__ModuleLoader__.load({
       'source.binary': 'Binary file — preview is unavailable.',
       'source.truncated': 'The file is larger than 2 MB; only the beginning is shown.',
       'source.loadMore': 'Load more lines',
+      'directory.title': 'Choose folder',
+      'directory.select': 'Select this folder',
+      'directory.truncated': 'Too many folders; only the beginning is shown. Enter a path to navigate directly.',
       'source.pickUnavailable': 'Folder picker is unavailable; enter an absolute path.',
       'source.chooseHint': 'The mod project picker unlocks after the source area is mounted.',
       'tab.design': 'Design',
@@ -802,6 +805,9 @@ window.__ModuleLoader__.load({
       'source.binary': '二进制文件，暂不支持预览。',
       'source.truncated': '文件大于 2 MB，只显示开头部分。',
       'source.loadMore': '加载更多行',
+      'directory.title': '选择目录',
+      'directory.select': '选择当前目录',
+      'directory.truncated': '文件夹过多，仅显示开头部分。可输入路径直接跳转。',
       'source.pickUnavailable': '当前环境无法打开目录选择器，请直接输入绝对路径。',
       'source.chooseHint': '挂载源码区后才能选择 mod 工程。',
       'tab.design': '设计文档',
@@ -2028,12 +2034,18 @@ window.__ModuleLoader__.load({
       return [view, setView]
     }
 
+    const modalStack = []
     function Modal({ title, onClose, children, wide }) {
+      const modalId = useRef({})
+      const close = useRef(onClose)
+      close.current = onClose
       useEffect(() => {
-        const listener = (event) => { if (event.key === 'Escape') onClose() }
+        const id = modalId.current
+        modalStack.push(id)
+        const listener = (event) => { if (event.key === 'Escape' && modalStack.at(-1) === id) { event.stopImmediatePropagation(); close.current() } }
         globalThis.addEventListener?.('keydown', listener)
-        return () => globalThis.removeEventListener?.('keydown', listener)
-      }, [onClose])
+        return () => { const index = modalStack.indexOf(id); if (index >= 0) modalStack.splice(index, 1); globalThis.removeEventListener?.('keydown', listener) }
+      }, [])
       return h('div', {
         className: 'ms2-modalBackdrop',
         onMouseDown: (event) => { if (event.target === event.currentTarget) onClose() },
@@ -2046,6 +2058,82 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ms2-modalBody' }, children),
         ),
       )
+    }
+
+    function DirectoryBrowser({ t, listDirectory, onClose, onPicked }) {
+      const [listing, setListing] = useState(null)
+      const [path, setPath] = useState('')
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const scan = useRef(null)
+      const load = async (target) => {
+        scan.current?.abort()
+        const controller = new AbortController()
+        scan.current = controller
+        setBusy(true)
+        setError(null)
+        try {
+          const result = await listDirectory(target || undefined, controller.signal)
+          if (controller.signal.aborted || scan.current !== controller) return
+          setListing(result)
+          setPath(result.path)
+        } catch (err) {
+          if (!controller.signal.aborted && scan.current === controller) setError(err.message)
+        } finally {
+          if (!controller.signal.aborted && scan.current === controller) setBusy(false)
+        }
+      }
+      useEffect(() => { load(); return () => scan.current?.abort() }, [])
+      return h(Modal, { title: t('directory.title'), onClose },
+        h('form', { className: 'ms2-actionsRow', onSubmit: (event) => { event.preventDefault(); load(path) } },
+          h('input', { className: 'ms2-input', value: path, 'aria-label': t('source.path'), placeholder: t('source.pathPlaceholder'), onChange: (event) => setPath(event.target.value) }),
+          h('button', { className: 'ms2-btn', type: 'submit' }, t('source.browse'))),
+        h('nav', { className: 'ms2-actionsRow', 'aria-label': t('source.path') },
+          (listing?.crumbs || []).map((entry) => h('button', { type: 'button', className: 'ms2-btn tiny', key: entry.path, onClick: () => load(entry.path) }, entry.name))),
+        busy ? h('p', { role: 'status' }, t('common.loading')) : null,
+        error ? h('div', { role: 'alert' }, error, h('button', { type: 'button', className: 'ms2-btn', onClick: () => load(path) }, t('common.retry'))) : null,
+        h('div', { style: { maxHeight: '45vh', overflowY: 'auto' } },
+          !busy && !error ? (listing?.entries || []).map((entry) => h('button', { type: 'button', className: 'ms2-sourceRow', key: entry.path, onClick: () => load(entry.path) }, h(Icon, { name: 'folder', size: 15 }), entry.name)) : null,
+          !busy && !error && listing?.entries?.length === 0 ? h('p', null, t('source.empty')) : null),
+        listing?.truncated ? h('p', { className: 'ms2-hint' }, t('directory.truncated')) : null,
+        h('div', { className: 'ms2-actionsRow' },
+          h('button', { type: 'button', className: 'ms2-btn', onClick: onClose }, t('sync.cancel')),
+          h('button', { type: 'button', className: 'ms2-btn accent', disabled: busy || Boolean(error) || !listing || path !== listing.path, onClick: () => onPicked(listing.path) }, t('directory.select'))))
+    }
+
+    // One promise per request; cancellation never falls through to another picker.
+    function StudioDirectoryPanel(props) {
+      const [browsing, setBrowsing] = useState(false)
+      const pending = useRef(null)
+      const alive = useRef(true)
+      const settle = (value) => { const request = pending.current; pending.current = null; setBrowsing(false); request?.resolve(value) }
+      useEffect(() => {
+        alive.current = true
+        return () => { alive.current = false; pending.current?.resolve(null); pending.current = null }
+      }, [])
+      const pickDirectory = () => {
+        if (pending.current) return pending.current.promise
+        let resolve, reject
+        const promise = new Promise((a, b) => { resolve = a; reject = b })
+        const request = { promise, resolve, reject }
+        pending.current = request
+        ;(async () => {
+          try {
+            const kind = await props.directoryKind()
+            if (!alive.current || pending.current !== request) return
+            if (kind === 'browse') { setBrowsing(true); return }
+            if (kind !== 'native') throw new Error(props.t('source.pickUnavailable'))
+            const path = await props.pickNativeDirectory()
+            if (alive.current && pending.current === request) settle(path)
+          } catch (err) {
+            if (pending.current === request) { pending.current = null; request.reject(err) }
+          }
+        })()
+        return promise
+      }
+      return h(React.Fragment, null,
+        h(ModStudioPanel, { ...props, pickDirectory }),
+        browsing ? h('section', { className: 'ms2-root', style: { position: 'fixed', inset: 0, zIndex: 10000 } }, h('style', null, STYLES), h(DirectoryBrowser, { t: props.t, listDirectory: props.listDirectory, onClose: () => settle(null), onPicked: settle })) : null)
     }
 
     function EnumModal({ t, onClose, onCreated }) {
@@ -7488,13 +7576,24 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({
             t,
-            pickDirectory: async () => {
+            directoryKind: async () => {
+              if (ctx.get('remote')?.$host?.isLoopback === true && typeof globalThis.__DSH_DIRECTORY_PICKER__?.pick === 'function') return 'native'
+              return (await api('directory-capability')).kind
+            },
+            pickNativeDirectory: async () => {
+              const desktop = globalThis.__DSH_DIRECTORY_PICKER__
+              if (ctx.get('remote')?.$host?.isLoopback === true && typeof desktop?.pick === 'function') return await desktop.pick()
               const workspace = ctx.get('uiWorkspace')
-              if (!workspace || typeof workspace.pickDirectory !== 'function') throw new Error('Folder picker is unavailable; enter a path instead.')
+              if (typeof workspace?.pickDirectory !== 'function') throw new Error(t('source.pickUnavailable'))
               return await workspace.pickDirectory()
             },
+            listDirectory: async (path, signal) => {
+              const workspace = ctx.get('uiWorkspace')
+              if (typeof workspace?.listDirectory !== 'function') throw new Error(t('source.pickUnavailable'))
+              return await workspace.listDirectory(path, signal)
+            },
           }),
-        }, ModStudioPanel)), 'mod-studio: main panel')
+        }, StudioDirectoryPanel)), 'mod-studio: main panel')
         ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist',
           id: PANEL_ID,
