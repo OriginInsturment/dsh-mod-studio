@@ -1,6 +1,6 @@
 {
   "name": "dsh-mod-studio",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": false,
   "type": "module",
   "description": "Slay the Spire 2 Creation Studio: project-aware card, power, relic, potion, and enchantment libraries with game-style frames, upgrade diffs, keyword and dynamic-variable libraries, custom hover tips, structured presets, external design-doc import, a bundled knowledge base, and explicit code sync.",
@@ -59,6 +59,7 @@
     }
   }
 }
+
 
 
 
