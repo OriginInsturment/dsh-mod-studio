@@ -10,7 +10,7 @@ function result(data, text = '', isError = false) {
   return { structuredContent: data, content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) }
 }
 export function createServer({ studio, html }) {
-  const server = new McpServer({ name: 'dsh-mod-studio-codex', version: '0.1.0' })
+  const server = new McpServer({ name: 'dsh-mod-studio-codex', version: '0.1.1' })
   const failure = error => result({ ok: false, error: { code: error.code || 'studio-codex/request', message: error.message } }, error.message, true)
   registerAppResource(server, 'master · 塔2创作台', UI_URI, {
     mimeType: RESOURCE_MIME_TYPE,

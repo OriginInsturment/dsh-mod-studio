@@ -12,7 +12,8 @@ Verified on 2026-12-09 against upstream 1.0.21, commit
   dry-run import/sync, draft persistence, generated card previews, explicit
   writes, restore, edited-file conflicts and stale project identifiers.
 - Browser UI: official MCP Apps AppBridge connected to the actual stdio server,
-  checked original source setup, workspace picker, new-project dialog and
+  checked original source setup, workspace picker, loaded project/model shared
+  state, project settings, new-project dialog and
   wide/narrow rendering in Edge. Screenshots remain local and are not published.
 
 Run `npm test`; for browser verification set `PLAYWRIGHT_MODULE` to an existing
@@ -24,3 +25,9 @@ been accepted: the user's active window input interrupted UI verification.
 No game build, Godot export, game load or combat behavior is claimed.
 
 All fixtures are created from scratch; no existing user Mod is imported.
+
+The final independent review found three Important issues. Regression tests
+first reproduced each: missing/stale project identity on settings, synchronization
+conflicts not marked as MCP errors, and file paths redirecting scans to a parent.
+All three were fixed; the complete Node suite passes 17/17. No minor findings
+were deferred. Native panel and game/runtime acceptance remain separate.

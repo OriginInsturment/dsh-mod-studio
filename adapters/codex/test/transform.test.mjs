@@ -11,5 +11,5 @@ test('original React studio is retained and DSH host dependencies are removed', 
   assert.doesNotMatch(transformed, /window\.__ModuleLoader__|fetch\(new URL\(API/)
   assert.match(transformed, /imageToken\('asset', clean, ACTIVE_PROJECT_ROOT\)/)
   assert.throws(() => transformClient(source.replace('function assetUrl(relative)', 'function changed(relative)')), /anchor|upstream/i)
-  assert.ok(transformed.includes("api('project-settings', { ...settings, projectRoot: project.root })"), 'settings use the project rendered by their component')
+  assert.ok(transformed.includes("api('project-settings', { ...settings, projectRoot: state.project.root })"), 'settings use the project rendered by their component')
 })

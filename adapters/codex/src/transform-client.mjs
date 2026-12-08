@@ -14,7 +14,7 @@ export function transformClient(input) {
   body = replaceOne(body, /const PROJECT_ACTIONS = new Set\(\[/g,
     "const PROJECT_ACTIONS = new Set(['project-settings', ", 'scoped actions')
   body = replaceOne(body, /api\('project-settings', settings\)/g,
-    "api('project-settings', { ...settings, projectRoot: project.root })", 'settings project identity')
+    "api('project-settings', { ...settings, projectRoot: state.project.root })", 'settings project identity')
   body = replaceOne(body, /return new URL\(\x60api\/mod-studio\/asset\?path=\$\{encodeURIComponent\(clean\)\}\x60, document.baseURI\).href/g,
     "return imageToken('asset', clean, ACTIVE_PROJECT_ROOT)", 'asset')
   body = replaceOne(body, /return new URL\(\x60api\/mod-studio\/frame\?type=\$\{encodeURIComponent\(frame\)\}\x60, document.baseURI\).href/g,
