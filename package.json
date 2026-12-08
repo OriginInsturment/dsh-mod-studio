@@ -1,0 +1,60 @@
+{
+  "name": "dsh-mod-studio",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Slay the Spire 2 Creation Studio: project-aware card, power, relic, potion, and enchantment libraries with game-style frames, upgrade diffs, keyword and dynamic-variable libraries, custom hover tips, structured presets, external design-doc import, a bundled knowledge base, and explicit code sync.",
+  "keywords": [
+    "deepseek",
+    "harness",
+    "dsh",
+    "dsh-plugin",
+    "slay-the-spire-2",
+    "modding",
+    "godot",
+    "baselib",
+    "ritsulib"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OriginInsturment/dsh-mod-studio.git"
+  },
+  "homepage": "https://github.com/OriginInsturment/dsh-mod-studio",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "icon.png",
+    "knowledge/*.md",
+    "assets/icons/*.svg",
+    "assets/frames/*.png",
+    "docs",
+    "NOTICE.md",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-layout"]
+    }
+  }
+}

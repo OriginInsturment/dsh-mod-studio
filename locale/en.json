@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Slay the Spire 2 Creation Studio",
+    "description": "A project-aware studio for Slay the Spire 2 mods: source-area mounting; card, power, relic, potion, enchantment, event, character, keyword, variable, and hover-tip libraries; game-style card frames and native default artwork; upgrade diffs and rich-text descriptions; structured presets; design-doc import; and explicit code synchronization for BaseLib and RitsuLib projects.",
+    "detail": "docs/DETAIL.md"
+  }
+}
