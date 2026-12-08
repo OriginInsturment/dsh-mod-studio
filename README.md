@@ -1,6 +1,6 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-杀戮尖塔 2 mod 创作页面（v0.5）。它会读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以直接吸收工程内外的 Markdown 文档；最后只在你按下「同步到代码」时写入 C# 与本地化。
+杀戮尖塔 2 mod 创作页面（v1.0.15）。它会读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
 
 ## 入口
 
@@ -286,12 +286,41 @@
 - 遗物库同样扫描全部遗物并按角色遗物池、共享遗物池、事件 / 先古遗物池和其他池分类。
 - 没有显式池的卡牌/遗物会归入工程默认池或未分类，不会静默丢失。
 
+## 1.0.15 Agent API、设计解析与语义代码管线
+
+- 新增 `mod_studio` Agent 工具：`status / open / docs / parse / import / preview / sync / localize / drafts / knowledge`。
+  - `import` 默认只解析；`write=true` 才保存草稿。
+  - `sync` 默认 dry-run；`write=true` 才写 C# 与本地化。
+  - 与浏览器面板共用 Host store、所有权清单和冲突检查。
+- 新增 `mod-studio` CLI（`bin/mod-studio.mjs`）：
+  - `open`、`status`、`docs`、`parse`、`import --write`、`preview`、`sync --write`、`localize`；
+  - 支持 `--json`、`--project`、`--source`、`--kinds`；
+  - 详见 `docs/AGENT-API.md`。
+- 设计文档页新增「解析为预设」：
+  - 支持类别标题 + 字段列表、标题 + 表格、紧凑列表；
+  - 生成可复核候选，显示类型、类名、置信度、效果摘要和 warning；
+  - 可勾选导入、预览生成管线和诊断；
+  - 解析规则与限制见 `docs/DESIGN-PIPELINE.md`。
+- 设计解析覆盖卡牌、遗物、状态、药水、事件、附魔、角色；中文名称没有英文类名时会生成占位类名并提示人工修正。
+- 新增语义效果 AST 与生成管线：
+  - 支持 `damage / block / draw / energy / stars / power / heal / maxhp / gold / losehp / forge / summon`；
+  - 解析中文/英文效果句，卡牌/遗物/药水预设可编辑高级「语义效果」；
+  - 生成器按目标与上下文降级为 `DamageCmd`、`CreatureCmd`、`PlayerCmd`、`PowerCmd`、`ForgeCmd`、`OstyCmd` 等命令；
+  - 当前上下文无法安全生成时输出 TODO 与 diagnostic，不伪造逻辑。
+- 药水生成从纯 TODO 升级为可执行骨架：抽牌、能量、治疗、伤害、格挡、状态、最大生命、金币、铸造、召唤等。
+- 遗物支持多效果；需要 `PlayerChoiceContext` 的效果只在回合开始时机生成，其他时机报告 diagnostic。
+- 同步报告、预览和 Agent 工具都会返回生成诊断；冲突处理与用户手改保护保持不变。
+- 设计文档导入的类名冲突现在会跳过，不会静默追加后缀覆盖或复制同名内容。
+- 新增 `docs/AGENT-API.md`、`docs/DESIGN-PIPELINE.md`。
+
 ## 验证
 
 ```bash
 node tools/mod-studio.test.mjs
 node tools/mod-studio.leiheng.test.mjs
 node tools/mod-studio.v3.test.mjs
+node tools/mod-studio.design.test.mjs
+node tools/mod-studio.cli.test.mjs
 node tools/mod-studio.client.test.mjs
 node tools/mod-studio.localization.test.mjs
 node tools/mod-studio.sync-safety.test.mjs
@@ -307,6 +336,10 @@ node tools/mod-studio.client-races.test.mjs
 - 不生成图片/PCK；只写代码与本地化。
 - 代码结构使用正则扫描，不做 Roslyn 语义分析。
 - 卡牌/遗物描述生成是模板化的，复杂条件、动态公式仍需手写；创作台只生成自定义关键词/动态变量的**定义类**，实际战斗逻辑仍要在卡牌/状态里实现。
+- 设计解析是**结构化解析**，不是通用自然语言理解：只识别文档列出的字段、表格、紧凑行和效果句式；无法识别的正文保留并给出 warning。
+- 设计文档中的 DOCX/PDF 不会被自动解析为预设；需要先吸收为 Markdown 或粘贴正文。
+- 语义管线只生成已列出的动作；事件选项效果目前只保存/提示，不生成战斗命令。
+- Agent 工具和 CLI 默认不写；`sync` 必须显式 `write=true` / `--write`，且仍受所有权清单约束。
 - 关键词位置默认取游戏源码 `CardKeywordOrder`：虚无在描述上方，消耗在描述下方；如需改位置，请使用自定义关键词预设的 `before/after`。
 - 自定义关键词目前生成新的持有类；要往已有 `xxxKeyword` 类里追加字段，需要手动合并（同名类会被 `class-already-exists` 跳过）。
 - 富文本解析覆盖常见变量与 `IfUpgraded`/`InCombat`/`choose`，无法静态求值的运行时变量会保留变量名。

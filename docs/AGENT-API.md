@@ -1,0 +1,95 @@
+# Creation Studio Agent API 与 CLI
+
+创作台把同一组 Host 操作暴露给三种调用方：
+
+1. 浏览器面板；
+2. `mod_studio` Agent 工具；
+3. `mod-studio` CLI。
+
+三者共用 Host store、解析器、生成器和所有权清单，不会各自实现一套写入逻辑。
+
+## 1. Agent 工具
+
+工具名：`mod_studio`
+
+| action | 作用 | 是否写入 |
+| --- | --- | --- |
+| `status` | 当前工程、基础库、代码/草稿数量、CLI 路径 | 否 |
+| `open` | 挂载源码区（可选）并打开 mod 工程 | 只改创作台选择 |
+| `docs` | 列出工程文档 | 否 |
+| `parse` | 解析设计文本/文档为候选 | 否 |
+| `import` | 合并候选；`write=true` 才保存草稿 | 可选 |
+| `preview` | 生成文件清单、内容与诊断 | 否 |
+| `sync` | 默认 dry-run；`write=true` 才写 C#/本地化 | 可选 |
+| `localize` | 补全 zhs 本地化 | 是 |
+| `drafts` | 返回当前草稿 JSON | 否 |
+| `knowledge` | 读取内置知识库主题 | 否 |
+
+示例：
+
+```text
+mod_studio({ action: "parse", path: "docs/DESIGN.md", kinds: ["cards", "relics"] })
+mod_studio({ action: "import", path: "docs/DESIGN.md", write: true })
+mod_studio({ action: "preview", includeContent: false })
+mod_studio({ action: "sync", write: false })
+mod_studio({ action: "sync", write: true })
+```
+
+设计文档里的 DOCX/PDF 不会被解析成预设；请先用创作台「吸收」为 Markdown，或把正文粘贴到设计文档。
+
+## 2. CLI
+
+安装包提供 `mod-studio` 可执行文件（`bin/mod-studio.mjs`）。
+
+```bash
+# 首次：挂载源码并打开工程
+mod-studio open "D:\Projects\MyMod" --source "E:\Slay the Spire 2"
+
+mod-studio status
+mod-studio docs
+
+# 解析，不写
+mod-studio parse DESIGN.md --json
+
+# 导入草稿；--sync 继续写代码
+mod-studio import DESIGN.md --write --kinds cards,relics
+mod-studio import DESIGN.md --write --sync
+
+# 生成预览（--content 包含文件正文）
+mod-studio preview --json --content
+
+# 同步必须显式 --write
+mod-studio sync --write
+
+# 补全 zhs 本地化
+mod-studio localize
+```
+
+全局选项：
+
+- `--project <dir>`：先打开工程。
+- `--source <dir>`：先挂载只读游戏源码。
+- `--json`：机器可读输出。
+
+安全默认：
+
+- `import` 不带 `--write` 只解析。
+- `sync` 不带 `--write` 只预览。
+- 同步仍会检查 `.modstudio/manifest.json` 的所有权哈希；用户手改过的文件不会被覆盖。
+
+## 3. HTTP API
+
+浏览器使用 `POST /api/mod-studio`，`action` 与其他调用方一致。新增动作：
+
+- `parse-design`：`{ text, path, docUid, kinds }`
+- `import-presets`：`{ candidates }`
+- `preview-generation`：`{ drafts, includeContent }`
+
+`import-presets` 会保存草稿；`preview-generation` 和 `parse-design` 不写工程文件。
+
+## 4. 权限与边界
+
+- CLI 和 Agent 工具都不绕过创作台的所有权清单与冲突检查。
+- 源码区始终只读。
+- Agent 工具默认不写；`sync` 必须显式 `write=true`。
+- 复杂战斗逻辑仍可能生成 TODO；`preview` 的 diagnostics 会列出上下文不支持的语义动作。

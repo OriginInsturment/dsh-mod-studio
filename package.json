@@ -1,9 +1,9 @@
 {
   "name": "dsh-mod-studio",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "private": false,
   "type": "module",
-  "description": "Slay the Spire 2 Creation Studio: project-aware card, power, relic, potion, and enchantment libraries with game-style frames, upgrade diffs, keyword and dynamic-variable libraries, custom hover tips, structured presets, external design-doc import, a bundled knowledge base, and explicit code sync.",
+  "description": "Slay the Spire 2 Creation Studio: project-aware content libraries, design-document-to-preset parsing, a shared semantic code pipeline, an agent API and CLI, and explicit ownership-checked sync.",
   "keywords": [
     "deepseek",
     "harness",
@@ -24,12 +24,20 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
+    "./semantic": "./semantic.js",
+    "./design": "./design.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
+  },
+  "bin": {
+    "mod-studio": "./bin/mod-studio.mjs"
   },
   "files": [
     "index.js",
     "client.js",
+    "semantic.js",
+    "design.js",
+    "bin",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",

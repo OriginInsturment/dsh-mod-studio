@@ -150,6 +150,9 @@ window.__ModuleLoader__.load({
       'console.scanResult': 'Scanned {files} file(s)',
       'console.enumResult': 'Created {file}',
       'console.docResult': 'Read {path}',
+      'console.parseResult': 'Parsed {count} preset candidate(s)',
+      'console.importResult': 'Imported {count} preset(s), skipped {skipped}',
+      'console.previewResult': 'Previewed {count} generated file(s), {diagnostics} diagnostic(s)',
       'console.action.set-project': 'Open project',
       'console.action.clear-project': 'Remove project',
       'console.action.scan': 'Rescan project',
@@ -159,6 +162,9 @@ window.__ModuleLoader__.load({
       'console.action.create-enum': 'Create enum',
       'console.action.project-settings': 'Project settings',
       'console.action.read-doc': 'Read document',
+      'console.action.parse-design': 'Parse design document',
+      'console.action.import-presets': 'Import design presets',
+      'console.action.preview-generation': 'Preview generation',
       'nav.workspace': 'Workspace',
       'nav.content': 'Content',
       'nav.reference': 'Reference',
@@ -353,6 +359,27 @@ window.__ModuleLoader__.load({
       'design.fromFile': 'from file',
       'design.unsupported': 'This format is linked, not parsed.',
       'design.currentDocMissing': 'Select a design document first.',
+      'design.parse': 'Parse into presets',
+      'design.parseResult': 'Design parser',
+      'design.parseReview': 'Review candidates before importing; uncertain names and unsupported prose are reported.',
+      'design.parseAll': 'Select all',
+      'design.parseClear': 'Clear selection',
+      'design.parseImport': 'Import {count}',
+      'design.parsePreview': 'Preview generation',
+      'design.parseClose': 'Close',
+      'design.parseEmpty': 'No preset candidates were found. Use the documented headings, key/value lists or a table.',
+      'design.parseNoneSelected': 'Select at least one candidate.',
+      'design.parseImported': 'Imported {count} preset(s); skipped {skipped}.',
+      'design.parseGeneration': 'Generation pipeline',
+      'design.kind.character': 'Character', 'design.kind.cards': 'Cards', 'design.kind.relics': 'Relics',
+      'design.kind.powers': 'Powers', 'design.kind.potions': 'Potions', 'design.kind.events': 'Events',
+      'design.kind.enchantments': 'Enchantments',
+      'semantic.title': 'Semantic effects',
+      'semantic.hint': 'Advanced effects not covered by the structured fields. They are lowered into C# on Sync.',
+      'semantic.placeholder': 'heal 5\nmaxhp 3\ngold 20\npower Vulnerable 2 x1 AllEnemies',
+      'semantic.format': 'One effect per line: action amount [power] [xN] [target]. Supported: damage, block, draw, energy, stars, power, heal, maxhp, gold, losehp, forge, summon.',
+      'semantic.none': 'No advanced effects.',
+      'sync.diagnostics': 'Generation diagnostics',
       'card.globalFrame': 'Global card frame',
       'card.implemented': 'In code',
       'card.notImplemented': 'Draft only',
@@ -757,6 +784,9 @@ window.__ModuleLoader__.load({
       'console.scanResult': '扫描了 {files} 个文件',
       'console.enumResult': '已创建 {file}',
       'console.docResult': '读取 {path}',
+      'console.parseResult': '解析出 {count} 个预设候选',
+      'console.importResult': '导入 {count} 个预设，跳过 {skipped} 个',
+      'console.previewResult': '预览 {count} 个生成文件，{diagnostics} 条诊断',
       'console.action.set-project': '打开工程',
       'console.action.clear-project': '移除工程',
       'console.action.scan': '重新扫描',
@@ -765,6 +795,10 @@ window.__ModuleLoader__.load({
       'console.action.translate-localization': '翻译本地化',
       'console.action.create-enum': '创建 Enum',
       'console.action.project-settings': '工程设置',
+      'console.action.read-doc': '读取文档',
+      'console.action.parse-design': '解析设计文档',
+      'console.action.import-presets': '导入设计预设',
+      'console.action.preview-generation': '预览生成',
       'console.action.read-doc': '读取文档',
       'nav.workspace': '工作区',
       'nav.content': '内容',
@@ -960,6 +994,27 @@ window.__ModuleLoader__.load({
       'design.fromFile': '来自文件',
       'design.unsupported': '该格式仅登记引用，不解析正文。',
       'design.currentDocMissing': '请先选择一个设计文档。',
+      'design.parse': '解析为预设',
+      'design.parseResult': '设计解析器',
+      'design.parseReview': '导入前先复核候选；不确定的类名与无法生成的原句会明确提示。',
+      'design.parseAll': '全选',
+      'design.parseClear': '取消全选',
+      'design.parseImport': '导入 {count} 项',
+      'design.parsePreview': '预览生成',
+      'design.parseClose': '关闭',
+      'design.parseEmpty': '没有找到预设候选。请使用文档约定的标题、字段列表或表格格式。',
+      'design.parseNoneSelected': '请至少选择一个候选。',
+      'design.parseImported': '已导入 {count} 个预设；跳过 {skipped} 个。',
+      'design.parseGeneration': '生成管线',
+      'design.kind.character': '角色', 'design.kind.cards': '卡牌', 'design.kind.relics': '遗物',
+      'design.kind.powers': '状态', 'design.kind.potions': '药水', 'design.kind.events': '事件',
+      'design.kind.enchantments': '附魔',
+      'semantic.title': '语义效果',
+      'semantic.hint': '结构化字段没有覆盖的高级效果；同步时由语义管线降级为 C# 命令。',
+      'semantic.placeholder': 'heal 5\nmaxhp 3\ngold 20\npower Vulnerable 2 x1 AllEnemies',
+      'semantic.format': '每行一个效果：动作 数值 [状态] [x次数] [目标]。支持：damage、block、draw、energy、stars、power、heal、maxhp、gold、losehp、forge、summon。',
+      'semantic.none': '没有高级效果。',
+      'sync.diagnostics': '生成诊断',
       'card.globalFrame': '全局卡框',
       'card.implemented': '代码中已存在',
       'card.notImplemented': '仅草稿',
@@ -1555,7 +1610,7 @@ window.__ModuleLoader__.load({
 
     let ACTIVE_MEDIA = { energyIconPath: '', starIconPath: '' }
     let ACTIVE_PROJECT_ROOT = null
-    const PROJECT_ACTIONS = new Set(['save-drafts', 'sync', 'scan', 'assets', 'clear-project', 'read-doc', 'localize', 'create-enum', 'translate-localization'])
+    const PROJECT_ACTIONS = new Set(['save-drafts', 'sync', 'scan', 'assets', 'clear-project', 'read-doc', 'localize', 'create-enum', 'translate-localization', 'parse-design', 'import-presets', 'preview-generation'])
 
     // Serialize draft writes and retain the project/revision captured by each caller.
     function createDraftSaveQueue(send) {
@@ -2206,6 +2261,55 @@ window.__ModuleLoader__.load({
       return cleanRichText(String(raw || '').replace(/\{Amount\}/g, `[blue]${amount}[/blue]`))
     }
 
+    const SEMANTIC_ACTIONS = ['damage', 'block', 'draw', 'energy', 'stars', 'power', 'heal', 'maxhp', 'gold', 'losehp', 'forge', 'summon']
+    const SEMANTIC_ACTION_LABELS = {
+      damage: '伤害', block: '格挡', draw: '抽牌', energy: '能量', stars: '星星', power: '状态',
+      heal: '治疗', maxhp: '最大生命', gold: '金币', losehp: '失去生命', forge: '铸造', summon: '召唤',
+    }
+    const SEMANTIC_TARGETS = ['AnyEnemy', 'AllEnemies', 'RandomEnemy', 'AnyAlly', 'AllAllies', 'AnyPlayer', 'Self', 'None', 'TargetedNoCreature', 'Osty']
+
+    function semanticEffectsToText(effects) {
+      return (Array.isArray(effects) ? effects : []).map((effect) => {
+        const parts = [effect.action, effect.amount]
+        if (effect.power) parts.push(String(effect.power).replace(/Power$/, ''))
+        if (effect.times) parts.push(`x${effect.times}`)
+        if (effect.target) parts.push(effect.target)
+        return parts.join(' ')
+      }).join('\n')
+    }
+
+    function parseSemanticEffectText(text) {
+      const effects = []
+      for (const line of String(text || '').split('\n')) {
+        const clean = line.trim()
+        if (!clean || clean.startsWith('#')) continue
+        const parts = clean.split(/\s+/)
+        const action = String(parts[0] || '').toLowerCase()
+        if (!SEMANTIC_ACTIONS.includes(action)) continue
+        const amount = Math.max(0, Number(parts[1]) || 0)
+        if (amount <= 0) continue
+        let cursor = 2
+        let power = ''
+        if (action === 'power' && parts[cursor] && !/^x\d+$/i.test(parts[cursor]) && !SEMANTIC_TARGETS.includes(parts[cursor])) {
+          power = parts[cursor].replace(/Power$/, '')
+          cursor += 1
+        }
+        let times = 0
+        let target = ''
+        for (; cursor < parts.length; cursor += 1) {
+          const part = parts[cursor]
+          if (/^x\d+$/i.test(part)) times = Math.max(1, Number(part.slice(1)) || 1)
+          else if (SEMANTIC_TARGETS.includes(part)) target = part
+        }
+        const effect = { action, amount }
+        if (power) effect.power = `${power.replace(/Power$/, '')}Power`
+        if (times > 1) effect.times = times
+        effect.target = target || (action === 'damage' || action === 'power' ? 'AnyEnemy' : 'Self')
+        effects.push(effect)
+      }
+      return effects
+    }
+
     function normalizeCard(item) {
       const card = {
         ...newCard(), ...item,
@@ -2215,6 +2319,7 @@ window.__ModuleLoader__.load({
         upgradeKeywordsRemoved: Array.isArray(item.upgradeKeywordsRemoved) ? item.upgradeKeywordsRemoved : [],
         dynamicVars: Array.isArray(item.dynamicVars) ? item.dynamicVars : [],
         hoverTips: Array.isArray(item.hoverTips) ? item.hoverTips : [],
+        semanticEffects: Array.isArray(item.semanticEffects) ? item.semanticEffects : [],
         descriptionManual: item.descriptionManual === true,
       }
       delete card.descriptionPlain
@@ -2230,7 +2335,7 @@ window.__ModuleLoader__.load({
         hasAttack: true, damage: 6, hits: 1, upgradeDamage: 3,
         hasBlock: false, block: 0, upgradeBlock: 0,
         draw: 0, upgradeDraw: 0, energy: 0, upgradeEnergy: 0,
-        powers: [], keywords: [], upgradeKeywordsAdded: [], upgradeKeywordsRemoved: [], dynamicVars: [], hoverTips: [],
+        powers: [], keywords: [], upgradeKeywordsAdded: [], upgradeKeywordsRemoved: [], dynamicVars: [], hoverTips: [], semanticEffects: [],
         customText: '', portrait: '', frame: '', starter: false, starterCount: 1,
       }
     }
@@ -2239,7 +2344,7 @@ window.__ModuleLoader__.load({
       return {
         uid: uid(), enabled: true, className: 'NewRelic', title: '新遗物', description: '', descriptionManual: false,
         flavor: '', rarity: 'Common', pool: '', starter: false, shop: true,
-        effect: 'draw', value: 1, powerName: '', timing: 'turn-start', hoverTips: [], dynamicVars: [],
+        effect: 'draw', value: 1, powerName: '', timing: 'turn-start', hoverTips: [], dynamicVars: [], semanticEffects: [],
         icon: '', iconOutline: '', bigIcon: '',
       }
     }
@@ -2331,7 +2436,7 @@ window.__ModuleLoader__.load({
 
     function newSimple(kind) {
       const base = { uid: uid(), enabled: true, descriptionManual: false }
-      if (kind === 'potions') return { ...base, className: 'NewPotion', title: '新药水', description: '', rarity: 'Common', target: 'Self', usage: 'CombatOnly', cards: 0, energy: 0, heal: 0, icon: '', outline: '' }
+      if (kind === 'potions') return { ...base, className: 'NewPotion', title: '新药水', description: '', rarity: 'Common', target: 'Self', usage: 'CombatOnly', cards: 0, energy: 0, heal: 0, semanticEffects: [], icon: '', outline: '' }
       if (kind === 'events') return {
         ...base, descriptionManual: true, className: 'NewEvent', title: '新事件', description: '', act: 'Glory',
         backgroundMode: 'image', backgroundImage: '', backgroundScene: '', layoutScene: '',
@@ -2400,6 +2505,13 @@ window.__ModuleLoader__.load({
 
     const DESIGN_KINDS = ['overview', 'character', 'cards', 'relics', 'events', 'potions', 'powers', 'enchantments', 'legality', 'baseline', 'other']
     const DESIGN_STATUS = ['draft', 'review', 'approved']
+    const DESIGN_CONTENT_KINDS = ['character', 'cards', 'relics', 'powers', 'potions', 'events', 'enchantments']
+
+    function designKindLabel(t, kind) {
+      const key = `design.kind.${kind}`
+      const value = t(key)
+      return value === key ? String(kind || '') : value
+    }
 
     function designTemplate(kind) {
       const now = new Date().toISOString()
@@ -2565,6 +2677,12 @@ window.__ModuleLoader__.load({
           return data.file ? fill(t('console.enumResult'), { file: data.file }) : t('console.ok')
         case 'read-doc':
           return data.path ? fill(t('console.docResult'), { path: data.path }) : t('console.ok')
+        case 'parse-design':
+          return fill(t('console.parseResult'), { count: data.candidates ?? 0 })
+        case 'import-presets':
+          return fill(t('console.importResult'), { count: data.imported ?? 0, skipped: data.skipped ?? 0 })
+        case 'preview-generation':
+          return fill(t('console.previewResult'), { count: data.generated ?? 0, diagnostics: data.diagnostics ?? 0 })
         default:
           return t('console.ok')
       }
@@ -2577,6 +2695,8 @@ window.__ModuleLoader__.load({
       if (entry.action === 'translate-localization' && Array.isArray(data.fileList) && data.fileList.length) return data.fileList.join('\n')
       if (entry.action === 'sync' && Array.isArray(data.conflictList) && data.conflictList.length) return data.conflictList.join('\n')
       if (entry.action === 'create-enum' && Array.isArray(data.fields) && data.fields.length) return data.fields.join(', ')
+      if (entry.action === 'parse-design' && Array.isArray(data.candidateList) && data.candidateList.length) return data.candidateList.join('\n')
+      if (entry.action === 'preview-generation' && Array.isArray(data.fileList) && data.fileList.length) return data.fileList.join('\n')
       return data.detail || ''
     }
 
@@ -2599,6 +2719,9 @@ window.__ModuleLoader__.load({
       if (action === 'scan') return { filesScanned: result.scan?.filesScanned ?? 0 }
       if (action === 'create-enum') return { file: result.file, fields: (payload?.fields || []).map((field) => `${field.name}${field.value !== undefined && field.value !== '' ? ' = ' + field.value : ''}`) }
       if (action === 'read-doc') return { path: payload?.path }
+      if (action === 'parse-design') return { candidates: result.candidates?.length ?? 0, candidateList: (result.candidates || []).slice(0, 20).map((candidate) => `[${candidate.kind}] ${candidate.name} (${candidate.className})`) }
+      if (action === 'import-presets') return { imported: result.imported?.length ?? 0, skipped: result.skipped?.length ?? 0, detail: (result.imported || []).map((entry) => `${entry.kind}/${entry.className}`).join(', ') }
+      if (action === 'preview-generation') return { generated: result.totalGenerated ?? 0, diagnostics: result.diagnostics?.length ?? 0, fileList: (result.files || []).map((file) => file.path) }
       return {}
     }
 
@@ -2811,6 +2934,9 @@ window.__ModuleLoader__.load({
         h('span', null, `${t('sync.written')} ${report.written?.length ?? 0} · ${t('sync.updated')} ${report.updated?.length ?? 0} · ${t('sync.removed')} ${report.removed?.length ?? 0} · ${t('sync.conflicts')} ${report.conflicts?.length ?? 0}`),
         report.conflicts && report.conflicts.length > 0
           ? h('details', null, h('summary', null, t('sync.conflicts')), h('pre', { className: 'ms2-pre' }, report.conflicts.map((entry) => `${entry.path}: ${entry.reason}`).join('\n')))
+          : null,
+        report.diagnostics && report.diagnostics.length > 0
+          ? h('details', null, h('summary', null, t('sync.diagnostics')), h('pre', { className: 'ms2-pre' }, report.diagnostics.map((entry) => `${entry.level} ${entry.kind}/${entry.className || '-'}: ${entry.message}`).join('\n')))
           : null,
       )
     }
@@ -3337,18 +3463,26 @@ window.__ModuleLoader__.load({
     /* Design                                                             */
     /* ------------------------------------------------------------------ */
 
-    function DesignPage({ t, docs, project, drafts, onChange }) {
+    function DesignPage({ t, docs, project, drafts, onChange, onImported }) {
       const [selected, setSelected] = useState(null)
       const [preview, setPreview] = useState(false)
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState(null)
       const [externalPath, setExternalPath] = useState('')
+      const [parseResult, setParseResult] = useState(null)
+      const [selectedCandidates, setSelectedCandidates] = useState(() => new Set())
+      const [parseBusy, setParseBusy] = useState(false)
+      const [parseNotice, setParseNotice] = useState(null)
+      const [generation, setGeneration] = useState(null)
       useEffect(() => {
         if (selected && !docs.some((doc) => doc.uid === selected)) setSelected(null)
       }, [docs, selected])
       useEffect(() => {
         if (!selected && docs.length > 0) setSelected(docs[0].uid)
       }, [docs, selected])
+      useEffect(() => {
+        setParseResult(null); setGeneration(null); setParseNotice(null)
+      }, [selected])
       const current = docs.find((doc) => doc.uid === selected) || null
       const add = (kind) => {
         const doc = kind === 'baseline' ? baselineDoc(drafts, project) : designTemplate(kind)
@@ -3372,6 +3506,65 @@ window.__ModuleLoader__.load({
         onChange([copy, ...docs])
         setSelected(copy.uid)
       }
+      const parseCurrent = async () => {
+        if (!current || parseBusy) return
+        setParseBusy(true)
+        setParseNotice(null)
+        try {
+          const result = await api('parse-design', { text: current.content || '', path: current.sourcePath || '' })
+          setParseResult(result)
+          setSelectedCandidates(new Set((result.candidates || []).map((candidate) => candidate.id)))
+          setGeneration(null)
+          if ((result.candidates || []).length === 0) setParseNotice(t('design.parseEmpty'))
+        } catch (err) {
+          setParseNotice(err.message)
+        } finally {
+          setParseBusy(false)
+        }
+      }
+      const importSelected = async () => {
+        if (!parseResult || parseBusy) return
+        const candidates = (parseResult.candidates || []).filter((candidate) => selectedCandidates.has(candidate.id))
+        if (candidates.length === 0) {
+          setParseNotice(t('design.parseNoneSelected'))
+          return
+        }
+        setParseBusy(true)
+        setParseNotice(null)
+        try {
+          const result = await onImported(candidates)
+          setParseNotice(fill(t('design.parseImported'), { count: result.imported?.length ?? 0, skipped: result.skipped?.length ?? 0 }))
+          setParseResult(null)
+          setGeneration(null)
+        } catch (err) {
+          setParseNotice(err.message)
+        } finally {
+          setParseBusy(false)
+        }
+      }
+      const previewGeneration = async () => {
+        if (parseBusy) return
+        setParseBusy(true)
+        setParseNotice(null)
+        try {
+          const result = await api('preview-generation', { drafts, includeContent: false })
+          setGeneration(result)
+        } catch (err) {
+          setParseNotice(err.message)
+        } finally {
+          setParseBusy(false)
+        }
+      }
+      const toggleCandidate = (id) => {
+        setSelectedCandidates((previous) => {
+          const next = new Set(previous)
+          if (next.has(id)) next.delete(id)
+          else next.add(id)
+          return next
+        })
+      }
+      const allCandidates = parseResult?.candidates || []
+      const allSelected = allCandidates.length > 0 && allCandidates.every((candidate) => selectedCandidates.has(candidate.id))
       const importDoc = async (doc, mode) => {
         setBusy(true)
         setNotice(null)
@@ -3452,6 +3645,7 @@ window.__ModuleLoader__.load({
           hint: t('design.desc'),
           actions: h('div', { className: 'ms2-actionsRow' },
             h('button', { type: 'button', className: 'ms2-btn accent', onClick: () => add('overview') }, h(Icon, { name: 'plus', size: 14 }), t('design.create')),
+            h('button', { type: 'button', className: 'ms2-btn', onClick: parseCurrent, disabled: parseBusy || !current }, h(Icon, { name: 'wand', size: 14 }), t('design.parse')),
             h('button', { type: 'button', className: 'ms2-btn', onClick: () => add('legality') }, '合法性'),
             h('button', { type: 'button', className: 'ms2-btn', onClick: () => add('baseline') }, h(Icon, { name: 'gauge', size: 14 }), t('design.baseline')),
           ),
@@ -3495,6 +3689,39 @@ window.__ModuleLoader__.load({
           ),
           notice ? h('p', { className: 'ms2-noticeInline' }, notice) : null,
         ),
+        parseResult ? h('div', { className: 'ms2-card ms2-parsePanel' },
+          h('div', { className: 'ms2-cardTitle' },
+            h(Icon, { name: 'wand', size: 16 }),
+            t('design.parseResult'),
+            h('span', { className: 'ms2-pill muted' }, `${allCandidates.length}`),
+            h('span', { className: 'ms2-hint' }, t('design.parseReview')),
+          ),
+          h('div', { className: 'ms2-actionsRow' },
+            h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => setSelectedCandidates(new Set(allSelected ? [] : allCandidates.map((candidate) => candidate.id))) }, allSelected ? t('design.parseClear') : t('design.parseAll')),
+            h('button', { type: 'button', className: 'ms2-btn accent', disabled: parseBusy || selectedCandidates.size === 0, onClick: importSelected }, h(Icon, { name: 'download', size: 13 }), fill(t('design.parseImport'), { count: selectedCandidates.size })),
+            h('button', { type: 'button', className: 'ms2-btn', disabled: parseBusy, onClick: previewGeneration }, h(Icon, { name: 'code', size: 13 }), t('design.parsePreview')),
+            h('button', { type: 'button', className: 'ms2-btn', disabled: parseBusy, onClick: () => { setParseResult(null); setGeneration(null) } }, t('design.parseClose')),
+          ),
+          h('div', { className: 'ms2-parseList' }, allCandidates.map((candidate) => h('label', { key: candidate.id, className: `ms2-parseRow${selectedCandidates.has(candidate.id) ? ' is-selected' : ''}` },
+            h('input', { type: 'checkbox', checked: selectedCandidates.has(candidate.id), onChange: () => toggleCandidate(candidate.id) }),
+            h('div', { className: 'ms2-parseMain' },
+              h('div', { className: 'ms2-parseHead' },
+                h('strong', null, candidate.name),
+                h('code', null, candidate.className),
+                h('span', { className: 'ms2-kindBadge' }, designKindLabel(t, candidate.kind)),
+                h('span', { className: 'ms2-pill muted' }, `${Math.round((candidate.confidence || 0) * 100)}%`),
+              ),
+              h('p', { className: 'ms2-hint' }, (candidate.effectSummary || []).join('；')),
+              (candidate.warnings || []).length ? h('div', { className: 'ms2-parseWarnings' }, candidate.warnings.map((warning, index) => h('span', { key: index }, warning))) : null,
+            ),
+          ))),
+          generation ? h('div', { className: 'ms2-parseGeneration' },
+            h('div', { className: 'ms2-cardTitle' }, h(Icon, { name: 'code', size: 15 }), t('design.parseGeneration'), h('span', { className: 'ms2-pill muted' }, `${generation.totalGenerated || 0}`)),
+            (generation.diagnostics || []).length ? h('div', { className: 'ms2-parseWarnings' }, generation.diagnostics.slice(0, 12).map((entry, index) => h('span', { key: index, className: `level-${entry.level}` }, `${entry.level} · ${entry.kind}: ${entry.message}`))) : null,
+            h('pre', { className: 'ms2-pre' }, (generation.files || []).map((file) => `${file.path} (${file.bytes} B)`).join('\n') || t('sync.none')),
+          ) : null,
+        ) : null,
+        parseNotice ? h('p', { className: 'ms2-noticeInline' }, parseNotice) : null,
         h('div', { className: 'ms2-split' },
           h('div', { className: 'ms2-list' },
             docs.length === 0
@@ -3773,6 +4000,8 @@ window.__ModuleLoader__.load({
       const set = (patch) => setDraft({ ...draft, ...patch })
       const [picker, setPicker] = useState(null)
       const [previewUpgraded, setPreviewUpgraded] = useState(false)
+      const [semanticText, setSemanticText] = useState(() => semanticEffectsToText(draft.semanticEffects))
+      useEffect(() => { setSemanticText(semanticEffectsToText(draft.semanticEffects)) }, [draft.uid])
       const powerOptions = useMemo(() => {
         const names = new Set(COMMON_POWERS)
         for (const power of project.powers || []) names.add(power.className)
@@ -3953,6 +4182,20 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'ms2-btn tiny', onClick: () => onNewPower?.() }, h(Icon, { name: 'wand', size: 13 }), t('card.addPowerInline')),
               ),
               h('p', { className: 'ms2-hint' }, t('card.addPowerInlineHint')),
+            ),
+            h('div', { className: 'ms2-section' },
+              h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'wand', size: 15 }), t('semantic.title')),
+              h('p', { className: 'ms2-hint' }, t('semantic.hint')),
+              h('textarea', {
+                className: 'ms2-input ms2-textarea ms2-descText', rows: 4, value: semanticText,
+                placeholder: t('semantic.placeholder'),
+                onChange: (event) => setSemanticText(event.target.value),
+                onBlur: () => set({ semanticEffects: parseSemanticEffectText(semanticText) }),
+              }),
+              h('p', { className: 'ms2-hint' }, t('semantic.format')),
+              (draft.semanticEffects || []).length
+                ? h('div', { className: 'ms2-keywordChips' }, draft.semanticEffects.map((effect, index) => h('span', { key: index, className: 'ms2-chip is-active' }, `${SEMANTIC_ACTION_LABELS[effect.action] || effect.action} ${effect.amount}${effect.power ? ` · ${effect.power}` : ''}`)))
+                : h('p', { className: 'ms2-hint' }, t('semantic.none')),
             ),
             h('div', { className: 'ms2-section' },
               h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'scroll', size: 15 }), t('card.keywords')),
@@ -4809,6 +5052,8 @@ window.__ModuleLoader__.load({
       const generated = generateRelicDescription(draft)
       const description = draft.descriptionManual ? draft.description : generated
       const set = (patch) => setDraft({ ...draft, ...patch })
+      const [semanticText, setSemanticText] = useState(() => semanticEffectsToText(draft.semanticEffects))
+      useEffect(() => { setSemanticText(semanticEffectsToText(draft.semanticEffects)) }, [draft.uid])
       const variableOptions = useMemo(() => {
         const map = new Map()
         for (const variable of project.keywordLibrary?.variables || []) {
@@ -4846,6 +5091,17 @@ window.__ModuleLoader__.load({
               h(FieldRow, { label: t('relic.value') }, h(NumberInput, { min: 1, value: draft.value ?? 1, onChange: (event) => set({ value: Number(event.target.value) }) })),
               h(FieldRow, { label: t('relic.timing') }, h(SelectInput, { value: draft.timing, options: ['turn-start', 'combat-victory', 'pickup'], labels: TIMING_LABEL, onChange: (event) => set({ timing: event.target.value }) })),
               draft.effect === 'power' ? h(FieldRow, { label: t('relic.powerName') }, h(SelectInput, { value: draft.powerName || '', options: powerOptions, labels: Object.fromEntries(powerOptions.map((name) => [name, `${powerMeta(name).label} (${name})`])), onChange: (event) => set({ powerName: event.target.value }) })) : null,
+            ),
+            h('div', { className: 'ms2-section' },
+              h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'wand', size: 15 }), t('semantic.title')),
+              h('p', { className: 'ms2-hint' }, t('semantic.hint')),
+              h('textarea', {
+                className: 'ms2-input ms2-textarea ms2-descText', rows: 3, value: semanticText,
+                placeholder: t('semantic.placeholder'),
+                onChange: (event) => setSemanticText(event.target.value),
+                onBlur: () => set({ semanticEffects: parseSemanticEffectText(semanticText) }),
+              }),
+              h('p', { className: 'ms2-hint' }, t('semantic.format')),
             ),
             h('div', { className: 'ms2-section' },
               h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'eye', size: 15 }), t('card.hoverTips')),
@@ -5114,6 +5370,8 @@ window.__ModuleLoader__.load({
       const set = (patch) => setDraft({ ...draft, ...patch })
       const generated = generatePotionDescription(draft)
       const description = draft.descriptionManual === true ? draft.description : (draft.description || generated)
+      const [semanticText, setSemanticText] = useState(() => semanticEffectsToText(draft.semanticEffects))
+      useEffect(() => { setSemanticText(semanticEffectsToText(draft.semanticEffects)) }, [draft.uid])
       return h('div', { className: 'ms2-presetGrid' },
         h('div', { className: 'ms2-presetMain' },
           h('div', { className: 'ms2-card ms2-form' },
@@ -5132,6 +5390,17 @@ window.__ModuleLoader__.load({
                 h(FieldRow, { label: t('potion.energy') }, h(NumberInput, { value: draft.energy ?? 0, onChange: (event) => set({ energy: Number(event.target.value) }) })),
                 h(FieldRow, { label: t('potion.heal') }, h(NumberInput, { value: draft.heal ?? 0, onChange: (event) => set({ heal: Number(event.target.value) }) })),
               ),
+            ),
+            h('div', { className: 'ms2-section' },
+              h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'wand', size: 15 }), t('semantic.title')),
+              h('p', { className: 'ms2-hint' }, t('semantic.hint')),
+              h('textarea', {
+                className: 'ms2-input ms2-textarea ms2-descText', rows: 3, value: semanticText,
+                placeholder: t('semantic.placeholder'),
+                onChange: (event) => setSemanticText(event.target.value),
+                onBlur: () => set({ semanticEffects: parseSemanticEffectText(semanticText) }),
+              }),
+              h('p', { className: 'ms2-hint' }, t('semantic.format')),
             ),
             h('div', { className: 'ms2-section' },
               h('div', { className: 'ms2-sectionTitle' }, h(Icon, { name: 'image', size: 15 }), t('potion.icon')),
@@ -6158,12 +6427,30 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const importDesignPresets = async (candidates) => {
+        const epoch = projectEpoch.current
+        await flushDrafts()
+        const result = await api('import-presets', {
+          candidates,
+          drafts: latestDrafts.current,
+          projectRoot: projectRoot.current,
+        })
+        if (!mounted.current || epoch !== projectEpoch.current) return result
+        latestDrafts.current = result.drafts
+        revision.current += 1
+        setDrafts(result.drafts)
+        dirtyRef.current = false
+        setDirty(false)
+        setSaveState('saved')
+        return result
+      }
+
       const renderTab = () => {
         if (!state || !state.project) return null
         if (tab === 'source') return h(SourceAreaPage, { t, status: source, pickDirectory, onStatus: (next) => { setSource(next); if (state.project) loadState() } })
         if (tab === 'tips') return h(HoverTipsPage, { t, project: state.project, drafts, onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })) })
         if (tab === 'overview') return h(OverviewPage, { t, state, drafts, onSaveSettings: async (settings) => { const next = await api('project-settings', settings); setState(next) }, onCreateEnum: () => setEnumOpen(true) })
-        if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: typeof items === 'function' ? items(previous.design || []) : items })) })
+        if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onImported: importDesignPresets, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: typeof items === 'function' ? items(previous.design || []) : items })) })
         if (tab === 'character') return h(CharacterPage, { t, character: drafts.character, project: state.project, state, onChange: (value) => updateDrafts((previous) => ({ ...previous, character: value })) })
         if (tab === 'cards') return h(CardsPage, {
           t, drafts, presets: cardArchetypes(t), project: state.project, state, images, settings: drafts.settings || {},
@@ -6650,6 +6937,21 @@ window.__ModuleLoader__.load({
 .ms2-externalDoc .ms2-input{flex:1;min-width:180px;}
 .ms2-externalDoc .ms2-icon{color:var(--dsw-alias-label-secondary);}
 .ms2-noticeInline{font-size:11.5px;color:var(--dsw-alias-state-success-primary);margin:0;}
+.ms2-parsePanel{flex:0 0 auto;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:9px;}
+.ms2-parsePanel .ms2-cardTitle{justify-content:flex-start;gap:8px;flex-wrap:wrap;}
+.ms2-parseList{display:flex;flex-direction:column;gap:5px;}
+.ms2-parseRow{display:flex;align-items:flex-start;gap:9px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-base);cursor:pointer;}
+.ms2-parseRow.is-selected{border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,var(--dsw-alias-bg-base));}
+.ms2-parseRow input{margin-top:3px;}
+.ms2-parseMain{min-width:0;flex:1;display:flex;flex-direction:column;gap:3px;}
+.ms2-parseHead{display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+.ms2-parseHead code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--dsw-alias-label-secondary);}
+.ms2-parseHead .ms2-kindBadge{font-size:10.5px;}
+.ms2-parseRow .ms2-hint{margin:0;}
+.ms2-parseWarnings{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--dsw-alias-state-warning-primary,var(--dsw-alias-label-secondary));}
+.ms2-parseWarnings .level-error{color:var(--dsw-alias-state-error-primary);}
+.ms2-parseGeneration{border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px;display:flex;flex-direction:column;gap:6px;}
+.ms2-parseGeneration .ms2-pre{max-height:180px;overflow:auto;margin:0;}
 .ms2-docTools{display:flex;gap:6px;justify-content:flex-end;}
 .ms2-knowledge{display:flex;gap:14px;flex:1 1 auto;min-height:0;}
 .ms2-knowledgeNav{flex:0 0 230px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1);padding:12px 10px;overflow:auto;}
