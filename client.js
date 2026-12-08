@@ -52,11 +52,14 @@ window.__ModuleLoader__.load({
       'quick.translating': 'Translating localization… this may take a minute',
       'quick.translateDone': '{translated} translated, {skipped} skipped, {failed} failed',
       'quick.enum': 'Create enum',
-      'quick.manager': 'Create event manager',
       'quick.done': 'Done',
-      'quick.promptEnumName': 'Enum name (e.g. MyModDamageType)',
-      'quick.promptEnumValues': 'Enum values, comma separated',
-      'quick.promptManagerName': 'Event manager class name (e.g. CombatEventManager)',
+      'enum.name': 'Enum class name',
+      'enum.fields': 'Fields and values',
+      'enum.fieldName': 'Field name',
+      'enum.fieldValue': 'Value (optional)',
+      'enum.addField': 'Add field',
+      'enum.hint': 'Explicit values are optional. Only integers and hex literals are accepted; otherwise the field is auto-numbered.',
+      'enum.needField': 'Add at least one enum field.',
       'quick.docs': 'Project docs',
       'quick.docEmpty': 'No .md/.txt docs found.',
       'tab.overview': 'Overview',
@@ -130,6 +133,32 @@ window.__ModuleLoader__.load({
       'tab.code': 'Code map',
       'tab.knowledge': 'Knowledge',
       'tab.more': 'More',
+      'tab.console': 'Console',
+      'console.hint': 'Actions performed by Creation Studio and whether they succeeded.',
+      'console.empty': 'No console entries yet.',
+      'console.clear': 'Clear console',
+      'console.all': 'All entries',
+      'console.success': 'Success',
+      'console.error': 'Error',
+      'console.ok': 'Completed',
+      'console.failed': 'Failed',
+      'console.localizeResult': 'Filled {count} localization file(s)',
+      'console.translateResult': '{translated} translated · {skipped} skipped · {failed} failed',
+      'console.syncResult': '{written} written · {updated} updated · {removed} removed · {conflicts} conflicts',
+      'console.settingsResult': 'Base library: {library} · {count} external dependency(ies)',
+      'console.projectResult': 'Opened project {id}',
+      'console.scanResult': 'Scanned {files} file(s)',
+      'console.enumResult': 'Created {file}',
+      'console.docResult': 'Read {path}',
+      'console.action.set-project': 'Open project',
+      'console.action.clear-project': 'Remove project',
+      'console.action.scan': 'Rescan project',
+      'console.action.sync': 'Sync code',
+      'console.action.localize': 'Fill localization',
+      'console.action.translate-localization': 'Translate localization',
+      'console.action.create-enum': 'Create enum',
+      'console.action.project-settings': 'Project settings',
+      'console.action.read-doc': 'Read document',
       'nav.workspace': 'Workspace',
       'nav.content': 'Content',
       'nav.reference': 'Reference',
@@ -615,11 +644,14 @@ window.__ModuleLoader__.load({
       'quick.translating': '正在翻译本地化…可能需要一分钟',
       'quick.translateDone': '已翻译 {translated} 条，跳过 {skipped} 条，失败 {failed} 条',
       'quick.enum': '创建 Enum',
-      'quick.manager': '创建事件管理器',
       'quick.done': '完成',
-      'quick.promptEnumName': 'Enum 名称（例如 MyModDamageType）',
-      'quick.promptEnumValues': '枚举值，用逗号分隔',
-      'quick.promptManagerName': '事件管理器类名（例如 CombatEventManager）',
+      'enum.name': 'Enum 类名',
+      'enum.fields': '字段与值',
+      'enum.fieldName': '字段名',
+      'enum.fieldValue': '值（可选）',
+      'enum.addField': '添加字段',
+      'enum.hint': '值可留空自动编号；填写时只接受整数或十六进制字面量。',
+      'enum.needField': '至少需要一个枚举字段。',
       'quick.docs': '工程文档',
       'quick.docEmpty': '没有找到 .md/.txt 文档。',
       'tab.overview': '概览',
@@ -693,6 +725,32 @@ window.__ModuleLoader__.load({
       'tab.code': '代码结构',
       'tab.knowledge': '知识库',
       'tab.more': '更多',
+      'tab.console': '控制台',
+      'console.hint': '记录创作台执行过的操作和处理结果。',
+      'console.empty': '还没有控制台记录。',
+      'console.clear': '清空控制台',
+      'console.all': '全部记录',
+      'console.success': '成功',
+      'console.error': '失败',
+      'console.ok': '完成',
+      'console.failed': '失败',
+      'console.localizeResult': '补全了 {count} 个本地化文件',
+      'console.translateResult': '翻译 {translated} 条 · 跳过 {skipped} 条 · 失败 {failed} 条',
+      'console.syncResult': '写入 {written} · 更新 {updated} · 删除 {removed} · 冲突 {conflicts}',
+      'console.settingsResult': '基础库：{library} · 外部依赖 {count} 个',
+      'console.projectResult': '已打开工程 {id}',
+      'console.scanResult': '扫描了 {files} 个文件',
+      'console.enumResult': '已创建 {file}',
+      'console.docResult': '读取 {path}',
+      'console.action.set-project': '打开工程',
+      'console.action.clear-project': '移除工程',
+      'console.action.scan': '重新扫描',
+      'console.action.sync': '同步代码',
+      'console.action.localize': '补全本地化',
+      'console.action.translate-localization': '翻译本地化',
+      'console.action.create-enum': '创建 Enum',
+      'console.action.project-settings': '工程设置',
+      'console.action.read-doc': '读取文档',
       'nav.workspace': '工作区',
       'nav.content': '内容',
       'nav.reference': '参考',
@@ -1462,7 +1520,7 @@ window.__ModuleLoader__.load({
 
     let ACTIVE_MEDIA = { energyIconPath: '', starIconPath: '' }
     let ACTIVE_PROJECT_ROOT = null
-    const PROJECT_ACTIONS = new Set(['save-drafts', 'sync', 'scan', 'assets', 'clear-project', 'read-doc', 'localize', 'create-enum', 'create-manager', 'translate-localization'])
+    const PROJECT_ACTIONS = new Set(['save-drafts', 'sync', 'scan', 'assets', 'clear-project', 'read-doc', 'localize', 'create-enum', 'translate-localization'])
 
     // Serialize draft writes and retain the project/revision captured by each caller.
     function createDraftSaveQueue(send) {
@@ -1822,6 +1880,53 @@ window.__ModuleLoader__.load({
             h('button', { type: 'button', className: 'ms2-iconBtn', onClick: onClose, title: 'ESC' }, h(Icon, { name: 'close', size: 15 })),
           ),
           h('div', { className: 'ms2-modalBody' }, children),
+        ),
+      )
+    }
+
+    function EnumModal({ t, onClose, onCreated }) {
+      const [name, setName] = useState('NewEnum')
+      const [fields, setFields] = useState([{ uid: uid(), name: 'First', value: '' }])
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState(null)
+      const updateField = (index, patch) => setFields((current) => current.map((field, fieldIndex) => fieldIndex === index ? { ...field, ...patch } : field))
+      const addField = () => setFields((current) => [...current, { uid: uid(), name: '', value: '' }])
+      const removeField = (index) => setFields((current) => current.filter((_, fieldIndex) => fieldIndex !== index))
+      const save = async () => {
+        if (!isValidClass(name)) { setError(t('card.invalidClass')); return }
+        if (fields.length === 0) { setError(t('enum.needField')); return }
+        setBusy(true)
+        setError(null)
+        try {
+          const result = await api('create-enum', { name, fields: fields.map((field) => ({ name: field.name, value: field.value })) })
+          onCreated?.(result)
+          onClose()
+        } catch (err) {
+          setError(err.message)
+        } finally {
+          setBusy(false)
+        }
+      }
+      return h(Modal, { title: t('quick.enum'), onClose, wide: true },
+        h('div', { className: 'ms2-form' },
+          h('div', { className: 'ms2-fields' },
+            h(FieldRow, { label: t('enum.name') }, h(TextInput, { value: name, onChange: (event) => setName(event.target.value), placeholder: 'MyEnum' })),
+          ),
+          h('div', { className: 'ms2-sectionTitle' }, t('enum.fields')),
+          h('div', { className: 'ms2-enumFields' }, fields.map((field, index) => h('div', { key: field.uid, className: 'ms2-enumRow' },
+            h(TextInput, { value: field.name, placeholder: t('enum.fieldName'), onChange: (event) => updateField(index, { name: event.target.value }) }),
+            h(TextInput, { value: field.value, placeholder: t('enum.fieldValue'), onChange: (event) => updateField(index, { value: event.target.value }) }),
+            h('button', { type: 'button', className: 'ms2-iconBtn danger', title: t('collection.delete'), disabled: fields.length <= 1, onClick: () => removeField(index) }, h(Icon, { name: 'trash', size: 13 })),
+          ))),
+          h('div', { className: 'ms2-actionsRow' },
+            h('button', { type: 'button', className: 'ms2-btn tiny', onClick: addField }, h(Icon, { name: 'plus', size: 12 }), t('enum.addField')),
+          ),
+          h('p', { className: 'ms2-hint' }, t('enum.hint')),
+          error ? h('p', { className: 'ms2-errorText' }, error) : null,
+          h('div', { className: 'ms2-formActions' },
+            h('button', { type: 'button', className: 'ms2-btn', onClick: onClose, disabled: busy }, t('common.cancel')),
+            h('button', { type: 'button', className: 'ms2-btn accent', onClick: save, disabled: busy || !isValidClass(name) }, h(Icon, { name: 'save', size: 14 }), t('quick.enum')),
+          ),
         ),
       )
     }
@@ -2350,6 +2455,118 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const CONSOLE_STORAGE_KEY = 'mod-studio.console.v1'
+    const CONSOLE_LIMIT = 300
+    const CONSOLE_IGNORED_ACTIONS = new Set(['state', 'assets', 'source-state', 'source-list', 'source-file', 'source-search', 'source-read', 'save-drafts', 'knowledge'])
+    let consoleLogCache = null
+    const consoleLogListeners = new Set()
+
+    function readConsoleLogs() {
+      if (consoleLogCache) return consoleLogCache
+      try {
+        const parsed = JSON.parse(localStorage.getItem(CONSOLE_STORAGE_KEY) || '[]')
+        consoleLogCache = Array.isArray(parsed) ? parsed.slice(0, CONSOLE_LIMIT) : []
+      } catch {
+        consoleLogCache = []
+      }
+      return consoleLogCache
+    }
+
+    function persistConsoleLogs(logs) {
+      consoleLogCache = logs.slice(0, CONSOLE_LIMIT)
+      try { localStorage.setItem(CONSOLE_STORAGE_KEY, JSON.stringify(consoleLogCache)) } catch {}
+      for (const listener of consoleLogListeners) listener(consoleLogCache)
+    }
+
+    function appendConsoleLog(action, level, data) {
+      if (!action || CONSOLE_IGNORED_ACTIONS.has(action)) return
+      const entry = {
+        id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        at: new Date().toISOString(),
+        action,
+        level,
+        data: data || {},
+      }
+      persistConsoleLogs([entry, ...readConsoleLogs()])
+    }
+
+    function clearConsoleLogs() {
+      persistConsoleLogs([])
+    }
+
+    function useConsoleLogs() {
+      const [logs, setLogs] = useState(() => readConsoleLogs())
+      useEffect(() => {
+        consoleLogListeners.add(setLogs)
+        setLogs(readConsoleLogs())
+        return () => consoleLogListeners.delete(setLogs)
+      }, [])
+      return logs
+    }
+
+    function consoleActionLabel(t, action) {
+      const key = `console.action.${action}`
+      const value = t(key)
+      return value === key ? action : value
+    }
+
+    function consoleSummary(t, entry) {
+      const data = entry.data || {}
+      if (entry.level === 'error') return data.error || t('console.failed')
+      switch (entry.action) {
+        case 'localize':
+          return fill(t('console.localizeResult'), { count: data.files ?? 0 })
+        case 'translate-localization':
+          return fill(t('console.translateResult'), { translated: data.translated ?? 0, skipped: data.skipped ?? 0, failed: data.failed ?? 0 })
+        case 'sync':
+          return fill(t('console.syncResult'), { written: data.written ?? 0, updated: data.updated ?? 0, removed: data.removed ?? 0, conflicts: data.conflicts ?? 0 })
+        case 'project-settings':
+          return fill(t('console.settingsResult'), { library: data.library || 'none', count: data.dependencies ?? 0 })
+        case 'set-project':
+          return data.projectId ? fill(t('console.projectResult'), { id: data.projectId }) : t('console.ok')
+        case 'scan':
+          return fill(t('console.scanResult'), { files: data.filesScanned ?? 0 })
+        case 'create-enum':
+          return data.file ? fill(t('console.enumResult'), { file: data.file }) : t('console.ok')
+        case 'read-doc':
+          return data.path ? fill(t('console.docResult'), { path: data.path }) : t('console.ok')
+        default:
+          return t('console.ok')
+      }
+    }
+
+    function consoleDetail(entry) {
+      const data = entry.data || {}
+      if (entry.level === 'error') return data.code ? `${data.code}: ${data.error}` : data.error
+      if (entry.action === 'localize' && Array.isArray(data.fileList) && data.fileList.length) return data.fileList.join('\n')
+      if (entry.action === 'translate-localization' && Array.isArray(data.fileList) && data.fileList.length) return data.fileList.join('\n')
+      if (entry.action === 'sync' && Array.isArray(data.conflictList) && data.conflictList.length) return data.conflictList.join('\n')
+      if (entry.action === 'create-enum' && Array.isArray(data.fields) && data.fields.length) return data.fields.join(', ')
+      return data.detail || ''
+    }
+
+    function consoleActionData(action, body, payload) {
+      const result = body || {}
+      if (action === 'localize') return { files: result.files?.length ?? 0, fileList: result.files || [] }
+      if (action === 'translate-localization') return { translated: result.translated ?? 0, skipped: result.skipped ?? 0, failed: result.failed ?? 0, fileList: (result.files || []).map((file) => file.name) }
+      if (action === 'sync') {
+        const report = result.report || {}
+        return {
+          written: report.written?.length ?? 0,
+          updated: report.updated?.length ?? 0,
+          removed: report.removed?.length ?? 0,
+          conflicts: report.conflicts?.length ?? 0,
+          conflictList: (report.conflicts || []).slice(0, 20).map((entry) => `${entry.path || ''}: ${entry.reason || ''}`),
+        }
+      }
+      if (action === 'project-settings') return { library: result.project?.library, dependencies: result.project?.externalDependencies?.length ?? 0 }
+      if (action === 'set-project') return { projectId: result.project?.modId || result.project?.modName }
+      if (action === 'scan') return { filesScanned: result.scan?.filesScanned ?? 0 }
+      if (action === 'create-enum') return { file: result.file, fields: (payload?.fields || []).map((field) => `${field.name}${field.value !== undefined && field.value !== '' ? ' = ' + field.value : ''}`) }
+      if (action === 'read-doc') return { path: payload?.path }
+      return {}
+    }
+
     class ApiError extends Error {
       constructor(message, code, status) {
         super(message)
@@ -2369,6 +2586,7 @@ window.__ModuleLoader__.load({
           body: JSON.stringify({ action, ...(PROJECT_ACTIONS.has(action) ? { projectRoot: ACTIVE_PROJECT_ROOT } : {}), ...(payload || {}) }),
         })
       } catch (error) {
+        appendConsoleLog(action, 'error', { error: error?.message || 'Network request failed.', code: 'network' })
         throw new ApiError(error?.message || 'Network request failed.', 'network', 0)
       }
       let body = null
@@ -2378,8 +2596,12 @@ window.__ModuleLoader__.load({
         body = null
       }
       if (!response.ok || !body || body.ok === false) {
-        throw new ApiError(body?.error?.message || `HTTP ${response.status}`, body?.error?.code || 'http', response.status)
+        const message = body?.error?.message || `HTTP ${response.status}`
+        const code = body?.error?.code || 'http'
+        appendConsoleLog(action, 'error', { error: message, code })
+        throw new ApiError(message, code, response.status)
       }
+      appendConsoleLog(action, 'success', consoleActionData(action, body, payload))
       return body
     }
 
@@ -2918,7 +3140,7 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function OverviewPage({ t, state, drafts, onSaveSettings }) {
+    function OverviewPage({ t, state, drafts, onSaveSettings, onCreateEnum }) {
       const project = state.project || {}
       const scan = state.scan || {}
       const counts = scan.counts || {}
@@ -2940,18 +3162,7 @@ window.__ModuleLoader__.load({
         }
       }
       const fillLocalization = () => quick('localize', { drafts }, t('quick.localize'))
-      const createEnum = () => {
-        const name = window.prompt(t('quick.promptEnumName'))
-        if (!name) return
-        const values = window.prompt(t('quick.promptEnumValues'))
-        if (!values) return
-        quick('create-enum', { name, values: values.split(',') }, t('quick.enum'))
-      }
-      const createManager = () => {
-        const name = window.prompt(t('quick.promptManagerName'))
-        if (!name) return
-        quick('create-manager', { name }, t('quick.manager'))
-      }
+      const createEnum = () => onCreateEnum?.()
       const translateLocalization = async () => {
         setQuickBusy(true)
         setQuickMessage(t('quick.translating'))
@@ -3069,7 +3280,6 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'ms2-btn', disabled: quickBusy, onClick: fillLocalization }, h(Icon, { name: 'scroll', size: 14 }), t('quick.localize')),
               h('button', { type: 'button', className: 'ms2-btn', disabled: quickBusy, onClick: translateLocalization }, h(Icon, { name: 'download', size: 14 }), t('quick.translate')),
               h('button', { type: 'button', className: 'ms2-btn', disabled: quickBusy, onClick: createEnum }, h(Icon, { name: 'code', size: 14 }), t('quick.enum')),
-              h('button', { type: 'button', className: 'ms2-btn', disabled: quickBusy, onClick: createManager }, h(Icon, { name: 'power', size: 14 }), t('quick.manager')),
             ),
             quickMessage ? h('p', { className: 'ms2-hint' }, quickMessage) : null,
             h('h4', { className: 'ms2-quickSub' }, t('quick.docs')),
@@ -5516,6 +5726,39 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function ConsolePage({ t }) {
+      const logs = useConsoleLogs()
+      const [filter, setFilter] = useState('all')
+      const filtered = useMemo(() => logs.filter((entry) => filter === 'all' || entry.level === filter), [logs, filter])
+      return h('div', { className: 'ms2-page' },
+        h(PageHeader, {
+          t, title: t('tab.console'), hint: t('console.hint'),
+          actions: h('div', { className: 'ms2-toolbar compact' },
+            h(SelectInput, {
+              value: filter,
+              options: ['all', 'success', 'error'],
+              labels: { all: t('console.all'), success: t('console.success'), error: t('console.error') },
+              onChange: (event) => setFilter(event.target.value),
+            }),
+            h('button', { type: 'button', className: 'ms2-btn', onClick: clearConsoleLogs }, h(Icon, { name: 'trash', size: 14 }), t('console.clear')),
+          ),
+        }),
+        h('div', { className: 'ms2-console' },
+          filtered.length === 0
+            ? h(Empty, { t }, t('console.empty'))
+            : filtered.map((entry) => h('div', { key: entry.id, className: `ms2-consoleRow level-${entry.level}` },
+              h('div', { className: 'ms2-consoleMeta' },
+                h('span', { className: `ms2-consoleLevel level-${entry.level}` }, entry.level === 'error' ? t('console.error') : t('console.success')),
+                h('strong', null, consoleActionLabel(t, entry.action)),
+                h('time', null, formatTime(entry.at)),
+              ),
+              h('p', { className: 'ms2-consoleSummary' }, consoleSummary(t, entry)),
+              consoleDetail(entry) ? h('pre', { className: 'ms2-consoleDetail' }, consoleDetail(entry)) : null,
+            )),
+        ),
+      )
+    }
+
     /* ------------------------------------------------------------------ */
     /* Knowledge                                                          */
     /* ------------------------------------------------------------------ */
@@ -5597,7 +5840,7 @@ window.__ModuleLoader__.load({
     const NAV_GROUPS = [
       { label: 'nav.workspace', items: [['source', 'folder'], ['overview', 'dashboard'], ['design', 'docs']] },
       { label: 'nav.content', items: [['character', 'user'], ['cards', 'cards'], ['tips', 'eye'], ['powers', 'power'], ['relics', 'relic'], ['potions', 'potion'], ['events', 'event'], ['enchantments', 'enchant']] },
-      { label: 'nav.reference', items: [['code', 'code'], ['knowledge', 'book']] },
+      { label: 'nav.reference', items: [['code', 'code'], ['console', 'code'], ['knowledge', 'book']] },
       { label: 'nav.more', items: [['more', 'more']] },
     ]
 
@@ -5613,6 +5856,7 @@ window.__ModuleLoader__.load({
       const [dirty, setDirty] = useState(false)
       const [confirmSync, setConfirmSync] = useState(false)
       const [confirmRemove, setConfirmRemove] = useState(false)
+      const [enumOpen, setEnumOpen] = useState(false)
       const [manualOpen, setManualOpen] = useState(false)
       const [manual, setManual] = useState('')
       const [images, setImages] = useState([])
@@ -5846,7 +6090,7 @@ window.__ModuleLoader__.load({
         if (!state || !state.project) return null
         if (tab === 'source') return h(SourceAreaPage, { t, status: source, pickDirectory, onStatus: (next) => { setSource(next); if (state.project) loadState() } })
         if (tab === 'tips') return h(HoverTipsPage, { t, project: state.project, drafts, onTipsChange: (items) => updateDrafts((previous) => ({ ...previous, tips: items })) })
-        if (tab === 'overview') return h(OverviewPage, { t, state, drafts, onSaveSettings: async (settings) => { const next = await api('project-settings', settings); setState(next) } })
+        if (tab === 'overview') return h(OverviewPage, { t, state, drafts, onSaveSettings: async (settings) => { const next = await api('project-settings', settings); setState(next) }, onCreateEnum: () => setEnumOpen(true) })
         if (tab === 'design') return h(DesignPage, { t, docs: drafts.design || [], project: state.project, drafts, onChange: (items) => updateDrafts((previous) => ({ ...previous, design: typeof items === 'function' ? items(previous.design || []) : items })) })
         if (tab === 'character') return h(CharacterPage, { t, character: drafts.character, project: state.project, state, onChange: (value) => updateDrafts((previous) => ({ ...previous, character: value })) })
         if (tab === 'cards') return h(CardsPage, {
@@ -5864,6 +6108,7 @@ window.__ModuleLoader__.load({
         if (tab === 'events') return h(SimpleLibraryPage, { t, kind: 'events', title: t('tab.events'), items: drafts.events, projectEntries: state.project.events, state, images, onChange: (items) => updateDrafts((previous) => ({ ...previous, events: items })) })
         if (tab === 'enchantments') return h(EnchantmentsPage, { t, drafts, project: state.project, state, images, onChange: (items) => updateDrafts((previous) => ({ ...previous, enchantments: items })) })
         if (tab === 'code') return h(CodePage, { t, scan: state.scan })
+        if (tab === 'console') return h(ConsolePage, { t })
         if (tab === 'knowledge') return h(KnowledgePage, { t })
         if (tab === 'more') return h(MorePage, { t })
         return null
@@ -5952,6 +6197,11 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'ms2-btn', onClick: () => setConfirmRemove(false), disabled: busy }, t('common.cancel')),
               ),
             ) : null,
+            enumOpen ? h(EnumModal, {
+              t,
+              onClose: () => setEnumOpen(false),
+              onCreated: (result) => setQuickMessage(`${t('quick.enum')}: ${result.file || t('console.ok')}`),
+            }) : null,
             notice ? h('div', { className: 'ms2-notice' }, h(Icon, { name: 'checkCircle', size: 14 }), notice) : null,
             error ? h('div', { className: 'ms2-errorBar' }, h(Icon, { name: 'alert', size: 14 }), error,
               dirty ? h('button', { type: 'button', className: 'ms2-btn', disabled: busy, onClick: async () => { try { setSaveState('saving'); await flushDrafts(); setError(null) } catch (err) { setSaveState('error'); setError(err.message) } } }, t('common.retry')) : null,
@@ -6189,6 +6439,9 @@ window.__ModuleLoader__.load({
 .ms2-eventBackground>*{flex:1 1 220px;}
 .ms2-eventDetailStages{display:flex;flex-direction:column;gap:8px;margin-top:10px;}
 .ms2-eventOptionRead{border-top:1px dashed var(--dsw-alias-border-l1);padding-top:5px;margin-top:5px;}
+.ms2-enumFields{display:flex;flex-direction:column;gap:6px;margin:8px 0;}
+.ms2-enumRow{display:grid;grid-template-columns:1fr 150px 30px;gap:6px;align-items:center;}
+.ms2-enumRow .ms2-iconBtn{justify-self:start;}
 .ms2-formActions{display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--dsw-alias-border-l1);padding-top:12px;}
 .ms2-card{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:14px;}
 .ms2-card h3{font-size:16px;font-weight:600;margin:0 0 10px;display:flex;align-items:center;gap:6px;}
@@ -6347,6 +6600,16 @@ window.__ModuleLoader__.load({
 .ms2-table th,.ms2-table td{border:1px solid var(--dsw-alias-border-l1);padding:6px 9px;text-align:left;}
 .ms2-table th{background:var(--dsw-alias-bg-layer-2);font-weight:600;}
 .ms2-codeSplit{display:flex;gap:14px;flex:1 1 auto;min-height:0;}
+.ms2-console{display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0;padding-bottom:12px;}
+.ms2-consoleRow{border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-state-success-primary);border-radius:9px;background:var(--dsw-alias-bg-layer-1);padding:9px 11px;}
+.ms2-consoleRow.level-error{border-left-color:var(--dsw-alias-state-error-primary);}
+.ms2-consoleMeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.ms2-consoleMeta strong{font-size:13.5px;}
+.ms2-consoleMeta time{margin-left:auto;font-size:12px;color:var(--dsw-alias-label-secondary);}
+.ms2-consoleLevel{font-size:11px;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-state-success-primary) 18%,transparent);color:var(--dsw-alias-state-success-primary);}
+.ms2-consoleLevel.level-error{background:color-mix(in srgb,var(--dsw-alias-state-error-primary) 18%,transparent);color:var(--dsw-alias-state-error-primary);}
+.ms2-consoleSummary{margin:5px 0 0;font-size:13px;line-height:1.5;}
+.ms2-consoleDetail{margin:6px 0 0;padding:7px 8px;border-radius:6px;background:var(--dsw-alias-bg-base);font-family:ui-monospace,Consolas,monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dsw-alias-label-secondary);}
 .ms2-codeSplit .ms2-list{flex:0 0 340px;}
 .ms2-codeRow{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:transparent;color:inherit;text-align:left;cursor:pointer;}
 .ms2-codeRow:hover{background:var(--dsw-alias-bg-layer-2);}
