@@ -1,6 +1,6 @@
 {
   "name": "master-studio-local",
-  "interface": { "displayName": "master 的创作台" },
+  "interface": { "displayName": "杀戮尖塔2创作台" },
   "plugins": [{
     "name": "dsh-mod-studio-codex",
     "source": { "source": "local", "path": "./plugin" },

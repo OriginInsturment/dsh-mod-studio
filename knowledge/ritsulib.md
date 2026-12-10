@@ -50,7 +50,7 @@ public class Entry
 ## 与创作台的关系
 
 - 创作台生成的卡牌/遗物/状态/角色代码默认使用 RitsuLib 模板（工程检测到 RitsuLib 时）。
-- 生成文件写入 `Scripts/ModStudio/Generated/`，本地化写入 `<modid>/localization/zhs/`。
+- 生成文件按内容类型写入 `Scripts/{Cards,Relics,Powers,Characters,Events,Keywords,DynamicVars,HoverTips}/`，本地化写入 `<modid>/localization/zhs/`。
 - 卡牌描述生成使用 `{Damage:diff()}`、`{Block:diff()}`、`{Cards:diff()}`、`{Energy:energyIcons()}` 等动态变量；规范见 [卡牌描述规范](card-text.md)。
 - 遗物预设的字段与触发时机见 [遗物描述与字段](relic-text.md)。
 

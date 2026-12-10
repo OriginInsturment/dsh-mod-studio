@@ -3,7 +3,12 @@ import fs from 'node:fs/promises'
 import vm from 'node:vm'
 import test from 'node:test'
 
-const source = await fs.readFile('client.js', 'utf8')
+const source = await (async () => {
+  for (const file of ['client.js', 'client.js']) {
+    try { return await fs.readFile(file, 'utf8') } catch {}
+  }
+  throw new Error('client.js not found for client-races test')
+})()
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 function harness(component = 'Panel', componentProps) {
@@ -110,6 +115,12 @@ test('switching project removes the previous sync report from the panel', async 
 })
 
 test('package file list contains exported client entry', async () => {
-  const manifest = JSON.parse(await fs.readFile('package.json', 'utf8'))
+  const manifestPath = await (async () => {
+    for (const file of ['package.json', 'package.json']) {
+      try { await fs.access(file); return file } catch {}
+    }
+    throw new Error('package.json not found')
+  })()
+  const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
   assert.ok(manifest.files.includes(manifest.exports['./client'].replace(/^\.\//, '')))
 })

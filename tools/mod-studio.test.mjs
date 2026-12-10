@@ -92,7 +92,7 @@ const drafts = {
 
 const synced = await call({ action: 'sync', drafts })
 check('sync succeeds', synced.ok === true && synced.report, synced.report)
-check('sync writes character/pool/card', synced.report?.written?.some((file) => file.includes('Characters/TestCharacter.cs')) && synced.report?.written?.some((file) => file.includes('Pools/TestCharacterCardPool.cs')) && synced.report?.written?.some((file) => file.includes('Cards/TestCard.cs')), synced.report?.written)
+check('sync writes character/pool/card', synced.report?.written?.some((file) => file.includes('Characters/TestCharacter.cs')) && synced.report?.written?.some((file) => file.includes('Characters/TestCharacterCardPool.cs')) && synced.report?.written?.some((file) => file.includes('Cards/TestCard.cs')), synced.report?.written)
 check('design docs survive sync', synced.drafts?.design?.length === 1 && synced.drafts.design[0].content.includes('测试基线'), synced.drafts?.design)
 
 const saved = await call({ action: 'save-drafts', drafts: { ...drafts, cards: [] } })
@@ -101,11 +101,12 @@ const reloaded = await call({ action: 'state' })
 check('state returns design docs', reloaded.drafts?.design?.length === 1, reloaded.drafts?.design)
 
 const read = (relative) => fs.readFile(path.join(projectRoot, relative), 'utf8')
-const cardFile = await read('Scripts/ModStudio/Generated/Cards/TestCard.cs')
-check('card template has starter attribute', cardFile.includes('[RegisterCharacterStarterCard(typeof(TestCharacter), 1)]'), cardFile.slice(0, 400))
+const cardFile = await read('Scripts/Cards/TestCard.cs')
+check('card template omits the legacy starter attribute', !cardFile.includes('RegisterCharacterStarterCard'), cardFile.slice(0, 400))
 check('card template has damage command', cardFile.includes('DamageCmd.Attack'), cardFile.slice(0, 800))
-const charFile = await read('Scripts/ModStudio/Generated/Characters/TestCharacter.cs')
-check('character uses generated pool', charFile.includes('ModCharacterTemplate<TestCharacterCardPool, SharedRelicPool, SharedPotionPool>'), charFile.slice(0, 800))
+const charFile = await read('Scripts/Characters/TestCharacter.cs')
+check('character uses generated pools', charFile.includes('ModCharacterTemplate<TestCharacterCardPool, TestCharacterRelicPool, TestCharacterPotionPool>'), charFile.slice(0, 800))
+check('character declares the starting deck', /LocalStartingDeck\s*=>\s*\[/.test(charFile) && (charFile.match(/ModelDb\.Card<TestCard>\(\)/g) || []).length === 1, charFile.slice(0, 1200))
 const loc = JSON.parse(await read('TestMod/localization/zhs/cards.json'))
 check('localization keeps existing user keys', loc['USER_CARD_KEEP.title'] === '保留我', loc)
 check('localization adds card keys', typeof loc['TESTMOD_CARD_TEST_CARD.title'] === 'string', Object.keys(loc))
@@ -119,11 +120,11 @@ const loc2 = JSON.parse(await read('TestMod/localization/zhs/cards.json'))
 check('updated description is written', loc2['TESTMOD_CARD_TEST_CARD.description'] === '造成{Damage:diff()}点伤害，抽1张牌。', loc2['TESTMOD_CARD_TEST_CARD.description'])
 
 // User edits a generated file; the next sync must not overwrite it.
-await fs.appendFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/TestCard.cs'), '\n// user edit\n')
+await fs.appendFile(path.join(projectRoot, 'Scripts/Cards/TestCard.cs'), '\n// user edit\n')
 const thirdDrafts = JSON.parse(JSON.stringify(editedDrafts))
 thirdDrafts.cards[0].damage = 99
 const third = await call({ action: 'sync', drafts: thirdDrafts })
-const cardAfter = await read('Scripts/ModStudio/Generated/Cards/TestCard.cs')
+const cardAfter = await read('Scripts/Cards/TestCard.cs')
 check('user-edited generated file is preserved', cardAfter.includes('// user edit') && !cardAfter.includes('DamageVar(99'), cardAfter.slice(-300))
 check('sync reports the conflict', third.report?.conflicts?.some((entry) => entry.path.includes('TestCard.cs')), third.report?.conflicts)
 
@@ -136,3 +137,4 @@ check('rescan includes generated files', rescan.ok === true && rescan.scan.items
 await fs.rm(tempRoot, { recursive: true, force: true })
 console.log(failed === 0 ? 'ALL PASS' : `${failed} FAILED`)
 process.exit(failed === 0 ? 0 : 1)
+

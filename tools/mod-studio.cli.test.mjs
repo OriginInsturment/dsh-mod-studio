@@ -61,7 +61,7 @@ try {
   check('CLI sync is dry by default', syncDry.stdout.includes('Dry run: no files written'), syncDry.stdout)
   const synced = await call('sync', '--write')
   check('CLI sync writes with --write', synced.stdout.includes('Sync written'), synced.stdout + synced.stderr)
-  const card = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/CliCard.cs'), 'utf8')
+  const card = await fs.readFile(path.join(projectRoot, 'Scripts/Cards/CliCard.cs'), 'utf8')
   check('CLI generated semantic effect code', card.includes('CreatureCmd.Heal') && card.includes('HealVar'), card.slice(0, 800))
   const defaults = await call('defaults', '--json')
   const defaultsJson = JSON.parse(defaults.stdout)

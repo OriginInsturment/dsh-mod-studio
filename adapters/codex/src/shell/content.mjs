@@ -1,0 +1,206 @@
+import {Fragment,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {studioElement as h} from '../client-bridge.mjs'
+import {fileKey} from './model.mjs'
+import {titles} from './content-model.mjs'
+import {ProtoPage,PI} from './prototype.mjs'
+import {segment,btn,hint,bar,input,select} from './content-ui.mjs'
+import {Character} from './content-character.mjs'
+import {Terms} from './content-terms.mjs'
+import {timingChange} from './content-fields.mjs'
+import {Editor} from './content-editor.mjs'
+import {StudioPage} from './layout.mjs'
+import {catalog,labels,meta,pools,unknownPool,source,timings} from './content-catalog.mjs'
+import {ContentDetail,Badge} from './content-detail.mjs'
+import {PoolPage} from './content-pools.mjs'
+import {beginForm,commitPreset,baselineChanged} from './content-form.mjs'
+import {currentDesign} from './design-model.mjs'
+
+const bufferId=(kind,x)=>JSON.stringify([kind,x.uid])
+function Editing({ctx,form,props,keywordIndex,close,copy}){
+  const {tab,edits}=ctx
+  const [difference,compare]=useState(''),accept=useRef()
+  const [draft,display]=useState(form.value),[choice,ask]=useState(false),[error,report]=useState('')
+  const live=useRef(form.value),rev=useRef(form.rev||0),handle=useRef(),answer=useRef(),saving=useRef(false)
+  const baseline=useRef(form.baseline===undefined?'unknown':form.baseline)
+  const conflict=baselineChanged(ctx.drafts[tab],draft,baseline.current)
+  const id=bufferId(tab,draft)
+  const editing=!!ctx.drafts[tab]?.some(x=>x.uid===draft.uid)
+  const latest=useRef()
+  async function save(){
+    if(saving.current||conflict)return false
+    saving.current=true
+    const version=rev.current,value=live.current
+    try{
+      const change=tab==='relics'&&!editing&&timingChange(value)
+      if(change?.changed){
+        const approved=await new Promise(resolve=>{accept.current=resolve;compare(change.message)})
+        if(!approved||rev.current!==version||!handle.current)return false
+      }
+      if(!await commitPreset(ctx,value,baseline.current,saved=>{
+        baseline.current=saved
+        if(handle.current&&rev.current!==version)rev.current=handle.current.change(live.current,saved)
+      })){report('预设未保存，请检查表单或稍后重试。');return false}
+      if(rev.current!==version||!handle.current)return false
+      if(version&&!await handle.current.clear(version)){report('预设已保存，草稿尚未清除。请重试。');return false}
+      if(rev.current!==version||ctx.isCurrentProject?.()===false)return false
+      close(value.uid)
+      return true
+    }finally{saving.current=false}
+  }
+  latest.current=save
+  useLayoutEffect(()=>{
+    const registration=edits.register({kind:tab,id,dirty:()=>!!rev.current,choose:()=>new Promise(resolve=>{
+      answer.current=resolve;ask(true)
+    }),commit:()=>latest.current()})
+    handle.current=registration
+    if(!rev.current&&form.mode!=='edit')rev.current=registration.change(live.current,baseline.current)
+    return ()=>{accept.current?.(false);answer.current?.('back');registration.release();handle.current=null}
+  },[edits,id,tab])
+  const setDraft=next=>{
+    if(next===null){close();return}
+    const value=typeof next==='function'?next(live.current):next
+    rev.current=handle.current.change(value,baseline.current)
+    live.current=value;display(value);report('')
+  }
+  async function cancel(){
+    if(saving.current)return
+    const version=rev.current
+    if(version&&!await handle.current.clear(version)){report('无法清除草稿，请重试。');return}
+    if(rev.current===version)close()
+  }
+  async function retry(){
+    const version=rev.current
+    if(!await handle.current.retry()||!handle.current||version!==rev.current)return
+    if(!edits.list().some(r=>r.id===id)){
+      rev.current=0
+      close(editing?draft.uid:undefined)
+    }else report('')
+  }
+  const confirmTiming=ok=>{compare('');accept.current?.(ok);accept.current=null}
+  const decide=action=>{ask(false);answer.current?.(action);answer.current=null}
+  return h(Editor,{ctx,props,draft,setDraft,save,keywordIndex,editing,form,error,conflict,cancel,back:()=>close(),
+    copy:()=>copy(live.current),status:edits.status(id),retry,
+    dialog:difference?h('div',{className:'ct-shade'},h('div',{role:'dialog','aria-modal':true,'aria-label':'核对触发时机',className:'cs-box ct-box'},
+      h('h3',null,'仅保存所选触发时机？'),hint(difference),hint('原代码保留。其余触发逻辑不会写入新预设。'),
+      btn('返回修改',()=>confirmTiming(false)),btn('确认保存单一时机',()=>confirmTiming(true),'accent'))):choice&&h('div',{className:'ct-shade'},h('div',{role:'dialog','aria-modal':true,'aria-label':'预览前保存',className:'cs-box ct-box'},
+      h('h3',null,'当前表单尚未保存为预设'),hint('其他暂存草稿不会进入预览。'),
+      btn('保存预设并预览',()=>decide('save'),'accent'),btn('仅预览已保存版本',()=>decide('saved')),btn('返回修改',()=>decide('back'))))})
+}
+
+function Library(ctx){
+  const {tab,drafts,state:{project,root},contentTools:tools,t,edits,view={},focus={}}=ctx
+  const original=ctx.legacy(),props=original.props
+  const target=focus.file||focus.id||ctx.focusFile
+  const [filters,filter]=useState(()=>target?{}:view.filters||{})
+  const {rows,visible,counts,groups,typeKey,directory}=catalog(ctx,filters)
+  const ready=!edits||edits.loaded
+  const buffers=(edits?.list()||[]).filter(x=>x.kind===tab)
+  const [mode,setMode]=useState(focus.pool&&pools[tab]?'pools':'library')
+  const [form,open]=useState(null),[problem,notice]=useState('')
+  const [id,setId]=useState(()=>target?undefined:view.id)
+  const [up,toggle]=useState(!!view.up)
+  const [languages,language]=useState([]),[workspace,design]=useState(null)
+  const detail=useRef(null),last=useRef(null),loaded=useRef(false)
+  const cards=tab==='cards',key=pools[tab],title=titles[tab]
+  const keywordIndex=tools.keywordLibraryIndex(project,drafts.keywords)
+  const patch=next=>{notice('');filter({...filters,...next})}
+  const edit=(value,op=value?'edit':'new')=>{
+    if(!ready){notice('请先完成草稿读取。');return}
+    const existing=op==='edit'&&buffers.find(r=>r.id===bufferId(tab,value))
+    open(existing?{...existing,mode:'resume'}:{...beginForm(ctx,value,op),mode:op})
+  }
+  useEffect(()=>{view.filters=filters;view.id=id;view.up=up},[filters,id,up,view])
+  useEffect(()=>{
+    let live=true
+    if(ctx.api&&root){
+      ctx.api('locale-coverage',{projectRoot:root}).then(r=>{if(live)language(r.languages||[])}).catch(()=>{})
+      ctx.api('project-record-read',{projectRoot:root,kind:'design',name:'workspace'}).then(r=>{if(live)design(currentDesign(r.value))}).catch(()=>{})
+    }
+    return ()=>{live=false}
+  },[root,project])
+  useLayoutEffect(()=>{
+    if(!ready||loaded.current)return
+    if(focus.section==='new'){
+      loaded.current=true
+      if(view.createdFor!==focus){view.createdFor=focus;edit()}
+      return
+    }
+    if(!target)return
+    loaded.current=true
+    if(focus.section==='resume'){
+      const record=buffers.find(r=>r.id===focus.id)
+      if(record)open({...record,mode:'resume'})
+      else notice('未找到这份暂存草稿。')
+      return
+    }
+    const match=focus.id?rows.find(x=>x.id===focus.id):rows.find(x=>fileKey(x.file)===fileKey(target))
+    if(!match||focus.section==='edit'&&!match.draft){notice('目标条目不存在或没有可编辑的预设。');return}
+    setId(match.id)
+    if(focus.section==='edit')edit(match.draft)
+  },[ready,target])
+  const selected=problem?null:visible.find(x=>x.id===id)||visible[0]
+  const choose=(row,e)=>{
+    last.current=e.currentTarget
+    setId(row.id);notice('')
+    if(e.currentTarget.closest('.libg').clientWidth<=900)requestAnimationFrame(()=>{
+      detail.current?.focus();detail.current?.scrollIntoView({block:'start'})
+    })
+  }
+  const close=uid=>{open(null);if(uid){setId(uid);filter({});notice('')}}
+  if(form)return h(Editing,{key:form.value.uid,ctx,props,form,keywordIndex,close,copy:value=>edit(value,'copy')})
+  const protectTools=!ready||buffers.some(r=>drafts[tab]?.some(item=>item.uid===r.value.uid))
+  if(mode==='advanced'&&!protectTools)return h(StudioPage,{className:'ct-advanced'},bar(btn('← 返回'+title+'库',()=>setMode('library'))),original)
+  const types=[...new Set(rows.flatMap(x=>tab==='relics'?timings(x.item):[x.item[typeKey]]).filter(Boolean))]
+  const rarities=[...new Set(rows.map(x=>x.item.rarity).filter(Boolean))]
+  const filterLabel=({relics:'触发时机',potions:'使用时机',events:'出现幕'})[tab]||'类型'
+  const {query='',type='',rarity='',source:from='',group='all'}=filters
+  const names=Object.keys(props.presets||{})
+  const poolLabels=Object.fromEntries([...directory].map(([id,x])=>[id,x.label||id]))
+  return h(ProtoPage,{page:cards?'cards':'content',className:'ct-page ct-library'},
+    h('section',{className:'hero'},h('h2',null,title),
+      h('p',null,[counts.total+(cards?' 张':' 项'),'代码 '+counts.code,'预设 '+counts.draft,counts.conflict?'冲突 '+counts.conflict:'',drafts.character?.title&&'角色 '+drafts.character.title].filter(Boolean).join(' · '))),
+    h('div',{className:'bar3'},
+      h('div',{className:'seg2'},segment(title,()=>setMode('library'),mode==='library'),
+        key&&segment(cards?'卡池':title+'池',()=>setMode('pools'),mode==='pools')),
+      mode==='library'&&h(Fragment,null,input(query,v=>patch({query:v}),{placeholder:'搜索名称或类名','aria-label':'搜索'+title,type:'search'}),
+          (types.length>0||cards)&&select(filterLabel,type,['',...(cards?tools.CARD_TYPES:types)],v=>patch({type:v}),{'':'全部'+filterLabel,...tools.TYPE_LABEL,...labels}),
+          (rarities.length>0||cards)&&select('稀有度',rarity,['',...(cards?tools.CARD_RARITIES:rarities)],v=>patch({rarity:v}),{'':'全部稀有度',...tools.RARITY_LABEL}),
+          cards&&select('卡池筛选',filters.pool,['',...directory.keys(),unknownPool],pool=>patch({pool,group:'all'}),{'':'全部卡池',[unknownPool]:'归属未识别',...poolLabels}),
+          select('来源',from,['','draft','code','conflict'],v=>patch({source:v}),{'':'全部来源',draft:'预设',code:'代码',conflict:'冲突'})),
+      h('span',{className:'sp'}),cards&&mode==='library'&&h('div',{className:'seg2'},[false,true].map(v=>segment(v?'升级后':'升级前',()=>toggle(v),up===v))),
+      btn(h(Fragment,null,h(PI,{name:'plus2'}),'新建'+title),()=>edit(),'accent ct-new',{disabled:!ready})),
+    mode==='library'&&h('div',{className:'chips3'},groups.map(x=>segment(x.label+' '+x.count,()=>patch({group:x.id}),group===x.id,x.id)),
+      h('span',{className:'sp'}),cards&&mode==='library'&&select('卡牌模板','',['',...names],k=>{if(k)edit(props.presets[k].card,'template')},{'':'从模板新建',...Object.fromEntries(names.map(k=>[k,props.presets[k].label]))}),
+      btn('完整工具',()=>setMode('advanced'),'tiny',{disabled:protectTools,title:protectTools?'请先保存或取消当前类型的预设编辑。':''}),btn('从设计生成',()=>props.onGenerateFromDesign(tab),'tiny')),
+    !ready&&bar(hint(edits.error||'正在读取暂存草稿…'),edits.error&&btn('重试读取',()=>edits.load())),
+    buffers.length>0&&bar(h('strong',null,'未完成 · '+buffers.length),buffers.map(r=>btn('继续编辑 '+r.title,()=>open({...r,mode:'resume'}),'tiny',{key:r.id,title:r.value.className}))),
+    mode==='pools'?h(PoolPage,{ctx,rows,props,focus,directory,showCard:(id,pool)=>{
+      setId(id);filter({pool});notice('');setMode('library')
+      requestAnimationFrame(()=>{
+        last.current=detail.current?.closest('.libg')?.querySelector('.ct-tile[aria-pressed="true"]')
+        detail.current?.focus();detail.current?.scrollIntoView({block:'nearest'})
+      })
+    }}):
+    h(Fragment,null,
+        problem&&h('p',{role:'alert',className:'ct-warning'},problem),
+        !visible.length&&hint(rows.length?'没有符合筛选条件的内容。':'暂无'+title+'，可新建预设或从设计生成。'),
+        h('div',{className:'libg'},
+        h('div',{className:(tab==='events'?'panel evl':'cgrid')+' ct-'+tab},visible.map(row=>{
+          const x=row.item
+          const attrs={type:'button',className:'ct-tile '+(cards?'gc '+({Attack:'atk',Skill:'skl',Power:'pow'}[x.type]||'other'):tab==='events'?'er':'tl')+(selected===row?' on':''),key:row.id,'data-id':row.id,'aria-pressed':selected===row,'data-type':x.type,'data-conflict':row.conflict||undefined,onClick:e=>choose(row,e)}
+          if(cards)return h('button',{...attrs,'aria-label':[x.title||x.className,meta(ctx,x),source(row)].filter(Boolean).join(' · ')},
+            h('span',{className:'ct-cardSource','aria-hidden':true},source(row)),
+            h(tools.GameCard,{t,card:x,size:'small',upgraded:up,keywordIndex,showStatus:false}))
+          const name=x.title||x.className
+          if(tab==='events')return h('button',attrs,h(Badge,{ctx,item:x,variant:'ico'}),
+            h('div',null,h('b',null,name),h('small',null,meta(ctx,x))),
+            h('span',{className:'pill2'+(row.draft?' rel':''),style:{marginLeft:'auto'}},source(row)))
+          return h('button',attrs,h('span',{className:'src3'+(row.conflict?' cf':row.draft?'':' cd')},source(row)),
+            h(Badge,{ctx,item:x,variant:'ic'}),h('b',null,name),h('small',null,meta(ctx,x)))
+        })),
+      selected&&h(ContentDetail,{key:selected.id,ctx:{...ctx,languages,designWorkspace:workspace},row:selected,edit,keywordIndex,upgraded:up,toggle,detailRef:detail,goBack:()=>last.current?.focus()}))))
+}
+export function ContentPage(ctx){
+  const Page=ctx.tab==='character'?Character:ctx.tab==='tips'?Terms:Library
+  return h(Page,{...ctx,key:JSON.stringify([ctx.state.root,ctx.tab,ctx.focusFile,ctx.focus])})
+}

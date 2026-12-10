@@ -1,39 +1,45 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
-import { studioName, studioVersion, studioIcons } from './branding.mjs'
+import { studioName, studioVersion } from './branding.mjs'
 
-export const UI_URI = 'ui://dsh-mod-studio/panel.html'
-const READ_ACTIONS = ['status', 'defaults', 'docs', 'parse', 'import', 'preview', 'sync', 'drafts', 'knowledge']
-const WRITE_ACTIONS = ['open', 'create', 'import', 'sync', 'localize']
+export const UI_URI = `ui://dsh-mod-studio/v${studioVersion}/panel.html`
+const READ_ACTIONS = ['git-status','commit-draft','ai-result','status', 'defaults', 'docs', 'parse', 'import', 'preview', 'sync', 'drafts', 'knowledge', 'concept', 'concept-import']
+const WRITE_ACTIONS = ['ai-result','open', 'create', 'import', 'sync', 'localize', 'concept-import']
 
 function result(data, text = '', isError = false) {
   return { structuredContent: data, content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) }
 }
-export function createServer({ studio, html }) {
-  const server = new McpServer({ name: 'dsh-mod-studio-codex', version: studioVersion, icons: studioIcons })
+export function createServer({ studio, html, icons = [] }) {
+  const server = new McpServer({ name: 'dsh-mod-studio-codex', version: studioVersion, icons })
   const failure = error => result({ ok: false, error: { code: error.code || 'studio-codex/request', message: error.message } }, error.message, true)
-  registerAppResource(server, studioName, UI_URI, {
+  const panelMetadata = {
     mimeType: RESOURCE_MIME_TYPE,
     _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } },
-  }, async () => ({ contents: [{ uri: UI_URI, mimeType: RESOURCE_MIME_TYPE, text: html,
-    _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } } }] }))
+  }
+  const readPanel = async uri => ({ contents: [{ uri: uri.toString(), ...panelMetadata, text: html }] })
+  registerAppResource(server, studioName, UI_URI, panelMetadata, readPanel)
+  // Existing sidebar entries may retain a previously advertised URI after upgrade.
+  registerAppResource(server, 'Creation Studio previous versions',
+    new ResourceTemplate('ui://dsh-mod-studio/v{version}/panel.html', { list: undefined }), panelMetadata, readPanel)
+  registerAppResource(server, 'Creation Studio original entry',
+    'ui://dsh-mod-studio/panel.html', panelMetadata, readPanel)
   registerAppTool(server, 'open_creation_studio', {
     title: studioName,
     description: 'Open the original Creation Studio UI in Codex. Edit designs and drafts, preview generated code and explicitly synchronize new Mod projects.',
     inputSchema: z.object({}).strict(),
     annotations: { readOnlyHint: true, openWorldHint: false },
     _meta: { ui: { resourceUri: UI_URI }, 'openai/outputTemplate': UI_URI, 'openai/ui': { entrypoints: [{ type: 'thread' }, { type: 'global' }] } },
-  }, async () => result({ ready: true }, '创作台已准备。'))
+  }, async () => result({ ready: true, version: studioVersion, uiResource: UI_URI }, `${studioName} v${studioVersion} 已准备。`))
   const upstreamSchema = z.fromJSONSchema(studio.parameters).passthrough()
   for (const write of [false, true]) {
     const name = write ? 'mod_studio_write' : 'mod_studio'
     server.registerTool(name, {
       title: write ? '修改创作台内容' : '读取与预览创作台',
       description: write
-        ? 'Use upstream Creation Studio actions open/create/import/sync/localize. import and sync write only with write=true. Always preview intended code changes first.'
-        : 'Read status, docs, drafts or knowledge; parse designs, preview generation, dry-run import or sync. This tool never accepts write=true.',
-      inputSchema: upstreamSchema.extend({ action: z.enum(write ? WRITE_ACTIONS : READ_ACTIONS), ...(!write ? { write: z.literal(false).optional() } : {}) }).strict(),
+        ? 'After previewing ai-result, save with action=ai-result, projectRoot, same batch, token and write=true. Use upstream Creation Studio actions open/create/import/sync/localize. import and sync write only with write=true. Always preview intended code changes first.'
+        : 'Read git-status or commit-draft with projectRoot. Preview ai-result with projectRoot and batch {id,designDigest?,items?,flow?,issueId?,analysis?}. For nonempty items and flows echo the designDigest from the panel. Read status, docs, drafts or knowledge; parse designs, preview generation, dry-run import or sync. For STS2 use action=knowledge with topic=sts2-index for the catalog, sts2-guide for troubleshooting or sts2-t000 through sts2-t082 for a chapter. Check target versions before coding. This tool never accepts write=true.',
+      inputSchema: upstreamSchema.extend({projectRoot:z.string().optional(),batch:z.record(z.string(),z.unknown()).optional(),token:z.string().optional(), action: z.enum(write ? WRITE_ACTIONS : READ_ACTIONS), ...(!write ? { write: z.literal(false).optional() } : {}) }).strict(),
       annotations: { readOnlyHint: !write, destructiveHint: write, openWorldHint: false },
     }, async args => {
       try {

@@ -1,0 +1,48 @@
+@scope (.dd-page[data-proto]) {
+ .tabs3{margin-top:6px}
+ .tabs3>.dd-tools{margin-left:auto}
+ .tabs3>.btn{margin-left:6px}
+ .dd-diff{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;padding:12px 20px;font-size:13px}
+ .dd-diff section{border-left:2px solid var(--ac);padding-left:10px}
+ .dd-diff strong{color:var(--warn)}
+ .dd-source-warnings .btn{margin-left:6px}
+ .dd-source-warnings,.dd-message,.ed,.dd-code .col,.reader pre,.entity-detail,.entity-list,.dd-docs>.dd-panel{overscroll-behavior:contain}
+ .entity-table .btn{white-space:normal}
+ .entity-detail .dd-relations{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+ .entity-detail .dd-relations code{font-size:12px;color:var(--mu)}
+ .dd-orb-effect h5{margin:0;white-space:nowrap}
+ .entity-list .chips2{flex:none;white-space:nowrap}
+ .entity-list .it>div:not(.chips2){min-width:0}
+ .dd-entities .entity-detail .dd-orb-effect td{vertical-align:top}
+ .dd-entities .entity-detail .dd-orb-effect th{white-space:nowrap}
+ @container (min-width:951px){
+  .dd-code.collapsed#code{grid-template-columns:280px minmax(0,1fr)}
+  .dd-code.collapsed>.mechanisms{display:none}
+  .dd-code>.col,.dd-flow>.side,.reader pre{min-height:0;overflow:auto}
+  .dd-code>.viewer .vh{flex:none}
+ }
+}
+/* Review, concept reference, short windows and narrow panels keep page scrolling. */
+@media (min-width:1280px) and (min-height:760px){
+ .ms2-body>.dd-page:is(:has(.dd-docs),:has(.dd-entities)){
+  overflow:clip;padding-block:12px 16px
+ }
+ .dd-page>.wrap:is(:has(>.dd-docs),:has(>.dd-entities)){
+  height:100%;display:flex;flex-direction:column;gap:10px
+ }
+ .dd-page>.wrap:has(>.dd-docs)>.tabs3{order:-1;margin:0}
+ .dd-page>.wrap:has(>.dd-docs)>.dd-message{max-height:6em;overflow:auto;margin:0;padding:8px 14px}
+ .dd-page>.wrap>:is(.dd-docs,.dd-entities){
+  flex:1 1 0;min-height:0;grid-template-rows:minmax(0,1fr);margin:0
+ }
+ .dd-page :is(.dd-docs,.dd-entities)>:is(.lst,.ol,.entity-list,.entity-detail){
+  min-height:0;max-height:none;align-self:stretch;overflow:auto;position:static
+ }
+ .dd-page .dd-docs .lst{scroll-padding:50px 0 125px}
+ .dd-page .dd-docs .lst>.bar2{position:sticky;bottom:0;background:var(--panel);z-index:1}
+ .dd-page .dd-docs .lh{position:sticky;top:0;z-index:1;background:var(--panel)}
+ .dd-page .dd-docs .paper{display:flex;flex-direction:column;min-height:0}
+ .dd-page .paper>:is(.edh,.edf,.tbar){flex:none;align-items:center}
+ .dd-page .paper>.ed{flex:1 1 0;min-height:0;height:auto;overflow:auto;resize:none}
+ .dd-page .dd-entities{grid-template-columns:minmax(0,1fr) minmax(410px,46%)}
+}

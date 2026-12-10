@@ -384,11 +384,11 @@ check('generated cards are included in the project card library', synced.project
 check('writes power skeleton', (synced.report?.written ?? []).some((file) => file.includes('Powers/DraftPower.cs')), synced.report?.written)
 check('writes card and relic', (synced.report?.written ?? []).some((file) => file.includes('Cards/PowerStrike.cs')) && (synced.report?.written ?? []).some((file) => file.includes('Relics/HealRelic.cs')), synced.report?.written)
 
-const card = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/PowerStrike.cs'), 'utf8')
-const hoverTipsCode = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/HoverTips/ModHoverTips.cs'), 'utf8')
+const card = await fs.readFile(path.join(projectRoot, 'Scripts/Cards/PowerStrike.cs'), 'utf8')
+const hoverTipsCode = await fs.readFile(path.join(projectRoot, 'Scripts/HoverTips/ModHoverTips.cs'), 'utf8')
 check('generates ritsu hover tip enum holder', hoverTipsCode.includes('DynamicEnumValueRegistry<StaticHoverTip>') && hoverTipsCode.includes('RegisterOwned("CUSTOM_TIP")') && !hoverTipsCode.includes('new HoverTip'), hoverTipsCode)
 check('card has power var and apply', card.includes('new PowerVar<VulnerablePower>(2)') && card.includes('PowerCmd.Apply<VulnerablePower>'), card)
-const eventFile = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Events/TestEvent.cs'), 'utf8')
+const eventFile = await fs.readFile(path.join(projectRoot, 'Scripts/Events/TestEvent.cs'), 'utf8')
 check('event generates stages and options', eventFile.includes('InitialOptionKey("ACCEPT")') && eventFile.includes('ModOptionKey("REWARD", "DONE")') && eventFile.includes('OpenREWARD();') && eventFile.includes('SetEventFinished(L10NLookup($"{Id.Entry}.pages.END.description"))') && !eventFile.includes('private void OpenEND()'), eventFile)
 check('event generates background profile', eventFile.includes('InitialPortraitPath: "res://TestMod/images/events/test.png"') && eventFile.includes('ApplyPagePortrait') && eventFile.includes('_currentPage'), eventFile)
 const eventLoc = JSON.parse(await fs.readFile(path.join(projectRoot, 'TestMod/localization/zhs/events.json'), 'utf8'))
@@ -399,11 +399,11 @@ const relicLoc = JSON.parse(await fs.readFile(path.join(projectRoot, 'TestMod/lo
 check('relic localization includes description and omits empty flavor', relicLoc['TESTMOD_RELIC_HEAL_RELIC.title'] === '治疗遗物' && relicLoc['TESTMOD_RELIC_HEAL_RELIC.description'].includes('{Heal}') && !('TESTMOD_RELIC_HEAL_RELIC.flavor' in relicLoc), relicLoc)
 const powerLoc = JSON.parse(await fs.readFile(path.join(projectRoot, 'TestMod/localization/zhs/powers.json'), 'utf8'))
 check('power localization includes description, smart and remote keys', powerLoc['TESTMOD_POWER_DRAFT_POWER.description'] === '每回合抽一张牌。' && powerLoc['TESTMOD_POWER_DRAFT_POWER.smartDescription'].includes('{Amount}') && powerLoc['TESTMOD_POWER_DRAFT_POWER.remoteDescription'].includes('{Amount}'), powerLoc)
-const teamCard = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/TeamBuff.cs'), 'utf8')
+const teamCard = await fs.readFile(path.join(projectRoot, 'Scripts/Cards/TeamBuff.cs'), 'utf8')
 check('card supports all-allies targeting', teamCard.includes('TargetType.AllAllies') && teamCard.includes('foreach (var ally in CombatState.Allies)'), teamCard)
 check('all-allies power effect targets allies', teamCard.includes('PowerCmd.Apply<StrengthPower>(choiceContext, CombatState.Allies'), teamCard)
 check('duplicate status rows are consolidated', (teamCard.match(/new PowerVar<StrengthPower>/g) || []).length === 1 && teamCard.includes('new PowerVar<StrengthPower>(3)'), teamCard)
-const noTargetCard = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/NoTargetStrike.cs'), 'utf8')
+const noTargetCard = await fs.readFile(path.join(projectRoot, 'Scripts/Cards/NoTargetStrike.cs'), 'utf8')
 check('no-target attack does not self-target', noTargetCard.includes('has no creature') && !noTargetCard.includes('Targeting(Owner.Creature)'), noTargetCard)
 
 const withCharacter = {
@@ -422,16 +422,19 @@ const withCharacter = {
   }],
 }
 const heroSync = await call({ action: 'sync', drafts: withCharacter })
-check('character sync generates its card pool', heroSync.ok === true && await fs.stat(path.join(projectRoot, 'Scripts/ModStudio/Generated/Pools/DraftHeroCardPool.cs')).then(() => true).catch(() => false), heroSync.report)
-const starterCard = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/StarterStrike.cs'), 'utf8')
-check('starter card uses character and count', starterCard.includes('[RegisterCharacterStarterCard(typeof(DraftHero), 2)]'), starterCard)
+check('character sync generates its card pool', heroSync.ok === true && await fs.stat(path.join(projectRoot, 'Scripts/Characters/DraftHeroCardPool.cs')).then(() => true).catch(() => false), heroSync.report)
+check('character sync generates its relic and potion pools', await fs.stat(path.join(projectRoot, 'Scripts/Characters/DraftHeroRelicPool.cs')).then(() => true).catch(() => false) && await fs.stat(path.join(projectRoot, 'Scripts/Characters/DraftHeroPotionPool.cs')).then(() => true).catch(() => false), heroSync.report?.written)
+const starterCard = await fs.readFile(path.join(projectRoot, 'Scripts/Cards/StarterStrike.cs'), 'utf8')
+check('starter card registers into the character pool', starterCard.includes('[RegisterCard(typeof(DraftHeroCardPool))]') && !starterCard.includes('RegisterCharacterStarterCard'), starterCard)
+const heroClass = await fs.readFile(path.join(projectRoot, 'Scripts/Characters/DraftHero.cs'), 'utf8')
+check('character carries two starting copies', (heroClass.match(/ModelDb\.Card<StarterStrike>\(\)/g) || []).length === 2, heroClass)
 const autoPool = { ...withCharacter, character: { ...withCharacter.character, cardPool: 'DraftHeroCardPool' } }
 await call({ action: 'sync', drafts: autoPool })
-check('manually entered auto pool name keeps the generated pool', await fs.stat(path.join(projectRoot, 'Scripts/ModStudio/Generated/Pools/DraftHeroCardPool.cs')).then(() => true).catch(() => false))
+check('manually entered auto pool name keeps the generated pool', await fs.stat(path.join(projectRoot, 'Scripts/Characters/DraftHeroCardPool.cs')).then(() => true).catch(() => false))
 const disabledHero = { ...autoPool, character: { ...autoPool.character, enabled: false } }
 await call({ action: 'sync', drafts: disabledHero })
-const disabledStarter = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/StarterStrike.cs'), 'utf8')
-check('disabled character removes starter references', !disabledStarter.includes('RegisterCharacterStarterCard'), disabledStarter)
+const disabledStarter = await fs.readFile(path.join(projectRoot, 'Scripts/Cards/StarterStrike.cs'), 'utf8')
+check('disabled character removes starter references', !disabledStarter.includes('RegisterCharacterStarterCard') && !disabledStarter.includes('DraftHeroCardPool'), disabledStarter)
 check('card has multi-hit', card.includes('.WithHitCount(2)'), card)
 check('card has draw', card.includes('CardPileCmd.Draw'), card)
 check('card has upgrade power', card.includes('DynamicVars["VulnerablePower"].UpgradeValueBy(1)'), card)
@@ -441,11 +444,12 @@ check('card has cost upgrade', card.includes('EnergyCost.UpgradeBy(-1)'), card)
 check('card has custom dynamic var and upgrade', card.includes('new DraftBoostVar(3)') && card.includes('DynamicVars["Draft-Boost"].UpgradeValueBy(2)'), card)
 check('card generates ExtraHoverTips', card.includes('using MegaCrit.Sts2.Core.HoverTips;') && card.includes('HoverTipFactory.ForEnergy(this)') && card.includes('HoverTipFactory.FromPower<VulnerablePower>()') && card.includes('HoverTipFactory.Static(StaticHoverTip.Forge)'), card)
 check('card generates custom hover tip', card.includes('AdditionalHoverTips') && card.includes('HoverTipFactory.Static(ModHoverTips.CustomTip)') && !card.includes('new HoverTip'), card)
-check('card imports generated namespaces', card.includes('using TestMod.Scripts.Keywords;') && card.includes('using TestMod.Scripts.DynamicVars;') && card.includes('using TestMod.Scripts.ModStudio.Generated.HoverTips;'), card)
+check('card imports generated namespaces', card.includes('using TestMod.Scripts.Keywords;') && card.includes('using TestMod.Scripts.DynamicVars;') && card.includes('using TestMod.Scripts.HoverTips;'), card)
 check('writes custom keyword and variable classes', (synced.report?.written ?? []).some((file) => file.includes('Keywords/DraftKeywords.cs')) && (synced.report?.written ?? []).some((file) => file.includes('DynamicVars/DraftBoostVar.cs')), synced.report?.written)
-const keywordClass = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Keywords/DraftKeywords.cs'), 'utf8')
-check('keyword class uses custom enum', keywordClass.includes('[CustomEnum("Draft-Trick")]') && keywordClass.includes('AutoKeywordPosition.Before') && keywordClass.includes('[CustomEnum("Draft-Guard")]') && keywordClass.includes('AutoKeywordPosition.After'), keywordClass)
-const variableClass = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/DynamicVars/DraftBoostVar.cs'), 'utf8')
+const keywordClass = await fs.readFile(path.join(projectRoot, 'Scripts/Keywords/DraftKeywords.cs'), 'utf8')
+check('keyword class registers owned keywords', keywordClass.includes('ModKeywordRegistry.For("TestMod")') && keywordClass.includes('RegisterCardKeywordOwnedByLocNamespace(') && keywordClass.includes('"Draft-Trick"') && keywordClass.includes('ModKeywordCardDescriptionPlacement.BeforeCardDescription') && keywordClass.includes('"Draft-Guard"') && keywordClass.includes('ModKeywordCardDescriptionPlacement.AfterCardDescription'), keywordClass)
+check('ritsu keyword class never imports BaseLib', !keywordClass.includes('BaseLib'), keywordClass)
+const variableClass = await fs.readFile(path.join(projectRoot, 'Scripts/DynamicVars/DraftBoostVar.cs'), 'utf8')
 check('variable class has key', variableClass.includes('Key = "Draft-Boost"') && variableClass.includes('class DraftBoostVar'), variableClass)
 const keywordLoc = JSON.parse(await fs.readFile(path.join(projectRoot, 'TestMod/localization/zhs/card_keywords.json'), 'utf8'))
 check('keyword localization written', keywordLoc['TESTMOD-DRAFT_TRICK.title'] === '草稿技巧', keywordLoc)
@@ -453,9 +457,9 @@ const tipsLoc = JSON.parse(await fs.readFile(path.join(projectRoot, 'TestMod/loc
 check('variable localization written', tipsLoc['DRAFT-BOOST.title'] === '草稿增幅', tipsLoc)
 check('custom hover tip localization written', tipsLoc['TESTMOD-CUSTOM_TIP.title'] === '测试提示' && tipsLoc['TESTMOD-CUSTOM_TIP.description'] === '这是一条自定义悬浮提示。', tipsLoc)
 
-const relic = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Relics/HealRelic.cs'), 'utf8')
+const relic = await fs.readFile(path.join(projectRoot, 'Scripts/Relics/HealRelic.cs'), 'utf8')
 check('relic has heal and combat hook', relic.includes('new HealVar(6)') && relic.includes('AfterCombatVictory') && relic.includes('CreatureCmd.Heal'), relic)
-const energyRelic = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Relics/EnergyRelic.cs'), 'utf8')
+const energyRelic = await fs.readFile(path.join(projectRoot, 'Scripts/Relics/EnergyRelic.cs'), 'utf8')
 check('relic generates ExtraHoverTips', energyRelic.includes('HoverTipFactory.ForEnergy(this)') && energyRelic.includes('using MegaCrit.Sts2.Core.HoverTips;'), energyRelic)
 check('relic generates custom hover tip', energyRelic.includes('AdditionalHoverTips') && energyRelic.includes('HoverTipFactory.Static(ModHoverTips.CustomTip)') && !energyRelic.includes('new HoverTip'), energyRelic)
 check('relic canonical vars include custom var', energyRelic.includes('new DraftBoostVar(2)') && energyRelic.includes('using TestMod.Scripts.DynamicVars;'), energyRelic)
@@ -530,3 +534,8 @@ check('clear-project leaves the project files untouched', await fs.stat(path.joi
 await fs.rm(tempRoot, { recursive: true, force: true })
 console.log(failed === 0 ? 'ALL PASS' : `${failed} FAILED`)
 process.exit(failed === 0 ? 0 : 1)
+
+
+
+
+

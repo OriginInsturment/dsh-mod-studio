@@ -1,0 +1,157 @@
+/* Size the editor against the available pane, including when the nav is open. */
+.ms2-page.cs-character {
+  container: character / inline-size;
+  display: grid;
+  align-content: start;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+  grid-auto-flow: row dense;
+  grid-auto-rows: max-content;
+  gap: 18px 20px;
+  overflow-wrap: anywhere;
+}
+.cs-character > * { grid-column: 1 / -1; min-width: 0; }
+.cs-character :is(.ms2-pageHead, .ms2-cardTitle) { flex-wrap: wrap; }
+.cs-character .ms2-pageActions { justify-content: start; }
+.cs-character :is(.ms2-btn, .ms2-pill) { max-width: 100%; white-space: normal; }
+.cs-character .ms2-btn { height: auto; min-height: 34px; padding-block: 5px; }
+.cs-character .ms2-btn.tiny { min-height: 28px; }
+.cs-character .ms2-card { padding: 18px 20px; border-radius: 14px; }
+.cs-character .ms2-cardTitle { margin-bottom: 10px; }
+
+.cs-character .ms2-charEmpty {
+  padding: 46px 24px;
+  border: 1px dashed color-mix(in srgb, #7c6bff 50%, var(--dsw-alias-border-l1));
+  border-radius: 16px;
+}
+.cs-character .ms2-charEmpty .ms2-emptyIcon { background: transparent; color: #8475fa; }
+.cs-character .ms2-charEmpty .ms2-emptyIcon svg { width: 40px; height: 40px; }
+.cs-character .ms2-charEmpty h3 { font-size: 22px; margin: 4px 0 0; }
+.cs-character .ms2-charEmpty p { max-width: 520px; font-size: 14px; margin: 0 0 10px; }
+.cs-character .ms2-charEmpty .ms2-actionsRow { justify-content: center; }
+
+.cs-character .ms2-charHero {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  padding: 22px 26px;
+  border-radius: 16px;
+  min-height: 0;
+  box-shadow: none;
+  background: linear-gradient(120deg, color-mix(in srgb, #c84d32 18%, var(--dsw-alias-bg-layer-1)),
+    color-mix(in srgb, #946bdd 6%, var(--dsw-alias-bg-layer-1)) 55%, var(--dsw-alias-bg-layer-1));
+}
+.cs-character .ms2-charHeroGlow {
+  inset: -90px -80px auto auto;
+  width: 320px;
+  height: 320px;
+  background: radial-gradient(circle, #e0744f44, transparent 65%);
+}
+.cs-character .ms2-charHeroPortrait {
+  width: 104px;
+  height: 124px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--dsw-alias-bg-base) 68%, transparent);
+  color: light-dark(#9a4e31, #d89878);
+  box-shadow: none;
+}
+.cs-character .ms2-charHeroPortrait img:not([src]) { display: none; }
+/* A failed image hides itself and reveals the portrait icon underneath. */
+.cs-character .ms2-charHeroPortrait img {
+  position: absolute;
+  inset: 0;
+  background: var(--dsw-alias-bg-base);
+  object-fit: contain;
+}
+.cs-character .ms2-charHeroBody h2 { font-size: 26px; }
+.cs-character .ms2-charHeroBody .ms2-kicker { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.cs-character .ms2-charDesc { font-size: 13px; }
+.cs-character .ms2-charStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.cs-character .ms2-charStat {
+  min-width: 0;
+  flex-direction: column-reverse;
+  justify-content: end;
+  text-align: center;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.cs-character .ms2-charStat strong { font-size: 24px; }
+.cs-character .ms2-charStat span { font-size: 12px; }
+
+.cs-character .cs-charPools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.cs-character .cs-charPool {
+  --pool-tone: #8d7bff;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 6px;
+  padding: 16px 20px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-top: 3px solid var(--pool-tone);
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  text-align: start;
+  min-width: 0;
+}
+.cs-character .cs-charPool:nth-child(2) { --pool-tone: #f2b84b; }
+.cs-character .cs-charPool:nth-child(3) { --pool-tone: #e0749f; }
+.cs-character .cs-charPool > span { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.cs-character .cs-charPool svg {
+  width: 32px;
+  height: 32px;
+  padding: 7px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--pool-tone) 18%, transparent);
+  color: color-mix(in srgb, var(--pool-tone) 80%, var(--dsw-alias-label-primary));
+}
+.cs-character .cs-charPool strong { font-size: 30px; line-height: 1.2; }
+.cs-character .cs-charPool code { font-size: 12px; }
+.cs-character .cs-charPool :is(span, code) { color: var(--dsw-alias-label-secondary); }
+.cs-character .cs-charPool small { margin-top: auto; color: light-dark(#285c99, #9fd0ff); }
+
+.cs-character .ms2-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; }
+.cs-character .ms2-field { gap: 5px; }
+.cs-character .ms2-field .ms2-input { width: 100%; min-height: 38px; border-radius: 9px; }
+.cs-character .ms2-savedRow { padding: 12px 0; border: 0; border-radius: 0; background: transparent; }
+.cs-character .ms2-savedRow + .ms2-savedRow { border-top: 1px solid var(--dsw-alias-border-l1); }
+.cs-character .ms2-savedMain { flex-direction: column; align-items: start; gap: 4px; }
+.cs-character .ms2-savedMain strong { font-size: 15px; }
+.cs-character .ms2-pill.warn { color: light-dark(#87500c, #ffcd87); }
+
+@container character (min-width: 820px) {
+  .cs-character:has(> .ms2-charPreset) > .ms2-charSaved { grid-column: 2; }
+  .cs-character:has(> .ms2-charSaved) > .ms2-charPreset { grid-column: 1; }
+  .cs-character .ms2-charHeroBody { display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
+  .cs-character .ms2-charHeroBody > * { grid-column: 1; }
+  .cs-character .ms2-charHeroBody .ms2-charStats { grid-column: 2; grid-row: 1 / 5; align-self: center; }
+  .cs-character .ms2-charHeroBody .ms2-actionsRow { grid-column: 1 / -1; }
+}
+@container character (max-width: 620px) {
+  .cs-character .ms2-charHero { grid-template-columns: 70px minmax(0, 1fr); gap: 12px; padding: 16px; align-items: start; }
+  .cs-character .ms2-charHeroPortrait { width: 70px; height: 84px; grid-row: 1 / 4; }
+  .cs-character .ms2-charHeroBody { display: contents; }
+  .cs-character .ms2-charHeroBody > * { grid-column: 2; z-index: 1; min-width: 0; }
+  .cs-character .ms2-charHeroBody :is(.ms2-charDesc, .ms2-charStats, .ms2-actionsRow) { grid-column: 1 / -1; }
+  .cs-character .ms2-charStat strong { font-size: 19px; }
+  .cs-character .cs-charPools, .cs-character .ms2-charDetailGrid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .cs-character .cs-charPool { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding: 10px 14px; align-items: center; }
+  .cs-character .cs-charPool strong { font-size: 22px; }
+  .cs-character .cs-charPool code { grid-column: 1 / -1; }
+}
+@container character (max-width: 450px) {
+  .cs-character .ms2-fields { grid-template-columns: minmax(0, 1fr); }
+  .cs-character .ms2-card { padding: 16px; }
+  .cs-character .ms2-charEmpty { padding-block: 32px; }
+  .cs-character .ms2-charStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

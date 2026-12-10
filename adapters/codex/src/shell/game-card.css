@@ -1,0 +1,27 @@
+/* CardContainer in scenes/cards/card.tscn has a 300 x 422 frame. */
+.ms2-gameCard.ms2-gameCard{container-type:inline-size;aspect-ratio:300/422;overflow:visible;background:transparent;border-radius:0}
+.ct-cards .ct-tile{padding:16px 12px 12px}
+.ms2-gameCard .ms2-gameArt{left:8.33%;top:10.19%;width:83.34%;height:45.03%}
+.ms2-gameCard .ms2-gameArt img{object-fit:fill}
+.ms2-gameCard[class] .ms2-gameFrame{filter:none}
+.ms2-gameCard .ms2-portraitBorder{position:absolute;left:4.17%;top:11.14%;width:91.66%;height:49.76%;z-index:3;pointer-events:none}
+.ms2-gameCard .ms2-placeholder{position:absolute;right:5%;bottom:22%;padding:.2em .5em;border-radius:4px;font-size:clamp(10px,6cqw,13px);color:#ffe2a1;background:#241605ed;border:1px solid #dca558;z-index:4}
+.ms2-gameCard[class][data-rarity] .ms2-gameBanner{left:-4.33%;right:auto;top:1%;width:109%;height:19.67%;padding:0;clip-path:none;background:none;border:0;box-shadow:none;overflow:visible}
+.ms2-gameBanner img,.ms2-gameTypeTag img,.ms2-energyArt{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.ms2-gameCard :is(.ms2-gameBanner img,.ms2-portraitBorder,.ms2-gameTypeTag img){filter:grayscale(1) brightness(.88)}
+.ms2-gameCard[data-rarity=Uncommon] :is(.ms2-gameBanner img,.ms2-portraitBorder,.ms2-gameTypeTag img){filter:hue-rotate(17deg) saturate(1.3)}
+.ms2-gameCard[data-rarity=Rare] :is(.ms2-gameBanner img,.ms2-portraitBorder,.ms2-gameTypeTag img){filter:hue-rotate(222deg) saturate(1.6)}
+.ms2-gameCard[data-rarity=Ancient] :is(.ms2-gameBanner img,.ms2-portraitBorder,.ms2-gameTypeTag img){filter:none}
+.ms2-gameCard .ms2-gameBanner span{position:relative;top:-8%;text-shadow:0 1px 2px #000;letter-spacing:0;line-height:1.2;-webkit-text-stroke:.65cqw #252027;paint-order:stroke fill}
+.ms2-gameCard[class] .ms2-gameTypeTag,.ms2-gameCard[class] .ms2-gameCost{padding:0;min-width:0;background:none;border:none;box-shadow:none;display:grid;place-items:center;line-height:1}
+.ms2-gameCard[class] .ms2-gameTypeTag{top:50.24%;width:22%;height:8.77%;font-size:5.7cqw;color:#30231e}
+.ms2-gameTypeTag b,.ms2-gameCost b{position:relative}
+.ms2-gameCard[class] .ms2-gameCost{left:-5.33%;top:-3.79%;width:21.33%;height:15.17%;font-size:10.67cqw;text-shadow:0 1px 2px #290800;-webkit-text-stroke:1.2cqw #64170c;paint-order:stroke fill}
+.ms2-gameCard[class][data-rarity] .ms2-gameDescription{top:58.77%;bottom:9%;left:9.33%;right:9.67%;font-size:7cqw;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere;text-align:center}
+.ct-editorLabel{display:inline-flex;align-items:center;justify-content:center;gap:7px;vertical-align:middle}
+.ct-editorLabel img{width:17px;height:17px;object-fit:contain}
+.ms2-gameCard[data-rarity=Ancient] .ms2-gameArt{inset:0;width:100%;height:100%;border-radius:5%}
+
+
+.ms2-gameCard .ms2-gameBanner img{top:12%;height:87%}
+.ms2-gameCard[data-rarity=Ancient] .ms2-gameTypeTag img{filter:grayscale(1)}

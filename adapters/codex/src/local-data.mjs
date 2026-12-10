@@ -1,0 +1,44 @@
+import { mkdir, readFile, writeFile, rename, lstat } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import path from 'node:path'
+
+const key = root => process.platform === 'win32' ? root.toLowerCase() : root
+export function createLocalData(dataRoot, guardData) {
+  const recentFile = path.join(dataRoot, 'codex/recent.json')
+  const recordFile = (root,kind) => path.join(dataRoot, 'codex',kind,
+    createHash('sha256').update(key(root)).digest('hex').slice(0,16) + '.json')
+  async function read(file, missing) {
+    await guardData(file)
+    try {
+      const info = await lstat(file)
+      if (!info.isFile() || info.nlink > 1) throw Error('Invalid studio data file')
+      return JSON.parse(await readFile(file,'utf8'))
+    } catch (error) { if (error.code === 'ENOENT') return missing; throw error }
+  }
+  async function save(file, value) {
+    await guardData(file)
+    await mkdir(path.dirname(file),{ recursive:true })
+    const tmp = file + '.' + randomUUID() + '.tmp'
+    await guardData(tmp)
+    await writeFile(tmp, JSON.stringify(value), {flag:'wx'})
+    await guardData(file)
+    await rename(tmp,file)
+  }
+  async function list() {
+    const entries = await read(recentFile, [])
+    if (!Array.isArray(entries) || entries.some(x => typeof x?.root !== 'string' || !x.root)) throw Error('Invalid recent projects')
+    return entries
+  }
+  async function update(root, entry) {
+    const items = (await list()).filter(x => key(x.root) !== key(root))
+    if (entry) items.unshift(entry)
+    const recent = items.slice(0,5)
+    await save(recentFile,recent)
+    return recent
+  }
+  return {
+    editor: {get:root=>read(recordFile(root,'editors'),null),save:(root,id)=>save(recordFile(root,'editors'),id)},
+    recent: { list, add: (root,name) => update(root,{root,name,openedAt:new Date().toISOString()}), forget: root => update(root) },
+    compile: { get: root => read(recordFile(root,'compile'),null), save: (root,value) => save(recordFile(root,'compile'),value) },
+  }
+}

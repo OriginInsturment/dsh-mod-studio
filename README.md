@@ -1,6 +1,6 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-杀戮尖塔 2 mod 创作页面（v1.0.21）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
+杀戮尖塔 2 mod 创作页面（v1.0.25）。它可以直接新建 Godot 4.5.1 Mono mod 工程，也可以读取现有工程里的卡牌、状态（PowerModel）、遗物、角色、药水、事件、附魔与本地化，用可视化内容库、结构化预设和描述生成器制作新内容；设计文档可以解析为可复核的预设，并通过共享的语义代码管线生成 C#；概念设计文档可以解析为项目专属的设计参考；Agent 工具与 CLI 复用同一套 Host 操作。最后只在你明确同步时写入 C# 与本地化。
 
 ## 入口
 
@@ -35,15 +35,15 @@
 | 页面 | 作用 |
 |---|---|
 | 概览 | 顶部工作区使用工程角色的 `char_select_bg` / `CharacterSelectBg` 背景图（没有时回退渐变）；Mod 清单、基础库、卡牌基类、池、文档、本地化、入口检测、内容库统计、上次同步；快速操作（补全本地化、翻译本地化、创建 Enum）；日志在「控制台」查看 |
-| 设计文档 | 多份设计/合法性/基线文档；**吸收工程 Markdown/文本** 或 **引用 DOCX/PDF**；从当前草稿生成基线 |
-| 角色 | 大幅角色卡：图标、描述、HP/金币/性别、起始卡与起始遗物；「展开详情」查看类名、基类、池、本地化键与来源；可一键复制为创作台预设 |
+| 设计文档 | 多份设计/合法性/基线文档；**吸收工程 Markdown/文本** 或 **引用 DOCX/PDF**；从当前草稿生成基线；把概念设计文档解析为项目专属的**设计参考（仅供参考）** |
+| 角色 | 大幅角色卡：图标、描述、HP/金币/性别、起始卡与起始遗物；**保存预设后可保留多条角色预设**，新建角色自带标准打击/防御各 4 张起手；**卡池/遗物池/药水池类名由角色类名自动派生**并随角色代码一并生成；「展开详情」查看类名、基类、池、本地化键与来源；可一键复制为创作台预设 |
 | 卡牌库 | 读取代码中全部卡牌（卡图、本地化描述、费用/类型/稀有度、代码数值）；`库 / 新增卡牌预设` 两个子模式；按稀有度 + 名称排序 |
 | 状态 | 读取代码中全部 `PowerModel` / `CustomPowerModel` / `ModPowerTemplate`；类型、叠层、图标、描述；可新增状态预设 |
 | 遗物库 | 读取代码中全部遗物；`库 / 新增遗物预设`；预设字段参考 `RelicModel`，可按效果生成描述 |
 | 事件 / 药水 / 附魔 | 读取工程现有内容 + 草稿；新增预设、编辑、删除 |
 | 代码结构 | 默认只显示 **Manager / 单例 / 事件管理器** 等关键结构；可切换全部；显示基类、注解、文件:行 |
 | 控制台 | 记录创作台执行过的操作、成功/失败状态和结果详情；支持筛选与清空 |
-| 知识库 | 基础、RitsuLib 入门/总览/内容制作/玩法系统/模组工具、卡牌描述规范、遗物描述与字段 |
+| 知识库 | 基础、RitsuLib 入门/总览/内容制作/玩法系统/模组工具、**代码生成规范**、卡牌描述规范、遗物描述与字段 |
 | 更多 | 充能球、先古之民、怪物、时间线、音频等扩展位 |
 
 ## 内容库与同步状态
@@ -115,7 +115,7 @@
 - 卡牌预设新增关键词、升级追加/移除关键词、动态变量三组编辑器；缺少目标时可直接弹窗新增关键词预设、动态变量预设，或新增状态并同步进状态库。
 - 导航新增「悬浮提示库」子页：查看所有自定义悬浮提示、引用次数（卡牌/遗物）、新增/编辑/删除；卡牌与遗物预设可直接引用或就地新增。
 - 自定义提示同步写入 `static_hover_tips.json` 并生成 `HoverTips/ModHoverTips.cs`：BaseLib 用 `[CustomEnum]`，RitsuLib 用 `DynamicEnumValueRegistry<StaticHoverTip>`；卡牌/遗物通过 `HoverTipFactory.Static(ModHoverTips.X)` 引用，不直接 `new HoverTip`。
-- 同步时会生成 `Scripts/ModStudio/Generated/Keywords/<类名>.cs`、`DynamicVars/<类名>.cs`，并把关键词/变量标题与描述写入 `card_keywords.json` / `static_hover_tips.json`；卡牌代码会写 `CanonicalKeywords`、`AddKeyword`/`RemoveKeyword`、费用升级和自定义变量。
+- 同步时会生成 `Scripts/Keywords/<类名>.cs`、`Scripts/DynamicVars/<类名>.cs`，并把关键词/变量标题与描述写入 `card_keywords.json` / `static_hover_tips.json`；卡牌代码会写 `CanonicalKeywords`、`AddKeyword`/`RemoveKeyword`、费用升级和自定义变量。
 
 ## 事件预设
 
@@ -165,20 +165,21 @@
 ## 知识库
 
 - 来源：杀戮尖塔 2 Mod 制作教程 RitsuLib 章节 <https://tutorials.sts2modding.com/docs/04-ritsulib/>（CC BY-NC-SA 4.0）。
-- 已按主题整理为 `knowledge/` 下的多份文档：入门、内容制作、玩法系统、模组工具、卡牌描述规范、遗物字段与文案、变量与富文本描述；BaseLib 专题页已移除（BaseLib 代码生成仍保留以兼容使用 BaseLib 的工程）。
+- 已按主题整理为 `knowledge/` 下的多份文档：入门、内容制作、玩法系统、模组工具、**代码生成规范（生成器契约）**、卡牌描述规范、遗物字段与文案、变量与富文本描述；BaseLib 专题页已移除（BaseLib 代码生成仍保留以兼容使用 BaseLib 的工程）。
+- 「代码生成规范」逐条记录 RitsuLib 的抽象成员契约（角色基类、三类池必填成员、`LocalStartingDeck` 初始卡组、关键词/变量命名空间），生成器以该文为准，避免生成无法编译的重写成员。
 - 页面内支持标题、列表、代码块、表格、引用和链接渲染。
 
 ## 快速操作
 
 - **补全本地化**：只写 `<modid>/localization/zhs/*.json`，不写代码；结果写入控制台。
 - **一键翻译 zhs → en**：写入 `localization/en`，翻译/跳过/失败数量写入控制台。
-- **创建 Enum**：弹出字段编辑窗口，可增删字段名和对应值，生成 `Scripts/ModStudio/Generated/Enums/<Name>.cs`。
+- **创建 Enum**：弹出字段编辑窗口，可增删字段名和对应值，生成 `Scripts/Enums/<Name>.cs`。
 
 ## 草稿与同步
 
 - 草稿保存在 `$DSH_HOME/mod-studio/drafts/<工程哈希>.json`，编辑后约 1 秒自动保存。
 - 「同步到代码」是唯一的批量代码写入入口，点击后需要二次确认。
-- 生成路径：`Scripts/ModStudio/Generated/{Characters,Cards,Powers,Relics,Potions,Events,Enchantments,Pools,Keywords,DynamicVars}/`；本地化写入 `<modid>/localization/zhs/{cards,powers,relics,potions,events,enchantments,card_keywords,static_hover_tips}.json`。
+- 生成路径：`Scripts/{Characters,Cards,Powers,Relics,Potions,Events,Enchantments,Keywords,DynamicVars,HoverTips,Enums}/`；本地化写入 `<modid>/localization/zhs/{cards,powers,relics,potions,events,enchantments,card_keywords,static_hover_tips}.json`。
 - `.modstudio/manifest.json` 记录插件拥有的文件与本地化键：未改动的生成文件可更新/删除；手动改过（哈希不一致）会跳过并报告 `user-edited`；同名用户类会报告 `class-already-exists`。
 - 本地化只增删自己生成的键，保留手写键。
 
@@ -338,7 +339,7 @@
   - `<ModId>.csproj`：`Godot.NET.Sdk/4.5.1`、`net9.0`、游戏 DLL 引用、BaseLib 包、构建后复制；
   - `<ModId>.sln`、`.gitignore`、`icon.svg`、`README.md`；
   - `<ModId>.json` Mod 清单；
-  - `Script/MainFile.cs` 入口类；
+  - `MainFile.cs` 入口类（位于工程根目录，与 `LeiHengModInitializer.cs` 等实际工程一致）；
   - `localization/zhs` 与 `images` 目录。
 - 目标目录必须不存在或为空；不会覆盖已有工程。
 - 创建后自动在创作台打开；无法打开时保留已创建目录并提示。
@@ -375,6 +376,115 @@
   - RitsuLib 0.113.0 工程 0 warning / 0 error。
 - Agent 工具与 CLI 新增 `gameVersion` / `--game-version`，基础库支持 `ritsu`。
 
+## 1.0.22 概念设计参考
+
+- 新增「概念设计参考」：把自由格式的概念设计文档解析为**项目专属、仅供参考**的设计参考。
+  - 支持 `.docx`（直接解析正文与表格）、`.md`、`.markdown`、`.txt`；PDF 需先转换。
+  - 支持工程内文档、任意绝对路径或粘贴文本。
+- 解析内容：
+  - 设计理念：有「设计理念 / 核心体验 / 设计原则 / 非目标」章节时按原文提取；没有时由体系、资源、词条结构推断，并标注 `derived`。
+  - 体系支柱：识别「第 N 体系机制：…」，并为每条支柱保留原文行号证据。
+  - 核心循环、资源层、机制词条、设计原则、待定方向。
+  - 不替作者补造非目标，不把推断写成硬性要求。
+- 参考语义固定为 `authority: advisory`、`binding: false`、`mutable: true`：
+  - 不参与 Sync 的冲突检查与诊断，不会阻止任何生成或写入；
+  - 实现偏离概念设计时只需说明，不需要强制对齐；
+  - 文档修改后点「从来源刷新」生成新修订（revision +1），保留最近 20 次摘要历史。
+- 存储：`$DSH_HOME/mod-studio/concepts/<project-hash>.json`，按工程隔离；切换工程自动加载。
+- 来源变化检测：记录文件大小与修改时间，页面提示「来源已变化」；来源缺失时保留已存参考。
+- Agent 工具新增 `concept`、`concept-import`（`write=true` 才保存）；CLI 新增 `concept`、`concept-import --write`。
+- 详见 `docs/CONCEPT-REFERENCE.md`。
+
+## 1.0.23 角色预设、逐条生成与依赖写入
+
+- **依赖清单自动写入**：
+  - 新建工程的基础库（BaseLib / RitsuLib）会写入 mod 清单 `dependencies`；
+  - 新建向导新增「附加依赖库 ID」，创建时一并写入；
+  - 在概览页切换基础库或增删外部依赖后，清单 `dependencies` 立即同步，不再只保存到创作台设置。
+- **角色预设可保存、可多条**：
+  - 角色页改为「保存预设」流程：编辑表单后点「保存预设」才加入「已保存的角色预设」列表，可以继续新建其他角色预设；
+  - 已保存预设显示名称、类名、HP、卡池等基本信息，可载入继续编辑或删除；
+  - 旧版单角色草稿会自动迁移为一条已保存预设。
+- **所有预设支持逐条生成**：
+  - 角色、卡牌、状态、遗物、药水、事件、附魔的详情/列表右侧新增「生成」按钮；
+  - 点击后先保存当前草稿，再生成该预设对应的 C# 与本地化，并显示生成文件数；
+  - 仍复用所有权清单与冲突保护，不会覆盖用户手改文件。
+- **起始卡绑定角色**：起始卡记录 `starterFor`，只有当前角色匹配时才进入该角色的初始卡组，多角色预设不会互相串卡。
+- 新增角色仍默认加入标准打击/防御各 4 张起手（1.0.23 早前改动）。
+
+## 1.0.25 从设计生成预设、依赖清单跟随、入口类归位
+
+- **从设计生成预设**：角色/卡牌/状态/遗物/药水/事件/附魔七个预设页都新增「从设计生成」按钮。
+  - 选择工程内的一份设计文档并解析，按该内容类型列出候选；支持逐条勾选后一次性导入。
+  - **词条不足时明确拦截**：缺少必填词条（角色：最大生命、初始金币；卡牌：费用、类型；遗物/药水：稀有度、效果；状态/事件/附魔：描述）
+    时，候选标记为「条件不足」并逐条列出缺失词条与填写示例，且不可勾选导入。
+  - **重名自动避让**：候选类名与已有预设或工程内已有类冲突时，提示「名称已被占用」，并按 Card → Card1 → Card2…
+    的规则给出建议名称；可勾选「使用建议名称」后直接生成，也可取消勾选放弃该条。
+  - 服务端解析结果统一带 missing（缺失词条）、eady（是否可生成）、duplicate/suggestion（重名与建议名）。
+- **依赖清单跟随选择**：概述里切换基础库或增删依赖会立即写入 {modid}.json；切换时移除其它框架条目
+  （不再出现 BaseLib 与 STS2-RitsuLib 同时存在），并记住框架的 min_version（切走再切回不会降版本）。
+- **入口类归位**：新建工程的在入口类从 Script/MainFile.cs 移到工程根目录 MainFile.cs，命名空间去掉 .Script。
+- 界面：预设页新增按钮置于各自操作行内（自动换行）；「从设计生成」弹窗支持文档选择、候选列表滚动与逐条状态着色。
+
+## 1.0.24 删除角色、编译测试、池子管理与终端控制台
+
+- **删除角色（级联）**：删除按钮位于**工程角色卡片**上（作用于工程里的角色类，而不是预设）。
+  点击后二次确认，弹窗明确提示「删除角色可能会导致整个工程发生不可逆的重大改变。」，并列出会连带删除的范围。
+  - 一并删除：**该角色类**、`<角色>CardPool` / `<角色>RelicPool` / `<角色>PotionPool` 三个池类、
+    这三个池里的卡牌/遗物/药水预设与生成文件、指向该角色的初始卡组条目、对应本地化键；
+  - **工程本身不受影响**：其它角色、其它池、手写文件都保留；
+  - 实现方式：先改草稿再走同步，因此**只 retired 创作台拥有的文件**——手改过的文件保留并报冲突；
+  - 手写文件里仍引用该角色/池的地方不会被改写，删除结果会在角色页与控制台列出这些文件与行号。
+  - 修复（同版本补丁）：删除接口之前返回的载荷缺少工程快照，界面会误判为「工程已卸载」而退回引导页；
+    现在删除后仍停留在原工程。
+- **概览新增「编译测试」**：用 `dotnet build -t:Compile` 编译整个工程（只编译，不执行 PostBuild 拷贝，
+  不会写入游戏 mods 目录），把文件、行号、错误码与原因写入控制台；控制台里绿/红分行显示。
+- **控制台改为终端文本界面**：深色终端外观、`PS mod-studio >` 提示行、等宽字体、
+  每行 `>`/`!!` 前缀、时间与动作着色，错误行整行高亮。
+- **池子管理（卡牌库 / 遗物库 / 药水库）**：三个库新增「池子」子页。
+  - 列出**原版池 + mod 池**：原版池从已挂载源码区读取（`src/Core/Models/{CardPools,RelicPools,PotionPools}`），
+    标记为「原版」且**不可删除**；mod 池位于 `Scripts/Pools/`，可新增、可删除。
+  - 仍被预设引用的池会拒绝删除，并提示先移出。
+- **批量编辑**：同一子页提供多选（全选/取消）、批量移动到指定池、批量移出池、批量删除，
+  改动只写草稿，确认后由「同步到代码」落盘。
+
+## 1.0.23 角色池自动派生与初始卡组（已并入 v1.0.24 发布）
+- **池类名由角色类名派生**：`<角色>CardPool` / `<角色>RelicPool` / `<角色>PotionPool`；
+  三个池类随角色一起生成，并在生成角色类时直接挂到 `ModCharacterTemplate<...>` 的三个类型参数上，
+  不再需要手填池名。改名角色时，未被手改过的池字段会跟着改名。
+- **三类池按各自契约生成**：
+  - 卡池 `TypeListCardPoolModel` 重写 `Title`、`EnergyColorName`、`DeckEntryCardColor`、`IsColorless`（+ `EnergyOutlineColor`）；
+  - 遗物池 `TypeListRelicPoolModel`、药水池 `TypeListPotionPoolModel` 只重写必需的 `EnergyColorName`，
+    不再沿用 BaseLib 的 `LabOutlineColor` 之类成员（RitsuLib 上不存在，会编译失败）。
+- **初始卡组字段**：角色类生成 `protected override IEnumerable<CardModel> LocalStartingDeck => [...]`，
+  每条都是模型工厂产出的真实实例；标准开局为 `ModelDb.Card<Strike>()` ×4 + `ModelDb.Card<Defend>()` ×4。
+- **起始卡归入角色卡池**：打击/防御生成到 `Scripts/Cards/`，并以 `[RegisterCard(typeof(<角色>CardPool))]`
+  注册进角色卡池；RitsuLib 工程不再叠加 `[RegisterCharacterStarterCard]`（否则初始卡组会翻倍），
+  该属性仅保留给 BaseLib 工程。
+- **知识库新增「代码生成规范」**：把上述契约（含抽象成员清单、legacy API 提示、生成后自检清单）写成
+  `knowledge/code-generation.md`，生成器以此为准，便于作者核对生成结果。
+- **角色页布局修复**：预设编辑面板出现时不再压缩角色卡（滚动页内的面板保持自然高度，
+  角色卡最小高度锁定），避免头像与文字错位。
+
+## 本地插件更新（每次改动必做）
+
+创作台在 profile 里是**按 tarball 安装**的：`$DSH_HOME/profiles/<profile>/package.json` 里写的是
+`"dsh-mod-studio": "file:<workspace>/dist/dsh-mod-studio-<版本>.tgz"`。
+因此只把文件复制进 `node_modules/dsh-mod-studio` 不会改变插件版本，下次 `pnpm install` 还会被 tarball 覆盖。
+
+每次改完代码都要先更新本地插件，再决定是否上传：
+
+```bash
+node tools/deploy-local.mjs --install
+```
+
+- 打包当前仓库到 `dist/dsh-mod-studio-<package.json 版本>.tgz`；
+- 把 profile 的依赖指向新 tarball 并安装；
+- 结束时校验 profile 内的版本与仓库一致，不一致会报错。
+
+在 DSH 内的等价做法是 `plugin_manager install_bundle target=file:<tgz 绝对路径>`。
+装好后：**界面改动刷新创作台页面即可，Host 侧改动（index.js）需要重启 DSH**。
+
 ## 验证
 
 ```bash
@@ -389,9 +499,24 @@ node tools/mod-studio.sync-safety.test.mjs
 node tools/mod-studio.host-regressions.test.mjs
 node tools/mod-studio.client-races.test.mjs
 node tools/mod-studio.compat.test.mjs
+node tools/mod-studio.concept.test.mjs
+node tools/mod-studio.character-defaults.test.mjs
+node tools/mod-studio.presets.test.mjs
 ```
 
 以上测试使用独立临时工程。`tools/mod-studio.leiheng.test.mjs` 是依赖本机 LeiHeng 工程路径的可选集成测试，不属于通用验证清单。
+
+### 生成物编译校验（可选，但最能兜住契约漂移）
+
+文本断言看不出「重载改签名」「抽象成员没实现」「特性只能标在类上」这类问题，只有真编译能。设置两个路径后可用真实程序集验证全部生成内容：
+
+```bash
+MOD_STUDIO_STS2_DATA="<游戏>/data_sts2_windows_x86_64" \
+MOD_STUDIO_RITSU="<创意工坊>/2868840/<RitsuLib>" \
+node tools/mod-studio.gen-compile.mjs
+```
+
+未设置环境变量时脚本输出 SKIP，不参与通用验证。
 
 覆盖：RitsuLib fixture 全流程、BaseLib 工程解析与生成、关键词/动态变量库、关键词位置与升级差异、项目图片读取、本地化键、快速操作、客户端工厂/双语键/依赖检查。
 
@@ -402,7 +527,7 @@ node tools/mod-studio.compat.test.mjs
 - 代码结构使用正则扫描，不做 Roslyn 语义分析。
 - 卡牌/遗物描述生成是模板化的，复杂条件、动态公式仍需手写；创作台只生成自定义关键词/动态变量的**定义类**，实际战斗逻辑仍要在卡牌/状态里实现。
 - 设计解析是**结构化解析**，不是通用自然语言理解：只识别文档列出的字段、表格、紧凑行和效果句式；无法识别的正文保留并给出 warning。
-- 设计文档中的 DOCX/PDF 不会被自动解析为预设；需要先吸收为 Markdown 或粘贴正文。
+- 设计文档中的 DOCX/PDF 不会被自动解析为预设；需要先吸收为 Markdown 或粘贴正文。概念设计参考可以直接解析 DOCX，但不解析 PDF。
 - 语义管线只生成已列出的动作；事件选项效果目前只保存/提示，不生成战斗命令。
 - Agent 工具和 CLI 的 `import`、`sync` 默认仅解析或预览；写入必须显式 `write=true` / `--write`，且同步仍受所有权清单约束。`create`、`open`、`localize` 按各自操作创建工程、保存选择或补全本地化。
 - 关键词位置默认取游戏源码 `CardKeywordOrder`：虚无在描述上方，消耗在描述下方；如需改位置，请使用自定义关键词预设的 `before/after`。
@@ -417,6 +542,10 @@ node tools/mod-studio.compat.test.mjs
 - 卡框预览 PNG 已内置在插件 `assets/frames/` 中，版权归 Mega Crit，仅用于本地预览；插件移植后无需源码区也能显示。
 - 知识库文本整理自教程站点（CC BY-NC-SA 4.0），仅用于个人非商业 mod 开发参考。
 - 详见 [NOTICE.md](NOTICE.md)。
+
+
+
+
 
 
 

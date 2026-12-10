@@ -1,0 +1,262 @@
+import {Fragment} from 'react'
+import { useState, useEffect, useRef } from 'react'
+import {ProtoPage,PI} from './prototype.mjs'
+import { studioElement as h } from '../client-bridge.mjs'
+
+const box=(name,...body)=>h(Fragment,null,h('h3',null,name),h('div',{className:'panel'},...body))
+const row=(...body)=>h('div',{className:'cs-row'},...body)
+const hint=value=>h('small',null,value)
+const button=(name,onClick,disabled=false,primary=false)=>h('button',{type:'button',className:'btn'+(primary?' ac':''),disabled,onClick},({关联:'link',修改版本号:'pencil',提交:'check'})[name]&&h(PI,{name:({关联:'link',修改版本号:'pencil',提交:'check'})[name]}),name)
+const input=(label,value,set,placeholder='',maxLength=200)=>h('label',{className:'rel-field'},hint(label),
+  h('input',{className:'ms2-input',value:value??'',placeholder,maxLength,onChange:e=>set(e.target.value)}))
+const select=(label,value,options,set)=>h('label',{className:'rel-field'},hint(label),
+  h('select',{className:'ms2-select',value,onChange:e=>set(e.target.value)},options.map(item=>h('option',{key:item,value:item},item))))
+const check=(label,value,set)=>h('label',{className:'rel-check'},h('input',{type:'checkbox',checked:!!value,onChange:e=>set(e.target.checked)}),label)
+const when=at=>at?new Date(at).toLocaleString('zh-CN',{hour12:false}):'—'
+const table=(columns,rows)=>h('div',{className:'rel-table ms2-scroll'},h('table',{className:columns[0]==='变化'?'cm3':'tb'},
+  h('thead',null,h('tr',null,columns.map(label=>h('th',{key:label},label)))),
+  h('tbody',null,rows.map((cells,i)=>h('tr',{key:i},cells.map((value,j)=>h('td',{key:j},value||'—')))))))
+const metric=(label,value,caption,icon=({ 'Mod 版本':'branch',兼容目标:'link',最近发布:'check',兼容性:'warn'})[label],color)=>h('div',{className:'sc',style:color?{'--c':color}:undefined},h('div',{className:'top'},h('span',{className:'ico'},h(PI,{name:icon})),label),h('b',null,value||'—'),hint(caption))
+const lib=value=>({base:'BaseLib',ritsu:'RitsuLib',none:'无基础库'})[value]||value
+const releaseKey=s=>JSON.stringify([s.version,s.library,s.batch])
+function publishRecords(ctx,key,clean='idle'){
+  const changes=new Set([...(ctx.view.releaseDrafts?.keys()||[]),...(ctx.view.nextVersions?.keys()||[])])
+  const current=changes.delete(key)
+  ctx.publishSave?.('releaseOther',changes.size?'dirty':'idle')
+  ctx.publishSave?.('release',current?'dirty':clean)
+}
+
+export function remoteState(oid,branch,refs){
+  return oid&&branch&&refs?.['refs/heads/'+branch]===oid?'已推送':'未核对'
+}
+export function ReleasePage(ctx) {
+  return h(Page,{...ctx,key:ctx.tab+'|'+ctx.state.root})
+}
+function Page(ctx) {
+  const root=ctx.state.root, git=ctx.tab==='git'
+  const [state,set]=useState(null),[pending,ask]=useState(null),[notice,inform]=useState(''),[error,fail]=useState('')
+  const [loading,wait]=useState(false),[refs,remember]=useState(null), seq=useRef(0)
+  const parentRoot=useRef(null)
+  const call=(action,args)=>ctx.api('studio-'+action,{projectRoot:root,parentRoot:parentRoot.current,...args})
+  function parent(value){parentRoot.current=value;set(null);refresh()}
+  async function refresh(next=null) {
+    const ticket=++seq.current
+    wait(true);fail('');remember(null)
+    try {
+      const result=await call(git?'git-status':'release-status')
+      if(seq.current!==ticket) return
+      set(result)
+      if(next?.refs&&result.remote===next.remote&&result.branch===next.branch&&result.head===next.head){
+        remember(next.refs);inform(next.notice)
+      }
+      if(next?.push && result.head===next.head && result.remote===next.remote && result.branch===next.branch) ask(pushOrder(result))
+    }catch(e){if(seq.current===ticket){fail(e.message);set(null);parentRoot.current=null}}
+    finally{if(seq.current===ticket)wait(false)}
+  }
+  useEffect(()=>{refresh();return()=>{seq.current++}},[])
+  async function execute() {
+    const order=pending
+    if(!order||ctx.busy||loading||ctx.projectRoot.current!==root) return
+    ask(null)
+    if(order.action==='reuse'){parent(order.args.parentRoot);return}
+    ctx.setBusy(true);wait(true);inform('');fail('');remember(null)
+    const scope=git?'git':'release'
+    ctx.publishSave?.(scope,'saving')
+    try {
+      const result=await call(order.action,{...order.args,confirm:true,revision:state.revision})
+      if(!ctx.isCurrentProject())return
+      if(order.action==='release-save')ctx.view.releaseDrafts.delete(releaseKey(state))
+      if(git)ctx.publishSave?.(scope,'saved')
+      else if(order.action==='release-save')publishRecords(ctx,releaseKey(state),'saved')
+      if(!result.refs)inform(result.notice)
+      if(order.action==='release-version'){
+        ctx.view.nextVersions?.delete(releaseKey(state))
+        publishRecords(ctx,releaseKey({...state,version:order.args.version}),'saved')
+        const updated=await ctx.api('scan',{projectRoot:root})
+        if(!ctx.isCurrentProject())return
+        ctx.setState(updated)
+      }
+      await refresh({remote:state.remote,branch:state.branch,...result,push:order.push})
+    } catch(e) { ctx.publishSave?.(scope,'error');fail(e.message) }
+    finally {wait(false);ctx.setBusy(false)}
+  }
+  const locked=ctx.busy||ctx.compiling||loading
+  return h(ProtoPage,{page:git?'git':'rel',className:'rel-page'},
+    h('section',{className:'hero'},h('h2',null,git?'Git 仓库':'发布'),
+      h('p',null,git?(state&&!state.repo?'此工程还没有 Git 仓库':root):[ctx.state.project.modName,state?.version&&'当前版本 '+state.version,state?.entries?.find(e=>e.version===state.version&&e.library===state.library&&(e.batch??'')===state.batch)?.status||'开发中'].filter(Boolean).join(' · ')),
+      button(loading?'正在读取…':'刷新',()=>{inform('');refresh()},locked)),
+    error&&h('div',{role:'alert',className:'cs-alert'},error),
+    notice&&h('div',{role:'status',className:'rel-success'},notice),
+    state&&h('fieldset',{disabled:locked},h(git?Repository:Records,{key:state.revision,s:state,ctx,ask,refs,parent})),
+    pending&&h(ctx.Modal,{title:pending.title,onClose:()=>ask(null)},
+      h('div',{className:'cs-dialog rel-confirm'},hint(root),h('pre',null,pending.detail),
+        row(button('取消',()=>ask(null)),button('确认执行',execute,locked,true)))))
+}
+const pushOrder=s=>({title:'确认推送并读回',action:'git-push',args:{remote:s.remote,branch:s.branch,head:s.head},
+  detail:s.remote+'\n分支 '+s.branch+'\n提交 '+s.head+'\n将推送该分支尚未上传的全部历史。'})
+function Repository({s,ctx,ask,refs,parent}) {
+  const [url,setURL]=useState(''),[tag,setTag]=useState(''),[message,edit]=useState(s.message||'')
+  const [files,choose]=useState(()=>s.files?.filter(f=>f.selected).map(f=>f.path)||[])
+  const [selectedOnly,filter]=useState(false)
+  const unsafeURL=/(?:\/\/(?!git@)[^/]*@|[?#\r\n]|gh[pousr]_|github_pat_|glpat-)/i.test(url)
+  const custom=useRef(false)
+  const generate=list=>'更新 '+list.length+' 个工程文件'+(list.length?'（'+list.join('、')+'）':'')+'\n验证：'+s.verification
+  const draft=()=>{custom.current=false;edit(generate(files))}
+  function selectFile(path,value){
+    const next=value?[...files,path]:files.filter(name=>name!==path)
+    choose(next)
+    if(!custom.current)edit(generate(next))
+  }
+  const commit=push=>ask({title:push?'先提交到本地，再确认推送':'提交到本地',action:'git-commit',args:{files,message},push,
+    detail:(s.parentRoot?'上级仓库 '+s.parentRoot+'\n':'')+'分支 '+s.branch+'\n'+files.join('\n')+'\n\n'+message+(push?'\n\n下一步核对远端 '+s.remote:'')})
+  const bind=()=>ask({title:'关联远端 origin',action:'git-link',args:{url},detail:url+'\n只关联地址，不会推送。'})
+  const link=()=>box('关联远端（可选）',h('div',{className:'msgbox'},h('p',null,'先在远程平台创建仓库。沿用本机 Git 凭据，请勿填写密码或令牌。'),
+    h('div',{className:'inrow'},input('远端地址',url,setURL,'https://example.com/owner/mod.git',500),button('关联',bind,!url.trim()||unsafeURL)),
+    unsafeURL&&hint('请移除用户名、密码、令牌和查询参数。')))
+  const summary=h(Fragment,null,h('h3',null,'当前状态'),
+    h('div',{className:'cards4'},...[
+      ['folder','仓库',!s.repo?'未配置':s.parentRoot?'复用上级':ctx.state.project.modName||ctx.state.project.modId,s.repo?ctx.state.root:'工程尚未纳入 Git'],
+      ['branch','分支',s.repo?s.branch||'分离 HEAD':'—',s.head?.slice(0,8)],
+      ['link','远端',s.remote?'已关联':s.repo?'未关联':'—',s.remote?'origin':''],
+      ['pencil','未提交',s.repo?String(s.files.length):'—',s.repo?'个文件':'']
+    ].map(([icon,name,value,caption])=>h(Fragment,{key:name},metric(name,value,caption,icon,!s.repo?'#6c7490':icon==='link'&&!s.remote?'#f2b84b':undefined)))))
+  if(!s.repo)return h(Fragment,null,summary,
+    h('div',null,h('h3',null,'设立仓库'),s.parent&&h('div',{className:'warnbar'},h(PI,{name:'warn'}),'检测到上级仓库 '+s.parent+'。在这里新建会产生嵌套仓库。复用后只会列出并提交此工程的文件。'),
+      s.parent&&row(button('复用上级仓库',()=>ask({title:'确认复用上级仓库',action:'reuse',args:{parentRoot:s.parent},detail:'上级仓库 '+s.parent+'\n只列出和提交当前工程中的文件。不会推送或打标签。'})),hint('仅列出和提交当前工程的文件。')),
+      h('div',{className:'two'},
+        h('div',{className:'opt'},h('div',{className:'ico2'},h(PI,{name:'branch'})),h('h4',null,'在此工程建立本地仓库'),h('p',null,s.ignore?'会新建 .gitignore 并忽略临时输出。':'沿用原有 .gitignore。'),
+          button(s.parent?'仍在此处新建':'建立本地仓库',()=>ask({title:'建立本地仓库',action:'git-init',args:{nested:!!s.parent},
+            detail:(s.parent?'上级已有仓库 '+s.parent+'，将创建嵌套仓库。\n':'')+'创建 .git 目录'+(s.ignore?' 和 .gitignore':'')}),false,true)),
+        h('div',{className:'opt'},h('div',{className:'ico2'},h(PI,{name:'folder'})),h('h4',null,'关联已有仓库'),h('p',null,'选择已经克隆、包含 Mod 工程的目录。工程文件不会自动搬移。'),
+          button('选择仓库…',ctx.choose)))))
+  const remoteRef=refs?.['refs/heads/'+s.branch]
+  return h(Fragment,null,
+    summary,box('仓库信息',row(h('span',{className:'rel-badge'},s.remote?'已关联远端':s.blocked?'远端待核对':'仅本地仓库'),h('strong',null,s.branch||'分离的 HEAD'),hint(s.head?s.head.slice(0,8):'暂无提交'),
+      hint(s.blocked?'远端地址含凭据、有重写规则或格式不支持。请在 Git 客户端核对。':s.remote||'尚未关联远端')),
+      s.remote&&row(button('核对远端',()=>ask({title:'连接远端并读取分支和标签',action:'git-check',args:{branch:s.branch,remote:s.remote},detail:s.remote+'\n'+s.branch}),!s.branch),
+        button('推送并读回',()=>ask(pushOrder(s)),!s.head||!s.branch),refs&&hint(remoteRef&&remoteRef===s.head?'远端与本地一致':remoteRef?'远端提交 '+remoteRef.slice(0,8):'远端暂无此分支'))),
+    s.parentRoot&&row(hint('复用 '+s.parentRoot+' · 推送和标签影响整个上级仓库，请在 Git 客户端操作。'),button('退出复用',()=>parent(null))),
+    !s.parentRoot&&!s.origin&&link(),
+    box('提交',h('div',{className:'ph git-selection'},h(PI,{name:'pencil'}),h('b',null,'已选 '+files.length+' / '+s.files.length+' 个文件'),
+      h('span',{title:s.parentRoot||ctx.state.root},(s.parentRoot||ctx.state.project.modName||ctx.state.project.modId)+' · '+(s.branch||'分离 HEAD')),check('仅看已选',selectedOnly,filter)),
+      h('div',{className:'git-files'},selectedOnly&&!files.length&&hint('尚未选择文件，请取消“仅看已选”后勾选。'),
+      ...['源码','本地化','设计与记录','默认不提交'].map(name=>{
+        const group=s.files.filter(f=>f.group===name&&(!selectedOnly||files.includes(f.path)))
+        return group.length?h('details',{key:name,open:true},h('summary',{className:'g2'},name+' · '+group.length),
+          group.map(f=>h('label',{className:'fr',key:f.path},h('input',{type:'checkbox',checked:files.includes(f.path),onChange:event=>selectFile(f.path,event.target.checked)}),h(PI,{name:'file'}),f.path,
+            h('span',{className:'tag2 '+(f.status==='??'||f.status.includes('A')?'n':'m')},f.status.includes('D')?'删除':f.status==='??'||f.status.includes('A')?'新增':'修改')))):null
+      })),
+      h('div',{className:'msgbox'},h('div',{className:'lab'},h('span',null,'提交说明 · 已根据改动和验证范围生成草稿，可以修改'),h('span',{className:'sp'}),button('重新生成',draft)),
+      h('textarea',{className:'ta',rows:4,'aria-label':'提交说明',value:message,maxLength:4000,onChange:e=>{custom.current=true;edit(e.target.value)}}),
+      message.length>4000&&hint('提交说明超过 4000 字符，请精简说明或分批提交。'),
+      hint('提交只记录已选文件。推送会上传该分支全部待推历史，执行前会再次确认。'),
+      row(button('提交',()=>commit(false),!files.length||!message.trim()||message.length>4000||!s.branch,true),
+        s.remote&&button('提交并推送',()=>commit(true),!files.length||!message.trim()||message.length>4000||!s.branch)))),
+    box('最近提交',s.recent.length?table(['说明','提交','时间','位置'],s.recent.map(c=>[c.subject,c.oid.slice(0,8),when(c.at),remoteState(c.oid,s.branch,refs)])):hint('尚无提交。')),
+    !s.parentRoot&&box('版本（标签）',row(input('标签名',tag,setTag,'v0.1.0',100),
+      button('给当前提交打标签',()=>ask({title:'创建本地标签',action:'git-tag',args:{tag},detail:tag+' → '+s.head}),!tag||!s.head||!!s.files.length||!s.branch||s.tagBlocked)),
+      s.tagBlocked&&hint('仓库含子模块，创作台未运行子模块命令。请在 Git 客户端核对并打标签。'),
+      hint('有未提交文件时不能打标签。标签只读列出，创作台不提供删除。'),
+      s.tags.length?table(['标签','提交','日期','位置'],s.tags.map(t=>[t.tag,t.target.slice(0,8),when(t.at),
+        !s.origin?'仅本地':!refs?'未核对':refs['refs/tags/'+t.tag]===t.oid?'已推送':refs['refs/tags/'+t.tag]?'远端不同':'仅本地'])):hint('尚无版本标签。')))
+}
+
+const reviewStep=(index,done,title,detail)=>h('div',{className:'step'+(done?' ok':'')},h('span',{className:'b'},done?'✓':index),h('div',null,title,h('small',null,detail)))
+const saveLabels={config:'配置文件',unlocks:'解锁数据',run:'进行中的一局'}
+const migrationLabels={id:'内容 ID',registration:'注册方式',assets:'资源路径',saves:'旧档'}
+function coverage(from,to) {
+  const pair=[from,to].map(v=>/^0\.(\d+)(?:\.0)?$/.exec(v||'')?.[1]).map(Number)
+  const ranges=[99,103,105,106,107,108,109,110,111,113]
+  const i=ranges.indexOf(pair[0])
+  return i>=0&&ranges.indexOf(pair[1])>i?'T072 · 游戏版本迁移':null
+}
+export function compatibility(reference,build,saves){
+  const verified=saves.filter(x=>x.status==='已验证').length
+  const unsupported=saves.some(x=>x.status==='不支持')
+  const complete=verified===3
+  return [
+    reference?{tone:'reference',label:'有参考',detail:reference}:{tone:'none',label:'未匹配专门资料'},
+    build?{tone:build.passed?'pass':'fail',label:build.passed?'通过':'失败',detail:when(build.at)}:{tone:'none',label:'无匹配记录'},
+    {tone:unsupported?'fail':complete?'pass':'pending',label:unsupported?'存在不支持项':complete?'已验证':saves.some(x=>x.status==='未验证')?'未验证':'含无此数据项',detail:verified+' / 3 已验证'}
+  ]
+}
+function Records({s,ctx,ask}) {
+  const drafts=ctx.view.releaseDrafts??=new Map()
+  const key=releaseKey(s)
+  const [version,setVersion]=useState(()=>ctx.view.nextVersions?.get(key)||'')
+  const saved=s.entries.find(e=>e.version===s.version&&e.library===s.library&&(e.batch??'')===s.batch)
+  const recent=s.entries.filter(e=>e.status==='已发布').sort((a,b)=>String(b.publishedAt).localeCompare(String(a.publishedAt)))
+  const last=recent.find(e=>e!==saved)
+  const [initial]=useState(()=>({version:s.version,game:s.game,status:'开发中',...saved,library:s.library,batch:s.batch,
+    tested:!!(saved?.tested&&saved.testedAt),
+    saves:Object.keys(saveLabels).map(key=>saved?.saves?.find(x=>x.key===key)||{key,status:'未验证',note:''}),
+    migrationItems:s.migrations.map(m=>saved?.migrationItems?.find(x=>x.at===m.at)||s.entries.flatMap(x=>x.migrationItems||[]).find(x=>x.at===m.at)||{at:m.at,items:{}})}))
+  const [e,set]=useState(()=>drafts.get(key)?.value||initial)
+  const stale=drafts.has(key)&&drafts.get(key).base!==JSON.stringify(initial)
+  useEffect(()=>{publishRecords(ctx,key)},[key])
+  function changeVersion(v){
+    const versions=ctx.view.nextVersions??=new Map()
+    if(v)versions.set(key,v)
+    else versions.delete(key)
+    setVersion(v);publishRecords(ctx,key)
+  }
+  function patch(fields){
+    const value={...e,...fields}
+    const base=drafts.get(key)?.base??JSON.stringify(initial)
+    if(JSON.stringify(value)===base&&!stale)drafts.delete(key)
+    else drafts.set(key,{base,value})
+    publishRecords(ctx,key)
+    set(value)
+  }
+  const target=x=>[x.game&&'游戏 '+x.game,x.library,x.libraryVersion].filter(Boolean).join(' · ')
+  const compile=!s.compile?'无匹配记录':(s.compile.passed?'通过':'失败')+' · '+when(s.compile.at)
+  const readback=e.saves.filter(x=>x.status==='已验证').length+' / 3 已验证'
+  const migration=s.migrations.at(-1)
+  const previousLibrary=migration?.to&&lib(migration.to)===s.library?lib(migration.from):last?.library
+  const changes=[[last?.game?'游戏 '+last.game+' → '+(e.game||'未填写'):'游戏 '+(e.game||'未填写'),coverage(last?.game,e.game)],
+    [(previousLibrary?previousLibrary+' '+(previousLibrary===last?.library?last.libraryVersion||'':'')+' → ':'')+s.library+' '+(e.libraryVersion||''),previousLibrary==='BaseLib'&&s.library==='RitsuLib'?'T073 · 基础库迁移':null]]
+    .map(([change,ref],i)=>[change,...compatibility(ref,s.compile,e.saves).map(({tone,label,detail},col)=>
+      h(Fragment,null,h('span',{className:'rel-status','data-tone':tone},label),col===0?
+        button(i?'T073 · 基础库迁移':'T072 · 游戏版本迁移',()=>ctx.navigate('migration-guide',{topic:i?'sts2-t073':'sts2-t072'})):detail&&hint(detail)))])
+  const confirmation=[s.version,e.status,target(e),e.tag,e.location,e.installed?'已安装':'安装未确认',e.tested?'已实测':'未进游戏实测',e.testNote,
+    ...e.saves.map(x=>saveLabels[x.key]+' · '+x.status+' '+x.note),
+    ...e.migrationItems.map(m=>when(m.at)+' '+Object.entries(m.items).map(([k,v])=>migrationLabels[k]+' '+v).join('、'))].filter(Boolean).join('\n')
+  return h(Fragment,null,
+    h(Fragment,null,h('h3',null,'当前版本'),h('div',{className:'cards4'},metric('Mod 版本',s.version,e.status+' · '+(s.file||'未找到清单')),
+      metric('兼容目标',e.game||'未填写',s.library+' '+(e.libraryVersion||'')),
+      metric('最近发布',recent[0]?.version,recent[0]?.location||'暂无发布位置'),
+      metric('兼容性',!s.compile?'待编译':s.compile.passed?'编译通过':'编译失败',readback)),
+      row(h('b',null,'待核对：'+([!s.compile?.passed&&'编译',!e.installed&&'安装',!e.tested&&'游戏实测',e.saves.some(x=>x.status==='未验证')&&'旧档回读'].filter(Boolean).join('、')||'无')),
+        e.saves.some(x=>x.status==='不支持')&&h('span',{className:'rel-status','data-tone':'fail'},'旧档存在不支持项，请核对兼容风险'),
+        drafts.has(key)&&hint('发布记录未保存 · 本次会话保留'),
+        button('保存核对与发布记录',()=>ask({title:'保存到 .modstudio/records/releases.json',action:'release-save',args:{entry:e},detail:confirmation+'\n只登记记录，不会上传或发布。'}),!s.version||stale,true)),
+      stale&&row(h('span',{role:'alert'},'核对记录已在其他地方修改。请先复制需要保留的输入。'),button('放弃草稿并载入最新记录',()=>{drafts.delete(key);set(initial);publishRecords(ctx,key)})),
+      row(input('新版本号',version,changeVersion,'0.2.0',64),button('修改版本号',()=>ask({title:'修改清单版本号',action:'release-version',args:{version},
+        detail:s.file+'\n'+s.version+' → '+version+'\n只更新清单。请先保存本页尚未记录的内容。'}),!s.file||!version||version===s.version),
+        button('前往 Git 仓库打标签',()=>ctx.navigate('git')))),
+    box('兼容性',row(input('游戏目标版本',e.game,game=>patch({game}),'0.113.0',50),
+      input(s.library+' 目标版本',e.libraryVersion,libraryVersion=>patch({libraryVersion}),'',50)),
+      table(['变化','教程覆盖','实际编译','旧档回读'],changes),
+      hint('教程覆盖按知识库 T072 与 T073 的迁移区间匹配。有参考资料不代表已经兼容。'),
+      hint('实际编译取自本机验证页，按 Mod 版本和基础库匹配。手填的游戏与库版本还需人工核对。'),
+      hint('旧档回读以旧存档副本加载、另存并重新进入的结果为准。'),
+      row(button('前往验证',()=>ctx.navigate('verify')))),
+    ...s.migrations.map((m,i)=>box('迁移记录 · '+lib(m.from)+' → '+lib(m.to),hint(when(m.at)),
+      row(...Object.entries(migrationLabels).map(([key,label])=>select(label,e.migrationItems[i].items[key]||'未处理',
+        ['未处理','处理中','已对照','不适用','未验证','已验证'],value=>patch({migrationItems:e.migrationItems.map((x,j)=>i===j?{...x,items:{...x.items,[key]:value}}:x)})))))),
+    box((s.version||'当前版本')+' 的核对记录',reviewStep(1,s.version,'源码改号',s.version?'清单版本为 '+s.version:'缺少版本号'),
+      reviewStep(2,s.compile?.passed,'编译',compile+(s.compile?' · '+s.compile.errors+' 个错误 · '+s.compile.warnings+' 个警告':'')),
+      reviewStep(3,e.installed,check('已安装替换构建包',e.installed,installed=>patch({installed})),'人工确认：把构建包放进游戏 mods 目录'),
+      reviewStep(4,e.tested,check('游戏内已加载并实测',e.tested,tested=>patch({tested})),'人工确认：在游戏里加载并测试受影响内容'),
+      e.tested&&hint(e.testedAt?'实测确认时间 '+when(e.testedAt):'保存时记录实测确认时间'),
+      s.issues.length>0&&table(['本版本已解决的问题','记录时间'],s.issues.map(x=>[x.title,when(x.at)])),
+      input('实测范围与问题记录',e.testNote,testNote=>patch({testNote}),'',500)),
+    box('旧档回读明细',...e.saves.map((x,i)=>{
+      const change=fields=>patch({saves:e.saves.map((v,j)=>i===j?{...v,...fields}:v)})
+      return h('div',{className:'mg',key:x.key},h('b',null,saveLabels[x.key]),h('select',{className:'sel','aria-label':saveLabels[x.key],value:x.status,onChange:event=>change({status:event.target.value})},...['未验证','已验证','不支持','无此数据'].map(status=>h('option',{key:status},status))),h('input',{className:'txt','aria-label':saveLabels[x.key]+'说明',placeholder:'说明',maxLength:500,value:x.note,onChange:event=>change({note:event.target.value})}))
+    }),hint('只记录已验证的结论。新开一局成功不能证明旧存档兼容，回退代码也不会回退存档。')),
+    box('发布记录',row(select('状态',e.status,['开发中','已发布'],status=>patch({status})),
+      input('对应标签',e.tag,tag=>patch({tag}),'',100),input('发布位置',e.location,location=>patch({location}))),
+      table(['版本','状态','对应标签','兼容目标','迁移时间','发布位置'],[e,...s.entries.filter(x=>x!==saved)].map(x=>[x.version,x.status,x.tag,target(x),when(x===e?migration?.at:x.migratedAt),x.location])),
+      hint('手动登记发布位置。保存不会打包、打标签、上传或发布。')))
+}

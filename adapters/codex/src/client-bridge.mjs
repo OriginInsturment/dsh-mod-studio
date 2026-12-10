@@ -26,8 +26,8 @@ export async function callStudio(action, payload) {
   return { status: result.status, ok: result.status < 400, json: async () => result.body }
 }
 
-export async function listDirectory(path, signal) {
-  const response = await callStudio('directory-list', { path })
+export async function listDirectory(path, signal, purpose = 'project') {
+  const response = await callStudio('directory-list', { path, purpose })
   signal?.throwIfAborted()
   const result = await response.json()
   if (!response.ok) throw new Error(result.error?.message || '无法读取目录。')

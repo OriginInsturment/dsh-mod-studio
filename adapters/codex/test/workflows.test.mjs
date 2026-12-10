@@ -1,31 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises'
-import os from 'node:os'
+import { mkdir, readFile, writeFile, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { createHost } from '../src/host.mjs'
 
-export async function workflowFixture(library = 'ritsu') {
-  const home = await mkdtemp(path.join(os.tmpdir(), 'studio-workflow-'))
-  const workspace = path.join(home, 'workspace')
-  const project = path.join(workspace, 'ExampleMod')
-  const source = path.join(home, 'GameSource')
-  await mkdir(path.join(project, 'Scripts'), { recursive: true })
-  await mkdir(source)
-  await writeFile(path.join(source, 'project.godot'), 'config_version=5\n')
-  await writeFile(path.join(project, 'project.godot'), 'config_version=5\n')
-  await writeFile(path.join(project, 'ExampleMod.csproj'), '<Project Sdk="Godot.NET.Sdk/4.5.1"><PropertyGroup><TargetFramework>net9.0</TargetFramework><RootNamespace>ExampleMod.Scripts</RootNamespace></PropertyGroup><ItemGroup><PackageReference Include="' + (library === 'base' ? 'Alchyr.Sts2.BaseLib' : 'STS2.RitsuLib') + '" Version="1.0.0" /></ItemGroup></Project>')
-  await writeFile(path.join(project, 'ExampleMod.json'), JSON.stringify({ id: 'ExampleMod', name: 'Example', dependencies: [{ id: library === 'base' ? 'BaseLib' : 'STS2-RitsuLib' }] }))
-  const config = { workspace, data: path.join(workspace, 'data') }
-  const load = () => import(new URL('../../../index.js?workflow=' + crypto.randomUUID(), import.meta.url))
-  const host = await createHost(config, load)
-  assert.equal((await host.dispatch('source-configure', { path: source })).body.ok, true)
-  await host.agent({ action: 'open', project })
-  return { home, workspace, project, source, config, load, host }
-}
+import { workflowFixture } from './fixtures.mjs'
 
-for (const library of ['base', 'ritsu']) test(library + ': design → draft → preview → explicit sync → restore and conflict', async () => {
-  const { host, project, config, load } = await workflowFixture(library)
+for (const library of ['base', 'ritsu']) test(library + ': external project → draft → preview → explicit sync → restore and conflict', async () => {
+  const { host, project, config, load } = await workflowFixture(library, true)
   const design = '## 卡牌\n### CodexStrike\n- 类名：CodexStrike\n- 类型：攻击\n- 费用：1\n- 目标：任意敌人\n- 效果：造成 9 点伤害。\n'
   const parsed = await host.agent({ action: 'parse', text: design })
   assert.equal(parsed.data.stats.cards, 1)
@@ -50,6 +32,41 @@ for (const library of ['base', 'ritsu']) test(library + ': design → draft → 
   assert.match(await readFile(target, 'utf8'), /user edit/)
   const stale = await restored.dispatch('save-drafts', { projectRoot: project + '-old', drafts: {} })
   assert.equal(stale.status, 409)
+})
+
+test('external project documents and images work without allowing sibling paths or junction escapes', async () => {
+  const { host, home, project } = await workflowFixture('ritsu', true)
+  const design = '## 卡牌\n### ExternalCard\n- 类型：攻击\n- 费用：1\n- 效果：造成 6 点伤害。'
+  await writeFile(path.join(project, 'Design.md'), design)
+  const doc = await host.dispatch('read-doc', { projectRoot: project, path: 'Design.md' })
+  assert.equal(doc.body.text, design)
+  assert.equal((await host.agent({ action: 'parse', path: 'Design.md' })).data.stats.cards, 1)
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64')
+  await writeFile(path.join(project, 'preview.png'), png)
+  assert.match((await host.image('asset', 'preview.png', project)).url, /^data:image\/png;base64,/)
+  const outside = path.join(home, 'Outside')
+  await mkdir(outside)
+  const sibling = path.join(outside, 'Sibling.md')
+  await writeFile(sibling, design)
+  await assert.rejects(host.dispatch('read-external-doc', { path: sibling }), /workspace|selected project/i)
+  await symlink(outside, path.join(project, 'Linked'), process.platform === 'win32' ? 'junction' : 'dir')
+  await assert.rejects(host.dispatch('read-doc', { projectRoot: project, path: 'Linked/Sibling.md' }), /workspace|selected project/i)
+  await assert.rejects(host.image('asset', '../Outside/Sibling.md', project), /workspace|project/i)
+})
+
+test('external document reading uses the checked project path instead of an excluded cwd', async () => {
+  const { home, project, config, load } = await workflowFixture('ritsu', true)
+  const excluded = path.join(home, 'ExcludedCwd')
+  await mkdir(excluded)
+  await writeFile(path.join(project, 'Design.md'), 'Selected project document')
+  await writeFile(path.join(excluded, 'Design.md'), 'Excluded cwd document')
+  const guarded = await createHost({ ...config, excludedRoots: [excluded] }, load)
+  const previousCwd = process.cwd()
+  try {
+    process.chdir(excluded)
+    const reply = await guarded.dispatch('read-external-doc', { path: 'Design.md' })
+    assert.equal(reply.body.text, 'Selected project document')
+  } finally { process.chdir(previousCwd) }
 })
 
 test('settings require the rendered project identity and cannot alter a switched project', async () => {

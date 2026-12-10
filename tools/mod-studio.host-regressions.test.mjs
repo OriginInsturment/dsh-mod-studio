@@ -23,7 +23,7 @@ try {
   assert.equal((await call({ action: 'set-project', root })).ok, true)
   const drafts = { cards: [{ className: 'ZeroCard', hasAttack: true, damage: 0, upgradeDamage: 3, hasBlock: true, block: 0, upgradeBlock: 2, powers: [{ name: 'ArtifactPower', amount: 1, upgrade: 1 }], hoverTips: ['custom:FOO-BAR', 'custom:FOO_BAR'] }], tips: [{ key: 'FOO-BAR' }, { key: 'FOO_BAR' }] }
   assert.equal((await call({ action: 'sync', projectRoot: root, drafts })).ok, true)
-  const code = await fs.readFile(path.join(root, 'Scripts/ModStudio/Generated/Cards/ZeroCard.cs'), 'utf8')
+  const code = await fs.readFile(path.join(root, 'Scripts/Cards/ZeroCard.cs'), 'utf8')
   for (const text of ['new DamageVar(0,', 'new BlockVar(0,', 'DamageCmd.Attack', 'CreatureCmd.GainBlock', 'DynamicVars["ArtifactPower"].BaseValue', 'DynamicVars["ArtifactPower"].UpgradeValueBy(1)', 'ModHoverTips.FooBar)', 'ModHoverTips.FooBar2)']) assert.ok(code.includes(text), text)
   console.log('PASS zero-base upgrades, arbitrary Power keys, colliding hover tips')
   const saves = await Promise.all(Array.from({ length: 12 }, (_, i) => call({ action: 'save-drafts', projectRoot: root, drafts: { design: [{ title: String(i) }] } })))

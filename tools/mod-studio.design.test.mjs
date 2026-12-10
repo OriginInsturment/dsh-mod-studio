@@ -140,7 +140,7 @@ const previewApi = await call({ action: 'preview-generation', includeContent: fa
 check('preview-generation API returns files and diagnostics', previewApi.ok === true && previewApi.totalGenerated > 0 && Array.isArray(previewApi.diagnostics), previewApi)
 const syncApi = await call({ action: 'sync' })
 check('sync writes semantic card code', syncApi.ok === true && syncApi.report.written.some((file) => file.includes('EmberWard.cs')), syncApi.report)
-const cardSource = await fs.readFile(path.join(projectRoot, 'Scripts/ModStudio/Generated/Cards/EmberWard.cs'), 'utf8')
+const cardSource = await fs.readFile(path.join(projectRoot, 'Scripts/Cards/EmberWard.cs'), 'utf8')
 check('generated card contains heal and max hp commands', cardSource.includes('CreatureCmd.Heal') && cardSource.includes('CreatureCmd.GainMaxHp') && cardSource.includes('HealVar'), cardSource.slice(0, 1000))
 
 const tool = tools.find((definition) => definition.name === 'mod_studio')

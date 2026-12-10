@@ -1,0 +1,57 @@
+/* The host owns the viewport. Long reference content scrolls within its own pane. */
+@media(min-width:1101px) and (min-height:800px){
+ #studio .ms2-body>.ms2-page:has(>.ms2-sourceSplit,>.ms2-knowledge){
+   display:flex;flex-direction:column;overflow:hidden;min-height:0;padding-block:20px;
+ }
+ #studio .ms2-page>:is(.ms2-sourceSplit,.ms2-knowledge){flex:1 1 0;min-height:0;height:auto;min-width:0}
+ .ms2-page .ms2-sourceTree{overflow:auto;min-height:0}
+ .ms2-page .ms2-sourceTree>*{flex-shrink:0}
+ .ms2-page .ms2-sourceTree .ms2-sourceResults{flex:1 1 0}
+ .ms2-page .ms2-sourceTreeHead{position:sticky;top:0;z-index:1}
+ .ms2-page :is(.ms2-sourceCode,.ms2-sourceResults,.ms2-sourceTree,.ms2-knowledgeNav,.ms2-knowledgeBody){overscroll-behavior:contain}
+ .ms2-page .ms2-knowledgeNav{padding-top:0}
+ .ms2-page .ms2-knowledgeBody{scrollbar-gutter:stable}
+ .cs-verify #out>.big{position:sticky;top:0;z-index:3;box-shadow:0 0 0 2px var(--bg)}
+ .cs-verify .dg{scroll-margin-top:134px}
+ .cs-verify #out .dr{flex-wrap:wrap}
+ .cs-verify #out .dr>div{min-width:0;flex:1 1 240px}
+ .prototype-shell .ms2-header .ms2-projectChip{flex-shrink:1;min-width:0}
+ .prototype-shell .ms2-header .btn{flex-shrink:0}
+}
+.ms2-page .reader-filter{display:grid;gap:8px;padding-block:12px;position:sticky;top:0;z-index:1;background:var(--dsw-alias-bg-layer-1)}
+.reader-filter input{width:100%;min-width:0}
+.ms2-sourceCode mark{color:inherit;background:rgba(233,171,43,.29);box-shadow:inset 3px 0 #dfaa39}
+.ms2-sourceCode :is(mark,span){font:inherit}
+.prototype-shell .ms2-saveState.dirty{color:var(--warn);border-color:currentColor}
+
+.cs-verify .dr[data-current]{background:color-mix(in srgb,var(--bad) 9%,var(--panel));outline:1px solid var(--bad);outline-offset:-1px}
+
+@media (min-width:1250px) and (min-height:850px){
+ .ms2-body>main:is(.ct-library:has(.libg),.term-page){
+  padding-block:18px;overflow:auto
+ }
+ .ms2-body>main:is(.ct-library:has(.libg),.term-page)>.wrap{
+  height:100%;display:flex;flex-direction:column
+ }
+ :is(.ct-library,.term-page)>.wrap>:not(.libg,.kl){flex:none}
+ .ct-library>.wrap>.ct-bar,.ct-library>.wrap>.chips3{max-height:110px;overflow:auto}
+ :is(.ct-library,.term-page)>.wrap>:is(.libg,.kl){
+  flex:1 1 0;min-height:240px;grid-template-rows:minmax(0,1fr)
+ }
+ :is(.ct-library,.term-page)>.wrap>:is(.libg,.kl)>*{
+  min-height:0;align-self:stretch;overflow:auto;overscroll-behavior:contain;max-height:none;position:static
+ }
+ .ct-library .libg>.cgrid{padding:3px 8px 6px 3px}
+ .term-page .kl .kt thead{position:sticky;top:0;z-index:1;background:var(--panel)}
+ .ms2-body>main.wf-preview{display:flex;flex-direction:column}
+ .ms2-body>main.wf-preview>.wrap{flex:1 0 auto;min-height:0;display:flex;flex-direction:column;padding-bottom:12px}
+ .wf-preview>.wrap>.main{height:clamp(345px,calc(100dvh - 412px),900px);min-height:0;grid-template-rows:minmax(0,1fr)}
+ .wf-preview>.wrap>.main>:is(.list,.pane){overflow:auto;min-height:0;overscroll-behavior:contain}
+ .wf-preview>.wrap>.main>.pane{display:flex;flex-direction:column}
+ .wf-preview>.wrap>.main>.pane>*{flex:none}
+ .wf-preview>.wrap>.main>.pane>.diff{flex:1 1 auto;min-height:130px;grid-template-rows:minmax(0,1fr)}
+ .wf-preview>.wrap>.main>.pane>.diff>div{max-height:none}
+ .wf-preview>.foot{flex:none}
+}
+.ct-editor.ct-full .ms2-presetGrid{height:auto;min-height:0}
+.ct-editor.ct-full .ms2-presetGrid .ms2-presetSide{top:76px;max-height:calc(100dvh - 185px)}

@@ -1,0 +1,16 @@
+[data-proto=start] .src.cs-source-bar{
+  margin:0 0 18px;justify-content:flex-start;text-align:left;flex-wrap:wrap;
+  padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)
+}
+[data-proto=start] .cs-source-bar :is(input,span){flex:1 1 180px;min-width:0;max-width:100%}
+[data-proto=start] .cs-source-bar input{background:var(--panel2)}
+[data-proto=start] .cs-source-bar button{flex:none;white-space:nowrap}
+[data-proto=start] .cs-source-bar .cs-alert{flex-basis:100%;min-width:0;margin:0}
+[data-proto=start] :is(.cs-startup,.cs-recent,.cs-recent code){min-width:0;overflow-wrap:anywhere;white-space:normal}
+[data-proto=start] .pick:disabled{cursor:not-allowed;transform:none;border-color:var(--line)}
+[data-proto=start] .cs-source-bar span{overflow-wrap:anywhere}
+@media(max-width:530px){
+  [data-proto=start] form.cs-source-bar{gap:6px;padding:8px}
+  [data-proto=start] .cs-source-bar input{flex-basis:106px;padding-inline:8px}
+  [data-proto=start] .cs-source-bar .btn{padding-inline:9px;font-size:13px}
+}

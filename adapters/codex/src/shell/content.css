@@ -1,0 +1,146 @@
+/* Content libraries use the available workspace width, not the outer window. */
+#studio .ms2-body>.ms2-page.ct-page{container:ct / inline-size;gap:18px;overflow-wrap:anywhere}
+.ct-page>*{flex-shrink:0}
+.ct-page :is(h2,h3,p),.ct-box :is(h3,p){margin:0}
+.ct-page h2{font-size:21px}
+.ct-page h3,.ct-box summary{font-size:15px;font-weight:650}
+.ct-page :is(.ms2-btn,.ms2-select),.ct-stack :is(.ms2-btn,.ms2-select),.ct-starters .ms2-select,.ct-switch .ms2-select{max-width:100%;min-width:0}
+.ct-page .ms2-btn{height:auto;min-height:32px;white-space:normal;padding-block:5px}
+.ct-bar,.ct-check,.ct-starter{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.ct-bar>*{min-width:0;max-width:100%}
+.ct-bar>input[type=search]{flex:1 1 180px}
+.ct-bar>.ct-field{flex:1 1 88px}
+.ct-spacer{flex:1}
+.ct-split,.ct-editor .ms2-presetGrid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start;min-width:0}
+.ct-split.ct-editGrid,.ct-editor .ms2-presetGrid{grid-template-columns:minmax(0,1fr) 300px}
+.ct-list,.ct-detail,.ct-box,.ct-stack,.ct-links,.ct-effects,.ct-starters,.ct-draftHero,.ct-cardPreview{display:flex;flex-direction:column;min-width:0;gap:14px}
+.ct-stack :is(.ms2-input,.ms2-select,.ms2-textarea),.ct-list>.ms2-input{width:100%;max-width:100%}
+.ct-editor .ms2-presetMain,.ct-editor .ms2-presetSide{min-width:0;overflow:visible;padding:0}
+.ct-box>summary{cursor:pointer}
+.ct-box[open]>summary{padding-bottom:12px;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.ct-detail,.ct-editor .ms2-presetSide{position:sticky;top:0;max-height:calc(100dvh - 158px);overflow:auto;overscroll-behavior:contain}
+.ct-detail>*,.ct-editor .ms2-presetSide>*{flex-shrink:0}
+.ct-detail .ct-icon{align-self:center;width:96px;height:96px}
+.ct-cardPreview{align-items:center;align-self:stretch;width:100%}
+.ct-cardPreview .ms2-gameCard{max-width:240px}
+.ct-links,.ct-info{padding-top:14px;border-top:1px solid var(--dsw-alias-border-l1)}
+.ct-links p{margin-top:6px;white-space:pre-wrap;line-height:1.6}
+.ct-info p{margin-top:6px}
+.ct-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(148px,100%),1fr));gap:16px;align-content:start}
+.ct-tile,.ct-term{cursor:pointer;align-items:center;min-width:0;color:inherit;font:inherit;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);overflow-wrap:anywhere}
+.ct-tile{display:flex;flex-direction:column;gap:7px;padding:13px 8px;border-radius:14px;justify-content:center}
+.ct-tile[data-type=Attack]{--tone:light-dark(#b44040,#f58a83)}
+.ct-tile[data-type=Skill]{--tone:light-dark(#227c9a,#6fc9e5)}
+.ct-tile[data-type=Power]{--tone:light-dark(#307b50,#72d7a2)}
+.ct-cards .ct-tile{position:relative;padding:12px 10px 8px;border-color:color-mix(in srgb,var(--tone,var(--dsw-alias-border-l2)) 70%,transparent)}
+.ct-cards [data-conflict=true]::after{content:'!';position:absolute;top:3px;right:3px;width:18px;height:18px;line-height:18px;border-radius:50%;background:#ffc264;color:#261606;font-weight:800}
+.ct-cards .ct-tile:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.ct-tile:is(:hover,[aria-pressed=true]),.ct-term:is(:hover,[aria-pressed=true]){background:color-mix(in srgb,var(--tone,#8279ed) 11%,var(--dsw-alias-bg-layer-1));box-shadow:inset 0 0 0 2px var(--tone,#8279ed)}
+.ct-icon{display:grid;place-items:center;width:72px;height:72px;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;background:var(--dsw-alias-bg-layer-2);overflow:hidden}
+.ct-icon img{width:100%;height:100%;object-fit:contain}
+.ct-grid.ct-events{grid-template-columns:minmax(0,1fr);gap:8px}
+.ct-events .ct-tile,.ct-term{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;text-align:left;gap:12px;padding:14px 18px}
+.ct-group{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:14px;overflow:hidden}
+.ct-group h3{padding:14px 18px}
+.ct-term{width:100%;border:none;border-top:1px solid var(--dsw-alias-border-l1)}
+.ct-term span,.ct-tile small,.ct-term small,.ct-field>span:first-child,.ct-starter small{color:var(--dsw-alias-label-secondary);font-size:12px}
+.ct-detail .ct-warning,.ct-tile .ct-warning{color:light-dark(#8e420b,#ffbd72)}
+.ct-fields,.ct-effect{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+.ct-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ct-effect{grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr)) auto;gap:10px;align-items:center}
+.ct-effect+.ct-effect,.ct-starter+.ct-starter{border-top:1px solid var(--dsw-alias-border-l1);padding-top:12px}
+.ct-starter{justify-content:space-between}
+.ct-starter>small{width:145px;text-align:center}
+.cs-character>.ct-switch{order:-1}
+.cs-character>.ct-starters{order:2}
+.cs-character>.ms2-charSaved{order:2}
+.cs-character>.ct-characterLinks{order:1}
+.cs-character>.ms2-charPreset{order:1}
+@container character (min-width:820px){
+  .cs-character>.ct-starters{grid-column:1}
+  .cs-character>.ct-characterLinks{grid-column:2}
+  .cs-character:not(:has(>.ms2-charPreset))>.ct-starters{order:1}
+}
+@container ct (max-width:820px){
+  .ct-split,.ct-split.ct-editGrid,.ct-editor .ms2-presetGrid{grid-template-columns:minmax(0,1fr)}
+  .ct-detail,.ct-editor .ms2-presetSide{position:static;max-height:none;overflow:visible}
+  .ct-editor .ms2-fields,.ct-effect{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ct-editor .ms2-formActions,.ct-editor .ms2-actionsRow{flex-wrap:wrap}
+}
+@container ct (max-width:490px){
+  .ct-fields,.ct-editor .ms2-fields,.ct-editor .ms2-presetMain .ms2-fields{grid-template-columns:minmax(0,1fr)}
+  .ct-grid{grid-template-columns:repeat(auto-fill,minmax(min(148px,100%),1fr))}
+  .ct-term,.ct-events .ct-tile{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:12px}
+  .ct-term span,.ct-events .ct-tile strong{grid-column:1/-1}
+  .ct-page .ms2-card{padding:12px}
+  .ct-page .ms2-presetMain :is(.ms2-input,.ms2-select){min-width:0;max-width:100%}
+}
+
+/* Keep art controls in the full upstream form, leaving the default view for gameplay. */
+.ct-editor:not(.ct-full) .ms2-presetMain :is(.ms2-artPreview,.ms2-field:has(.ms2-imageBadge),.ms2-section:has(>.ms2-field .ms2-imageBadge)),
+.ct-edit-events:not(.ct-full) .ms2-presetMain .ms2-form>.ms2-fields:first-of-type>.ms2-field:nth-child(4),
+.ct-edit-events:not(.ct-full) .ms2-presetMain .ms2-cardTitle+.ms2-fields>.ms2-field:nth-child(4),
+.ct-edit-events:not(.ct-full) .ms2-presetMain .ms2-cardTitle+.ms2-fields+.ms2-section{display:none}
+.ct-editor .ms2-form>.ms2-section{padding-block:14px;border-top:1px solid var(--dsw-alias-border-l1)}
+.ct-editor .ms2-form>.ms2-section>.ms2-sectionTitle{font-size:15px}
+.ct-editor .ms2-form .ms2-inputRow{min-width:0}
+.ct-editor .ms2-presetSide .ms2-liveCard{flex-shrink:0}
+.ct-editor details.ct-box:not([open])>*:not(summary){display:none}
+.ct-editor .ct-box .ct-field input[type=number]{max-width:100%}
+.ct-editor .ct-box .ct-bar .ms2-select{flex:1 1 140px}
+.ct-editor .ct-box .ct-effect .ct-field{min-width:0}
+.ct-page .ct-compact{padding:10px}
+.ct-switch:has(+.ms2-pageHead){margin-bottom:0}
+
+/* Content toolbar and entry categories share the width above the two columns. */
+.ct-filters,.ct-segment,.ct-poolChoices,.ct-languages{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.ct-filters{flex:1 1 395px}
+.ct-filters>.ms2-input{flex:1 1 145px;min-width:90px;max-width:100%}
+.ct-filters>.ms2-select,.ct-toolbar>.ms2-select{width:auto;max-width:100%;font-size:13px}
+.ct-nav>.studio-tabs{margin:0}
+.ct-segment{gap:0;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);overflow:hidden}
+.ct-segment .ms2-btn{padding:6px 14px;border:0;border-radius:0;font-size:13px}
+.ct-chips .ms2-btn,.ct-languages span,.ct-saveStatus{border-radius:999px;font-size:12px;line-height:1.5;padding:4px 12px;min-height:0;border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-1)}
+.ct-page :is(.ct-chips,.ct-segment,.ct-poolChoices) button[aria-pressed=true]{background:light-dark(#eeebff,#262a40);color:light-dark(#352678,#fff);border-color:light-dark(#6658cc,#8f81ff)}
+.ct-library .ct-evidence{padding:0;gap:0;border-radius:14px}
+.ct-detailHead{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;line-height:1.55;white-space:pre-line}
+.ct-detailHead>*,.ct-detail code,.ct-member code{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+.ct-evidence .ct-detailHead{padding:18px 18px 16px}
+.ct-evidence .ct-info,.ct-actions{padding:14px 18px}
+.ct-evidence .ct-info h3{font-size:13px;margin-bottom:6px}
+.ct-evidence .ct-info blockquote{margin:8px 0;padding-left:10px;border-left:2px solid var(--dsw-alias-brand-primary);white-space:pre-wrap}
+.ct-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border-top:1px solid var(--dsw-alias-border-l1)}
+.ct-actions .ms2-btn{justify-content:center}
+.ct-actions button:last-child:nth-child(odd){grid-column:1/-1}
+.ct-page .ct-listBack{display:none}
+.ct-editor .ct-box{padding:14px 20px;border-radius:14px}
+.ct-editor .ct-box>summary{list-style:none;display:flex;align-items:center;gap:10px;font-size:14px}
+.ct-editor .ct-box>summary::after{content:'▸';margin-left:auto;color:var(--dsw-alias-label-secondary)}
+.ct-editor .ct-box[open]>summary::after{content:'▾'}
+.ct-editor .ct-box>summary::-webkit-details-marker{display:none}
+.ct-editor .ct-box[open]>summary{padding-bottom:4px;border:0}
+.ct-editor .ct-box :is(input:not([type=checkbox]),textarea,select){border-radius:9px;font-size:13px;min-width:0}
+.ct-saveStatus[data-status=error],.ct-page .ct-warning{color:light-dark(#8e420b,#ffbd72)}
+.ct-member,.ct-option{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:center;border-top:1px solid var(--dsw-alias-border-l1);padding-block:10px}
+.ct-option{grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end}
+.ct-option strong{grid-column:1/-1}
+.ct-stage{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;min-width:0}
+.ct-stage>.ct-bar{background:var(--dsw-alias-bg-layer-2);border-radius:8px;padding:10px 14px}
+.ct-shade{position:fixed;inset:0;display:grid;place-items:center;z-index:200;padding:18px;background:#090a126e}
+.ct-shade>.ct-box{background:var(--dsw-alias-bg-layer-1);width:min(100%,390px);max-height:100%;overflow:auto}
+@container ct (min-width:940px){
+  .ct-editGrid .ct-fields{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px}
+  .ct-editGrid .ct-fields>.ct-field:nth-child(-n+2){grid-column:span 2}
+}
+@container ct (max-width:820px){
+  .ct-page .ct-listBack{display:flex;align-self:flex-start;margin:14px 18px 0}
+  .ct-option{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container ct (max-width:490px){
+  .ct-member,.ct-option{grid-template-columns:minmax(0,1fr)}
+  .ct-editor .ct-box{padding:14px}
+  .ct-stage{padding:10px}
+  .ct-filters>.ms2-input{flex-basis:100%}
+  .ct-nav>.studio-tabs,.ct-chips{flex-wrap:wrap}
+  .ct-bar .ct-spacer{display:none}
+}

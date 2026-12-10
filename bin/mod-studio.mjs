@@ -12,6 +12,7 @@ import process from 'node:process'
 import {
   createStore,
   configureSource,
+  conceptReferenceMarkdown,
   parseDesignText,
   readDesignDocument,
   previewGeneration,
@@ -30,6 +31,8 @@ const COMMANDS = {
   sync: 'Write generated code/localization. Usage: sync --write',
   localize: 'Fill missing zhs localization keys.',
   drafts: 'Print the current draft document as JSON.',
+  concept: 'Show the project concept reference (advisory design philosophy).',
+  'concept-import': 'Parse a concept design document (DOCX/Markdown/text). Usage: concept-import <file> [--write] [--title <name>]',
   help: 'Show this help.',
 }
 
@@ -52,7 +55,7 @@ function usage() {
 
 function parseArgs(argv) {
   const options = { positional: [], flags: new Set(), values: new Map() }
-  const valueOptions = new Set(['project', 'source', 'kinds', 'path', 'parent', 'folder', 'mod-id', 'name', 'author', 'description', 'version', 'namespace', 'game', 'game-version', 'library'])
+  const valueOptions = new Set(['project', 'source', 'kinds', 'path', 'parent', 'folder', 'mod-id', 'name', 'author', 'description', 'version', 'namespace', 'game', 'game-version', 'library', 'title', 'dependencies'])
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === '--') {
@@ -151,6 +154,7 @@ async function main() {
       gameInstall: options.values.get('game'),
       gameVersion: options.values.get('game-version'),
       library: options.values.get('library'),
+      externalDependencies: options.values.get('dependencies')?.split(',').map((id) => id.trim()).filter(Boolean),
       openAfterCreate: true,
     })
     if (asJson) print(JSON.stringify(result, null, 2))
@@ -178,6 +182,44 @@ async function main() {
 
   if (command === 'drafts') {
     print(JSON.stringify({ drafts: state.drafts }, null, 2))
+    return 0
+  }
+
+  if (command === 'concept') {
+    const record = await store.conceptSnapshot()
+    if (!record) {
+      if (asJson) print(JSON.stringify({ concept: null }, null, 2))
+      else print('No concept reference is stored for this project.')
+      return 0
+    }
+    const reference = conceptReferenceMarkdown(record.brief)
+    if (asJson) print(JSON.stringify({ concept: record, reference }, null, 2))
+    else {
+      print(reference)
+      if (record.stale) print('\nSource document changed; run "concept-import" on it again to update the reference.')
+      if (record.sourceMissing) print('\nSource document is missing; the stored reference is unchanged.')
+    }
+    return 0
+  }
+
+  if (command === 'concept-import') {
+    const file = options.values.get('path') || options.positional[0]
+    if (!file) throw new Error('concept-import needs a concept document path.')
+    const parsed = await store.parseConcept({ path: file, title: options.values.get('title') })
+    const brief = parsed.brief
+    if (!options.flags.has('write')) {
+      if (asJson) print(JSON.stringify({ ...parsed, write: false }, null, 2))
+      else {
+        print(`Concept brief: ${brief.title} · ${brief.philosophy.mode}`)
+        print(brief.philosophy.summary)
+        for (const pillar of brief.philosophy.pillars) print(`- ${pillar.name}: ${pillar.statement}`)
+        print('Dry run: pass --write to store this as the project concept reference.')
+      }
+      return 0
+    }
+    const record = await store.saveConcept({ path: file, title: options.values.get('title') }, { brief })
+    if (asJson) print(JSON.stringify({ brief, concept: record }, null, 2))
+    else print(`Stored concept reference "${record.title}" (revision ${record.revision}); advisory only.`)
     return 0
   }
 

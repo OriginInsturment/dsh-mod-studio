@@ -8,7 +8,7 @@ import path from 'node:path'
 const here = fileURLToPath(new URL('./', import.meta.url))
 const execute = promisify(execFile)
 const git = async (repo, ...args) => (await execute('git', ['-c', 'credential.interactive=never', '-C', repo, ...args], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })).stdout.trim()
-const sourceFiles = ['index.js', 'client.js', 'semantic.js', 'design.js', 'scaffold.js']
+const sourceFiles = ['index.js', 'client.js', 'semantic.js', 'design.js', 'scaffold.js', 'docx.js']
 const canonical = text => text.replace(/\r\n/g, '\n')
 
 export async function checkUpstream({ repo = path.resolve(here, '../..'), pinnedCommit } = {}) {

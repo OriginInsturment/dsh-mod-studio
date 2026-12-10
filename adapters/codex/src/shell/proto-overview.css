@@ -1,0 +1,20 @@
+[data-proto=overview] .cs-pending .list>p{margin:0;padding:14px 18px;color:var(--mu);font-size:14px;overflow-wrap:anywhere}
+[data-proto=overview] .cs-pending[data-state=error] .list>p{color:var(--bad)}
+
+[data-proto=overview] .cs-pending .cs-clear{margin-right:10px;color:var(--ok,#4cc38a);font-weight:700}
+
+/* Leave the shared modal as the sole frame and scroll its body, not the close button. */
+.ms2-modal[role=dialog]:has(.pt-migration){overflow:hidden;max-width:100%}
+.ms2-modal:has(.pt-migration)>.ms2-modalHead{flex:none;align-items:flex-start;padding:14px 18px 0;background:none;border:0}
+.ms2-modal:has(.pt-migration)>.ms2-modalHead h3{margin:0;font-size:18px;line-height:1.5;padding-top:3px;overflow-wrap:anywhere}
+.ms2-modal:has(.pt-migration)>.ms2-modalHead .ms2-iconBtn{margin-left:auto;flex:none}
+.ms2-modal:has(.pt-migration)>.ms2-modalBody{display:block;padding:0;min-height:0}
+[data-proto=overview].pt-migration{padding:0;overflow:visible;background:none;overflow-wrap:anywhere}
+.pt-migration>p{margin:6px 18px 0;font-size:13px;color:var(--mu)}
+.pt-migration>.mb{padding:4px 18px 14px}
+.pt-migration .nums>div,.pt-migration>.mf{background:var(--panel2)}
+.pt-migration>.mf{padding:14px 18px;flex-wrap:wrap}
+@media(max-width:480px){
+ .pt-migration .nums{grid-template-columns:minmax(0,1fr)}
+ .pt-migration>.mf .pt-link{flex-basis:100%;text-align:left}
+}

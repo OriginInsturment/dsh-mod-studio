@@ -1,0 +1,82 @@
+/* Only live content bindings: game renderer, variable-length labels and narrow hosts. */
+.ms2-body>main.ct-page[data-proto]{container-name:proto ct;overflow-wrap:anywhere}
+.ct-page[data-proto] .ct-listBack{display:none}
+.ct-editor[data-proto] .ct-editActions{position:sticky;top:0;z-index:12;background:var(--bg,var(--dsw-alias-bg-layer-1));padding-block:10px}
+.ct-editor[data-proto] .ct-editTitle{font-size:16px;max-width:34%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-editor[data-proto] .ct-editActions .ct-save{margin-inline-start:auto}
+.ct-editor[data-proto] .ct-editActions .danger{margin-inline-start:8px}
+.ct-editor[data-proto].ct-full .ms2-formActions{display:none}
+.ct-editor[data-proto] .ct-routes{padding:12px;display:grid;gap:8px;text-align:left}
+.ct-editor[data-proto] .ct-routes .ct-route{display:block;white-space:normal;text-align:left;margin-block:5px;max-width:100%;overflow-wrap:anywhere}
+.ct-editor[data-proto] .ct-sampleCard{position:relative;width:164px;max-width:88%}
+.ct-editor[data-proto] .ct-sampleCard .ms2-gameCard{width:100%}
+.ct-editor[data-proto] .ct-sampleAmount{position:absolute;left:0;top:30%;background:#5e387a;color:white;border:1px solid #cf9aff;padding:3px 8px;border-radius:12px;z-index:5}
+.ct-editor[data-proto] .sect>.ms2-hint{margin:0 20px 14px}
+@container ct (min-width:901px){
+ .ct-editor[data-proto] .ed2 .sticky{top:76px;max-height:calc(100dvh - 185px)}
+ .ct-editor[data-proto] :is(.sect,input,textarea,select){scroll-margin-top:90px}
+}
+.ct-page[data-proto] .ct-files code{font-size:12px;white-space:pre-wrap}
+.ct-page[data-proto] .chips3{align-items:center}
+.ct-page[data-proto] .wrap>.ct-bar,.ct-page[data-proto] .wrap>.ms2-hint{margin-top:10px}
+.ct-page[data-proto] :is(.libg,.ed2,.kl,.fm2,.fxr,.acts4)>*{min-width:0}
+.ct-page[data-proto] :is(.bar3,.chips3,.ct-bar,.fm2,.sect) :is(input,select,textarea,button){max-width:100%;min-width:0}
+.ct-page[data-proto] .bar3 .se2,.ct-page[data-proto] .chips3 .se2{width:auto}
+.ct-page[data-proto] .chips3 b{cursor:pointer}
+.ct-page[data-proto] .tl{display:block}
+.ct-page[data-proto] .evl .er{width:100%;text-align:left;flex-direction:row;justify-content:flex-start;border-width:0 0 1px;border-radius:0}
+.ct-page[data-proto] .evl .er:not(.on){background:transparent}
+.ct-page[data-proto] :is(.bigic,.ico,.ic)>img{width:100%;height:100%;object-fit:contain;border-radius:inherit}
+.ct-page[data-proto] .ct-cardPreview{padding-block:18px}
+.ct-page[data-proto] .dp,.ct-page[data-proto] .sticky{max-height:calc(100dvh - 158px);overflow:auto}
+.ct-page[data-proto] :is(.ct-files,.ct-sectionBody,.ct-termsBody){display:grid;gap:12px;padding:4px 20px 18px}
+.ct-page[data-proto] .ct-files{margin:14px 0;padding:14px}
+.ct-page[data-proto] .ct-sectionBody>:is(.fm2,.fx){padding:0}
+.ct-page[data-proto] .fm2 input[type=checkbox]{width:auto;margin:0}
+.ct-page[data-proto] .ct-check{display:flex;align-items:center}
+.ct-page[data-proto] .kl>.panel{overflow:hidden}
+.ct-page[data-proto] .kt tr.ct-term{display:table-row;background:transparent;border:none}
+.ct-page[data-proto] .kt th:nth-child(2){width:110px}
+.ct-page[data-proto] .kt th:last-child{width:120px}
+.ct-page[data-proto] .kt .grp .ct-tipExplanation{margin-inline-start:10px;color:var(--mu);font-weight:400;white-space:normal;letter-spacing:normal}
+.ct-page[data-proto] .dp .cap+.ms2-hint{margin:4px 18px 0}
+html[data-theme=light] .ct-page[data-proto] .kt tr.grp td{background:var(--panel)!important}
+.ct-page[data-proto] .ct-cards .ct-cardSource{position:absolute;z-index:2;top:3px;right:3px;max-width:95%;border-radius:6px;padding:2px 6px;background:#353252;color:#fff;font-size:11px;line-height:1.4;pointer-events:none}
+.ct-page[data-proto] .ct-cards [data-conflict] .ct-cardSource{background:#893d14}
+.ct-page[data-proto] .acts4 .btn{white-space:normal}
+.ct-page[data-proto] .dsec code{white-space:pre-wrap;overflow-wrap:anywhere}
+.ct-page[data-proto] .ct-previewHead{padding-bottom:16px}
+.ct-page[data-proto] .ct-termsBody>.ct-stack{gap:6px}
+.ct-page[data-proto] .ct-sectionBody>*{min-width:0}
+.ct-page[data-proto] .fxr{grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr)) auto}
+@container ct (max-width:900px){
+ .ct-page[data-proto] :is(.libg,.ed2,.kl){grid-template-columns:minmax(0,1fr)}
+ .ct-page[data-proto] :is(.dp,.sticky){position:static;max-height:none}
+}
+@container ct (max-width:590px){
+ .ct-page[data-proto] :is(.fm2,.fxr){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ct-page[data-proto] .kt :is(td,th){padding:9px 7px;width:auto}
+ .ct-page[data-proto] .seg2{flex-wrap:wrap}
+ .ct-page[data-proto] .seg2 b{padding-inline:8px}
+ .ct-page[data-proto] .cgrid{grid-template-columns:repeat(auto-fill,minmax(min(148px,100%),1fr))}
+ .ct-page[data-proto] .sect>summary{flex-wrap:wrap}
+}
+
+.ct-page[data-proto] .ct-termsBody.kw{padding:4px 20px 18px;display:grid;grid-template-columns:minmax(0,1fr)}
+@container ct (max-width:900px){
+ .ct-page[data-proto] .ct-listBack{display:flex;margin:14px 18px 0}
+}
+
+.ct-page[data-proto] .ct-stageFields{display:grid;gap:10px;padding:12px 14px}
+.ct-page[data-proto] .pg .op{grid-template-columns:22px repeat(3,minmax(0,1fr)) auto}
+.ct-page[data-proto] .pg .ph3{flex-wrap:wrap}
+.ct-page[data-proto] .pg>.btn{margin:8px 14px}
+@container ct (max-width:620px){
+ .ct-page[data-proto] .pg .op{grid-template-columns:minmax(0,1fr)}
+}
+
+/* The integrated mockup hard-codes its dark tile fills. Keep foreground and fill paired on host theme changes. */
+html[data-theme=light] .ct-page[data-proto] :is(.tl,.gc,.pg .ph3,.kt th,.kt tr.grp td){background:var(--panel);color:var(--tx)}
+html[data-theme=light] .ct-page[data-proto] :is(.evl .er.on,.kt tr.on td,.kt tr.r:hover td,.seg2 b.on,.chips3 b.on){background:#eeebff;color:#33277c}
+html[data-theme=light] .ct-page[data-proto] :is(.tl .ic,.bigic){background:color-mix(in srgb,var(--c) 15%,white);color:color-mix(in srgb,var(--c) 66%,black)}
+html[data-theme=light] .ct-page[data-proto] .dsec h5{color:var(--mu)}

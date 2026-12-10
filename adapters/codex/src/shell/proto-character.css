@@ -1,0 +1,18 @@
+[data-proto=character] .rel :is(.lk2,h5,.btn){flex-wrap:wrap;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+[data-proto=character] .rel .lk2>*{min-width:0}
+[data-proto=character] .rel .ds2>small{color:var(--mu);font-size:12px}
+[data-proto=character] .cs-charSource .q{white-space:pre-line;max-height:10em;overflow:auto}
+[data-proto=character] .cs-charSource h5{align-items:center}
+[data-proto=character] .cs-charSource .cs-charJump{background:none;border:0;padding:0;color:var(--ac2);font-size:12px}
+[data-proto=character] .cs-charLocale small{display:flex;gap:12px;flex-wrap:wrap}
+[data-proto=character] .rel .cs-charFile{width:100%;text-align:left;background:none;color:inherit;border:0;font:inherit;cursor:pointer}
+[data-proto=character] .cs-charFile:hover span,[data-proto=character] .cs-charJump:hover{text-decoration:underline}
+[data-proto=character] .cs-charMore{display:flex;flex-wrap:wrap;gap:8px}
+[data-proto=character] .cs-charMore>:is(.lk2,.ds2){flex-basis:100%;min-width:0}
+[data-proto=character] .cs-starterCount{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+[data-proto=character] .cs-charMore .del2{color:var(--bad)}
+[data-proto=character] button.ms2-charStat{background:transparent;color:inherit;border:0;font:inherit;cursor:pointer}
+[data-proto=character] button.ms2-charStat small{text-decoration:underline;text-underline-offset:3px}
+[data-proto=character] h3[id^=starter-]:focus{outline:2px solid var(--ac2);outline-offset:3px}
+[data-proto=character] .cs-charDanger{border-top:1px solid var(--ln);text-align:right}
+[data-proto=character] .dk select{max-width:100%;min-width:0}

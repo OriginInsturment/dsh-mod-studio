@@ -18,14 +18,23 @@ test('real stdio MCP exposes panel and model operations with honest errors', asy
     const tools = (await client.listTools()).tools
     assert.ok(tools.some(tool => tool.name === 'mod_studio'))
     assert.ok(tools.some(tool => tool.name === 'mod_studio_write'))
+    const uiResource = tools.find(tool => tool.name === 'open_creation_studio')._meta.ui.resourceUri
+    assert.equal(uiResource, `ui://dsh-mod-studio/v${client.getServerVersion().version}/panel.html`)
     const opened = await client.callTool({ name: 'open_creation_studio', arguments: {} })
     assert.equal(opened.structuredContent.ready, true)
+    assert.equal(opened.structuredContent.version, client.getServerVersion().version)
+    assert.equal(opened.structuredContent.uiResource, uiResource)
     const status = await client.callTool({ name: 'mod_studio', arguments: { action: 'status' } })
     assert.equal(status.structuredContent.data.project, null)
     const invalid = await client.callTool({ name: 'creation_studio_action', arguments: { action: 'unknown' } })
     assert.equal(invalid.isError, true)
-    const resource = await client.readResource({ uri: 'ui://dsh-mod-studio/panel.html' })
+    const resource = await client.readResource({ uri: uiResource })
     assert.match(resource.contents[0].text, /Studio test/)
+    for (const previousUri of ['ui://dsh-mod-studio/v0.1.6/panel.html', 'ui://dsh-mod-studio/v1.0.21-t1/panel.html', 'ui://dsh-mod-studio/panel.html']) {
+      const previous = await client.readResource({ uri: previousUri })
+      assert.equal(previous.contents[0].uri, previousUri)
+      assert.equal(previous.contents[0].text, resource.contents[0].text)
+    }
     const project = path.join(workspace, 'ExampleMod')
     const source = path.join(workspace, 'GameSource')
     await mkdir(project)

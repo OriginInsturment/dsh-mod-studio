@@ -1,0 +1,10 @@
+@container ct (min-width: 970px){
+ .ct-library[data-proto=cards] .bar3:has([aria-label="卡池筛选"]){gap:8px;flex-wrap:nowrap}
+ .ct-library[data-proto=cards] .bar3 .in2{width:160px;flex:1 1 160px}
+ .ct-library[data-proto=cards] .bar3 .se2{padding-inline:8px;max-width:110px;text-overflow:ellipsis}
+ .ct-library[data-proto=cards] .bar3 .se2[aria-label="卡池筛选"]{width:140px;max-width:155px}
+ .ct-library[data-proto=cards] .bar3 :is(.ct-new,.seg2){flex:none;white-space:nowrap}
+ .ct-library[data-proto=cards] .bar3 .sp{display:none}
+}
+.ct-library[data-proto=cards] .ct-pools .chips3{flex-wrap:wrap}
+.ct-library[data-proto=cards] .ct-pools .chips3 b{max-width:100%;white-space:normal;overflow-wrap:anywhere}

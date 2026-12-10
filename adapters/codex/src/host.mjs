@@ -1,8 +1,16 @@
-import { readFile, realpath, readdir, stat, mkdir } from 'node:fs/promises'
+import {createEditBufferStore} from './edit-buffer-store.mjs'
+import {editorState} from './editors.mjs'
+import {releaseAction} from './release-host.mjs'
+import { issueRevision, openFile, receiveAI, saveDesign, settings } from './workspace-actions.mjs'
+import { projectReads, pendingWriteCounts } from './project-reads.mjs'
+import { appendRecord, readRecord } from './project-data.mjs'
+import { createLocalData } from './local-data.mjs'
+import { writeFile, rename, readFile, lstat, realpath, readdir, stat, mkdir } from 'node:fs/promises'
 import path from 'node:path'
+import os from 'node:os'
 
 const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'])
-const frameNames = new Set(['attack', 'skill', 'power', 'ancient', 'quest', 'default', 'banner', 'ancient-banner', 'card-default', 'power-default'])
+const frameNames = new Set(['attack', 'skill', 'power', 'ancient', 'quest', 'default', 'banner', 'ancient-banner', 'card-default', 'power-default','border-attack','border-skill','border-power','plaque','energy'])
 const MAX_IMAGE = 8 * 1024 * 1024
 
 function within(root, candidate) {
@@ -19,6 +27,15 @@ async function closestReal(candidate) {
     if (error.code !== 'ENOENT' || path.dirname(candidate) === candidate) throw error
     return path.join(await closestReal(path.dirname(candidate)), path.basename(candidate))
   }
+}
+
+export function startupReason(error){
+  if(['EACCES','EPERM'].includes(error.code))return '没有访问权限，请检查文件夹权限。'
+  if(['ENOENT','ENODEV','ENXIO'].includes(error.code))return '路径不存在，磁盘可能未连接或工程已移动。'
+  if(error.message?.includes('excluded'))return '该目录已被排除，请选择其他工程。'
+  if(error.message?.includes('project.godot'))return '未找到 project.godot 或 .csproj，请选择工程根目录。'
+  if(error.code==='ENOTDIR'||error.message?.includes('actual project directory'))return '原路径不是文件夹，请重新选择工程目录。'
+  return '请检查工程路径和访问权限，或重新选择工程。'
 }
 
 export async function createHost({ workspace, data, excludedRoots = [], previewFrames }, loadStudio) {
@@ -41,6 +58,28 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (strict && !(await stat(resolved)).isDirectory()) throw new Error('Choose an actual project directory, not a file.')
     return resolved
   }
+  async function projectPath(input) {
+    if (typeof input !== 'string' || !path.isAbsolute(input)) throw new Error('Enter an absolute project directory path.')
+    checkExcluded(path.resolve(input), true)
+    const resolved = await realpath(input)
+    checkExcluded(resolved, true)
+    if (!(await stat(resolved)).isDirectory()) throw new Error('Choose an actual project directory, not a file.')
+    if (within(dataRoot, resolved) || within(resolved, dataRoot)) throw new Error('Choose a project directory separate from studio data.')
+    const entries = await readdir(resolved, { withFileTypes: true })
+    if (!entries.some(entry => entry.isFile() && (entry.name.toLowerCase() === 'project.godot' || entry.name.toLowerCase().endsWith('.csproj')))) {
+      throw new Error('Choose the project root containing project.godot or a .csproj file.')
+    }
+    return resolved
+  }
+  async function contentPath(input, selectedRoot) {
+    checkExcluded(path.resolve(input))
+    const resolved = await realpath(input)
+    checkExcluded(resolved)
+    if (within(dataRoot, resolved) || (!within(workspaceRoot, resolved) && !(selectedRoot && within(selectedRoot, resolved)))) {
+      throw new Error('Choose a file inside the workspace or selected project.')
+    }
+    return resolved
+  }
   async function sourcePath(input) {
     if (typeof input !== 'string' || !path.isAbsolute(input)) throw new Error('Enter an absolute game source path.')
     checkExcluded(path.resolve(input), true)
@@ -60,16 +99,54 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (!within(dataRoot, await closestReal(file))) throw new Error('Saved data path leaves the workspace data directory.')
     return file
   }
-  const selected = await readJson(await guardData(path.join(dataRoot, 'mod-studio', 'state.json')))
-  if (selected?.root) await workspacePath(selected.root, true)
+  const local = createLocalData(dataRoot, guardData)
+  const buffers=createEditBufferStore(dataRoot,guardData)
+  const selection = await guardData(path.join(dataRoot, 'mod-studio', 'state.json'))
+  const selected = await readJson(selection)
+  let startupIssue = null
+  async function recover(message) {
+    startupIssue = { root: selected.root, message }
+    for (const [file, bytes] of [[selection + '.bak', await readFile(selection)], [selection, '{"root":null}']]) {
+      const temp = await guardData(file + '.' + crypto.randomUUID())
+      await writeFile(temp, bytes, { flag: 'wx' })
+      await rename(temp, await guardData(file))
+    }
+  }
+  if (selected?.root) {
+    try { await projectPath(selected.root) }
+    catch (error) { await recover('上次工程无法打开：'+startupReason(error)) }
+  }
+  async function remember(project) {
+    if (!project?.root) return
+    startupIssue = null
+    try { await local.recent.add(project.root, project.modName || project.modId || path.basename(project.root)) }
+    catch (error) { console.error('Cannot update recent projects:', error.message) }
+  }
+  async function availability(entries) {
+    return Promise.all(entries.map(async item => {
+      try { await projectPath(item.root); return { ...item, available: true } }
+      catch { return { ...item, available: false } }
+    }))
+  }
   const mounted = await readJson(await guardData(path.join(dataRoot, 'source-area.json')))
   if (mounted?.sourcePath) await sourcePath(mounted.sourcePath)
   const draftDir = await guardData(path.join(dataRoot, 'mod-studio', 'drafts'))
   const draftFiles = await readdir(draftDir).catch(error => { if (error.code === 'ENOENT') return []; throw error })
   for (const file of draftFiles.filter(name => name.endsWith('.json'))) await readJson(await guardData(path.join(draftDir, file)))
+  async function guardStudioStorage() {
+    for (const name of ['concepts','projects']) {
+      const folder = await guardData(path.join(dataRoot, 'mod-studio', name))
+      const files = await readdir(folder).catch(error => { if (error.code === 'ENOENT') return []; throw error })
+      for (const file of files.filter(entry => entry.toLowerCase().endsWith('.json'))) {
+        const info = await lstat(await guardData(path.join(folder, file)))
+        if (info.isSymbolicLink() || info.nlink > 1) throw Error('Linked JSON in studio data directory.')
+      }
+    }
+  }
+  await guardStudioStorage()
 
   process.env.DSH_HOME = dataRoot
-  const { apply } = await loadStudio()
+  const { apply, supportsSyncInspection, localizationEntries, readStudioOwnership } = await loadStudio()
   const routes = new Map()
   let tool
   apply({
@@ -97,28 +174,61 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     const response = await api(new Request('http://studio.invalid/api/mod-studio', { method: 'POST', body: '{"action":"state"}' }))
     return response.json()
   }
-  await state() // Wait for upstream's initial load before exposing model operations.
+  const initial = await state()
+  if (initial.ok && selected?.root && !startupIssue && !initial.project) await recover('上次工程加载失败，请检查工程配置与文件。')
+  if (initial.project) await remember(initial.project)
 
-  async function listDirectory(input) {
-    const folder = await workspacePath(input || workspaceRoot)
+  async function browseDirectory(input) {
+    if (typeof input !== 'string' || !path.isAbsolute(input)) throw new Error('Enter an absolute directory path.')
+    checkExcluded(path.resolve(input))
+    const resolved = await realpath(input)
+    checkExcluded(resolved)
+    if (within(dataRoot, resolved)) throw new Error('The studio data directory cannot be browsed as source.')
+    if (!(await stat(resolved)).isDirectory()) throw new Error('Choose an actual directory, not a file.')
+    return resolved
+  }
+  let driveRoots
+  async function sourceRoots() {
+    driveRoots ??= (async () => {
+      const candidates = process.platform === 'win32'
+        ? Array.from({ length: 26 }, (_, index) => String.fromCharCode(65 + index) + ':\\')
+        : ['/']
+      return (await Promise.all(candidates.map(async root => {
+        try { return { name: root, path: await browseDirectory(root) } } catch { return null }
+      }))).filter(Boolean)
+    })()
+    return driveRoots
+  }
+  async function listDirectory(input, purpose = 'project') {
+    if (!['project', 'source'].includes(purpose)) throw new Error('Invalid directory picker purpose.')
+    const folder = await browseDirectory(input || workspaceRoot)
     const entries = []
     for (const entry of await readdir(folder, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue
       const target = path.join(folder, entry.name)
-      try { await workspacePath(target); entries.push({ name: entry.name, path: target }) } catch {}
+      const isDirectory = entry.isDirectory() || (entry.isSymbolicLink() && await stat(target).then(info => info.isDirectory(), () => false))
+      if (isDirectory) entries.push({ name: entry.name, path: target })
     }
     entries.sort((a, b) => a.name.localeCompare(b.name))
     const crumbs = []
     for (let current = folder; ; current = path.dirname(current)) {
-      crumbs.unshift({ name: path.basename(current), path: current })
-      if (current === workspaceRoot) break
+      crumbs.unshift({ name: path.basename(current) || current, path: current })
+      if (path.dirname(current) === current) break
     }
-    return { path: folder, entries, crumbs, truncated: false }
+    return { path: folder, entries, crumbs, roots: await sourceRoots(), truncated: false }
   }
   async function guardDocument(input) {
     const current = await state()
     const target = path.isAbsolute(input) ? input : path.resolve(current.root || workspaceRoot, input)
-    await workspacePath(target)
+    return contentPath(target, current.root)
+  }
+  async function guardConceptInput(args) {
+    if (!args.docUid || (typeof args.text === 'string' && args.text.trim())) return
+    const current = await state()
+    const doc = current.drafts?.design?.find(entry => entry.uid === args.docUid)
+    if (!doc?.sourcePath) return
+    const expanded = doc.sourcePath.replace(/^~(?=$|[\\/])/, os.homedir())
+    args.path = await contentPath(path.resolve(expanded), current.root)
+    delete args.docUid // Upstream must read the canonical checked path.
   }
   async function guardCreate(args) {
     args.parentDir = await workspacePath(args.parentDir)
@@ -129,37 +239,166 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }
     if (args.gameInstall) checkExcluded(path.resolve(args.gameInstall), true)
   }
+  // Cancellation must bypass the queue blocked by the compile it cancels.
+  let compiling = null
+  async function cancelCompile(payload) {
+    if (!compiling || compiling.root !== payload?.projectRoot || compiling.id !== payload?.compileId) {
+      return {status:409,body:{ok:false,error:{code:'mod-studio/project-changed',message:'工程或编译任务已变更。'}}}
+    }
+    compiling.controller.abort()
+    return {status:200,body:{ok:true}}
+  }
   async function dispatchNow(action, payload = {}) {
     if (typeof action !== 'string' || !payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid studio action or payload.')
     const args = { ...payload, action }
-    const scopedActions = new Set(['project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation'])
-    if (scopedActions.has(action)) {
+    await guardStudioStorage()
+    if (action === 'startup-issue') return { status: 200, body: { ok: true, issue: startupIssue } }
+    if (action === 'recent-list' || action === 'recent-forget') {
+      const entries = action === 'recent-list' ? await local.recent.list() : await local.recent.forget(args.root)
+      return { status: 200, body: { ok: true, recent: await availability(entries) } }
+    }
+    let buildInfo={}
+    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','delete-character', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation'])
+    if (scopedActions.has(action) || action.startsWith('studio-git-') || action.startsWith('studio-release-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
         status: 409, body: { ok: false, error: { code: 'mod-studio/project-changed', message: 'The selected project changed. Reload the studio before retrying.' } },
       }
+      const root = current.root
+      const success = data => ({status:200,body:{ok:true,...data}})
+      const reads = projectReads(root,contentPath,localizationEntries,readStudioOwnership)
+      try {
+        if(action==='translate-localization'&&args.confirmOnline!==true)throw Error('请先确认将中文本地化内容发送给在线翻译服务。')
+        if (action === 'compile-record') return success({record:await local.compile.get(root)})
+        if (action.startsWith('studio-') || ['translate-localization','edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','project-design-save','project-file-open','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','compile-project','project-settings'].includes(action)) {
+          if (await projectPath(root) !== root) throw Error('工程实际路径已改变，请重新打开。')
+        }
+        if(action==='edit-buffer-read')return success({records:await buffers.read(root)})
+        if(action==='edit-buffer-put'){await buffers.put(root,args.record);return success({})}
+        if(action==='edit-buffer-remove'){if(!await buffers.remove(root,args.id,args.rev))return {status:409,body:{ok:false,error:{code:'studio-codex/stale-draft',message:'草稿有更新，未清除。请刷新核对。'}}};return success({})}
+        if(action==='locale-coverage')return success(await reads.inspect(current))
+        if(action==='locale-fill')return success(await reads.fill(current,args))
+        if(action==='project-file-list')return success(await reads.fileList())
+        if(action==='translate-localization'){
+          if(args.overwrite)throw Error('补译不允许覆盖已有译文。')
+          if(args.localeRevision!==(await reads.coverage(current.project.modId)).localeRevision)throw Error('本地化文件已变化，请刷新并重新确认。')
+          args.overwrite=false
+        }
+        if (action === 'project-settings' && current.project?.modJsonFile) {
+          if(args.externalDependencies!==undefined){
+            const snapshot=await settings(current,reads,{action:'studio-settings'})
+            if(snapshot.revision!==args.manifestRevision)throw Error('工程清单已更改，请重新读取后再编辑依赖。')
+            const ids=args.externalDependencies
+            if(!Array.isArray(ids)||ids.length>40||ids.some(id=>typeof id!=='string'||!/^[A-Za-z0-9_.-]{1,80}$/.test(id)||/(^|[-_.])(baselib|ritsulib)$/i.test(id))||new Set(ids.map(x=>x.toLowerCase())).size!==ids.length)throw Error('依赖列表无效，未修改清单。')
+          }
+          const manifest = path.resolve(root,current.project.modJsonFile)
+          if (!within(root,manifest) || !within(root,await realpath(manifest))) throw Error('工程清单路径已改变。')
+        }
+        if (action === 'compile-project') buildInfo={library:current.project.library,modVersion:current.project.version}
+        if (action.startsWith('studio-git-')||action.startsWith('studio-release-')){
+          return success(await releaseAction(root,action,args,{...current,compile:await local.compile.get(root)}))
+        }
+        if(action==='studio-editors'||action==='studio-editor-select')return success(await editorState(local,root,action==='studio-editor-select'?args.id:undefined,args.refresh===true))
+        if(action==='project-file-open'){
+          const {editors,selected,missing}=await editorState(local,root)
+          const editor=editors.find(x=>x.id===selected)
+          if(!editor||missing)throw Error('请在工程设置重新选择编辑器。')
+          return success(await openFile(root,reads,args.path,editor.exe,args.line,args.column))
+        }
+        if (action === 'project-design-save')return success(await saveDesign(current,args))
+        if (action === 'studio-settings'||action==='studio-manifest')return success(await settings(current,reads,args))
+        if(action==='ai-code-read'){
+          if(typeof args.path!=='string'||!(/\.(cs|gd)$/i.test(args.path))||args.path.split(/[\\/]/).some(x=>x.startsWith('.')))throw Error('关联代码仅限非隐藏目录中的 C# 或 GDScript。')
+          return success(await reads.text(args.path))
+        }
+        if(action==='project-record-read'&&args.kind==='design'&&args.name==='ai-results'){
+          const history=await readRecord(root,'design','ai-history')
+          return success({value:history?.batches?.[0]??await readRecord(root,'design','ai-results')})
+        }
+        if (action === 'project-file-read') return success(await reads.text(args.path))
+        if (action === 'project-record-read') {
+          const value=await readRecord(root,args.kind,args.name)
+          return success(args.kind==='design'&&args.name==='issues'?{value,revision:issueRevision(root,value)}:{value})
+        }
+        if (action === 'project-record-append') {
+          if (args.kind !== 'records' || !args.entry || typeof args.entry !== 'object' || Array.isArray(args.entry)) throw Error('记录类型或内容无效。')
+          if(args.name==='resolved-issues'){
+            const records=await readRecord(root,'records',args.name)
+            if(records?.entries?.some(x=>x.version===args.entry.version&&x.id===args.entry.id))return success(records)
+          }
+          return success(await appendRecord(root,args.kind,args.name,args.entry))
+        }
+        if (action === 'pending-summary') {
+          if(supportsSyncInspection){
+            const inspection=await dispatchNow('sync-inspect',{projectRoot:root})
+            if(!inspection.body.ok)return inspection
+            const {changes,conflicts}=inspection.body
+            const {missingLocalization,noPrimary}=await reads.pending(current,[])
+            return success({missingLocalization,noPrimary,unwritten:changes.length,writeCounts:pendingWriteCounts(changes),conflicts:[...new Set(conflicts.map(x=>x.path))]})
+          }
+          const preview = await dispatchNow('preview-generation',{projectRoot:root,includeContent:true})
+          if (!preview.body.ok) return preview
+          return success(await reads.pending(current,preview.body.files))
+        }
+      } catch (error) {
+        return {status:400,body:{ok:false,error:{code:error.code?.startsWith('studio-codex/') ? error.code : 'studio-codex/file-forbidden',message:error.message}}}
+      }
     }
-    if (action === 'directory-list') return { status: 200, body: { ok: true, ...(await listDirectory(args.path)) } }
-    if (action === 'set-project') args.root = await workspacePath(args.root, true)
+    if (action === 'directory-list') return { status: 200, body: { ok: true, ...(await listDirectory(args.path, args.purpose)) } }
+    if (action === 'set-project') args.root = await projectPath(args.root)
     if (action === 'create-project') await guardCreate(args)
     if (action === 'source-configure') args.path = args.path ? await sourcePath(args.path) : ''
-    if (['read-doc', 'read-external-doc', 'parse-design'].includes(action) && args.path) await guardDocument(args.path)
-    const response = await api(new Request('http://studio.invalid/api/mod-studio', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args),
-    }))
+    if (['read-doc', 'read-external-doc', 'parse-design', 'parse-concept', 'save-concept'].includes(action) && args.path) {
+      const checked = await guardDocument(args.path)
+      if (action === 'read-doc') {
+        const current = await state()
+        if (!current.root || !within(current.root, checked)) throw new Error('Document is outside the selected project.')
+        args.path = path.relative(current.root, checked)
+      } else args.path = checked
+    }
+    if (['parse-concept', 'save-concept'].includes(action)) await guardConceptInput(args)
+    let response
+    if (action === 'compile-project') compiling = {root:args.projectRoot,id:args.compileId,controller:new AbortController()}
+    try {
+      response = await api(new Request('http://studio.invalid/api/mod-studio', {
+        signal: compiling?.controller.signal,
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args),
+      }))
+    } catch (error) {
+      if (action === 'compile-project') await local.compile.save(args.projectRoot,{...buildInfo,compileId:args.compileId,at:new Date().toISOString(),projectRoot:args.projectRoot,passed:false,error:{code:error.code,message:error.message}})
+      throw error
+    } finally { if (action === 'compile-project') compiling = null }
     const body = await response.json()
+    if (action === 'compile-project') {
+      const at = new Date().toISOString()
+      await local.compile.save(args.projectRoot,{...body,...buildInfo,compileId:args.compileId,at,projectRoot:args.projectRoot,passed:body.passed === true})
+      body.recordedAt = at
+    }
+    if (body.ok && ['set-project','create-project'].includes(action)) await remember(body.project || body.state?.project)
     if (action === 'project-defaults' && body.ok) body.defaultParent = workspaceRoot
     return { status: response.status, body }
   }
   async function agentNow(input) {
     const args = { ...input }
+    await guardStudioStorage()
+    if (['ai-result','git-status','commit-draft'].includes(args.action)){
+      const current=await state()
+      if(!current.root || args.projectRoot!==current.root || await projectPath(current.root)!==current.root)throw Error('工程已切换，请重新获取状态。')
+      if(args.action==='ai-result')return receiveAI(current.root,args)
+      const status=await dispatchNow('studio-git-status',{projectRoot:current.root})
+      if(!status.body.ok)throw Error(status.body.error.message)
+      return {ok:true,data:status.body}
+    }
     if (args.action === 'open') {
-      args.project = await workspacePath(args.project, true)
+      args.project = await projectPath(args.project)
       if (args.source) args.source = await sourcePath(args.source)
     }
     if (args.action === 'create') await guardCreate(args)
-    if (['parse', 'import'].includes(args.action) && args.path) await guardDocument(args.path)
-    return tool.execute(args, { signal: new AbortController().signal })
+    if (['parse', 'import', 'concept-import'].includes(args.action) && args.path) args.path = await guardDocument(args.path)
+    if (args.action === 'concept-import') await guardConceptInput(args)
+    const result = await tool.execute(args, { signal: new AbortController().signal })
+    if (args.action === 'open' || (args.action === 'create' && result.data?.opened)) await remember((await state()).project)
+    return result
   }
   async function imageNow(kind, value, projectRoot) {
     if (!['frame', 'asset'].includes(kind) || typeof value !== 'string') throw new Error('Invalid image request.')
@@ -176,7 +415,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       const current = await state()
       if (!current.root || current.root !== projectRoot) return { url: '' }
       const cleaned = value.replace(/^res:\/\//, '').replace(/^\/+/, '')
-      const file = await workspacePath(path.resolve(current.root, cleaned))
+      const file = await contentPath(path.resolve(current.root, cleaned), current.root)
       if (!within(current.root, file)) throw new Error('Image is outside the selected project.')
       if ((await stat(file)).size > MAX_IMAGE) throw new Error('Image exceeds 8 MiB.')
       response = await assetRoute(new Request('http://studio.invalid/api/mod-studio/asset?path=' + encodeURIComponent(value)))
@@ -188,7 +427,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     return { url: 'data:' + mimeType + ';base64,' + bytes.toString('base64') }
   }
   return {
-    dispatch: (action, payload) => serial(() => dispatchNow(action, payload)),
+    dispatch: (action, payload) => action === 'cancel-compile' ? cancelCompile(payload) : serial(() => dispatchNow(action, payload)),
     agent: args => serial(() => agentNow(args)),
     image: (...args) => serial(() => imageNow(...args)),
     parameters: tool.parameters,
