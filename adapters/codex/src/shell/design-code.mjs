@@ -3,6 +3,7 @@ import {AncientsPage} from './ancients.mjs'
 import {MonstersPage} from './monsters.mjs'
 import {OrbsPage} from './orbs.mjs'
 import {readEvidence} from './entity-evidence.mjs'
+import {NetworkPage} from './design-network.mjs'
 import {currentDesign,entityRows,names,kinds} from './design-model.mjs'
 import {h,el,box,space,tab,clickable,row,hint,btn,input,select,source,sourceWarnings,designRequest,compareSaved,filesOf,uid} from './design-ui.mjs'
 
@@ -155,17 +156,18 @@ function Flow({ctx,w,save,result}){
     chosen?.file&&btn('在代码结构中查看',()=>ctx.navigate('code',{file:chosen.file}))))
 }
 
-export function Code({ctx,w,save,result,tools}){
+export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
   const active=currentDesign(w),mechanisms=active.items.filter(i=>i.kind==='mechanism')
+  const [network,setNetwork]=useState(()=>ctx.focus?.file?'':ctx.view?.network||'')
   const [id,pick]=useState(ctx.view?.id||''),[flow,toggle]=useState(!ctx.focus?.file&&!!ctx.view?.flow),[legacy,scan]=useState(false),[query,search]=useState(ctx.focus?.file?'':ctx.view?.query||'')
   const [path,show]=useState(ctx.focus?.file||ctx.view?.path||''),[limit,more]=useState(ctx.view?.limit||80)
   const [panel,view]=useState(ctx.focus?.file?'正文':'文件')
   const selection=useRef(ctx.view?.fileSelections||new Map()).current
   const [collapsed,collapse]=useState(!!ctx.view?.collapsed)
   const [all,switchAll]=useState(!!ctx.focus?.file||(ctx.view?.all??!mechanisms.some(i=>i.files?.length)))
-  useEffect(()=>{if(ctx.view)Object.assign(ctx.view,{id,query,path,limit,all,flow,collapsed})},[id,query,path,limit,all,flow,collapsed])
+  useEffect(()=>{if(ctx.view)Object.assign(ctx.view,{id,query,path,limit,all,flow,collapsed,network})},[id,query,path,limit,all,flow,collapsed,network])
   useEffect(()=>{
-    if(ctx.focus?.file){show(ctx.focus.file);switchAll(true);search('');view('正文');toggle(false)}
+    if(ctx.focus?.file){show(ctx.focus.file);switchAll(true);search('');view('正文');toggle(false);setNetwork('')}
   },[ctx.focus?.file])
   const entry=mechanisms.find(i=>i.id===id)||mechanisms[0]
   const allowed=filesOf(ctx),known=Array.isArray(ctx.state.designFiles)
@@ -204,9 +206,18 @@ export function Code({ctx,w,save,result,tools}){
   }
   const manifest=ctx.state.manifest?.files||[]
   const generated=new Set((Array.isArray(manifest)?manifest.map(f=>typeof f==='string'?f:f.path):Object.keys(manifest)).map(f=>f?.replaceAll('\\','/')))
-  const tabs=['机制与代码','流程图',...(ctx.legacy?['扫描列表']:[])]
+  const TABS=[{id:'code',label:'机制与代码'},{id:'dataflow',label:'数据流网络'},{id:'hierarchy',label:'结构分层网络'},{id:'flow',label:'流程图'},...(ctx.legacy?[{id:'legacy',label:'扫描列表'}]:[])]
+  const activeTab=network||(legacy?'legacy':flow?'flow':'code')
+  const chooseTab=target=>{
+    if(target==='code'){setNetwork('');toggle(false);scan(false);view('文件')}
+    else if(target==='flow'){setNetwork('');toggle(true);scan(false)}
+    else if(target==='legacy'){setNetwork('');toggle(false);scan(true)}
+    else{setNetwork(target);toggle(false);scan(false)}
+  }
+  const tabBar=box('bar',h('h2',null,'代码结构'),box('tabs',...TABS.map(entry=>tab(entry.label,()=>chooseTab(entry.id),activeTab===entry.id))),space(),tools)
+  if(network)return h(Fragment,null,tabBar,h(DirectoryStatus,{ctx}),h(NetworkPage,{ctx,w,kind:network,history:history||[],refreshAI,notify}))
   return h(Fragment,null,
-    box('bar',h('h2',null,'代码结构'),box('tabs',...tabs.map((name,i)=>tab(name,()=>{toggle(i===1);scan(i===2)},i===(legacy?2:flow?1:0)))),space(),tools),
+    tabBar,
     h(DirectoryStatus,{ctx}),
     !flow&&!legacy&&el('switch',...['机制','文件','正文'].map(t=>btn(t,()=>view(t),t===panel,false,{key:t}))),
     legacy?ctx.legacy():h('div',{ref:grid,id:flow?'flow':'code',className:'view on '+(flow?'dd-flow':'dd-code mode-'+panel+(collapsed?' collapsed':''))},

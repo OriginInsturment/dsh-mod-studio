@@ -24,12 +24,6 @@ window.__ModuleLoader__.load({
    ui.startSession(undefined,{prompt:text,whenDraftExists:'append'})
    return {accepted:true,draft:true}
   }
-  // 面板里的「打开目录窗口」改用 DSH 内置的系统目录选择窗口。
-  function openDirectoryPicker(){
-   const ui=clientCtx&&clientCtx.get('uiWorkspace')
-   if(!ui||typeof ui.pickDirectory!=='function')throw Error('DSH 目录窗口不可用，请使用面板内浏览。')
-   return ui.pickDirectory()
-  }
   function mount(window){
    const {document,navigator,HTMLElement,HTMLInputElement,HTMLTextAreaElement,Element,Node,Event,KeyboardEvent,MouseEvent,CustomEvent,MutationObserver,ResizeObserver,DOMParser,FileReader,Blob,File,FormData,Image}=window
    ;/*BUNDLE*/
@@ -43,7 +37,6 @@ window.__ModuleLoader__.load({
      w.__studioLocale=document.documentElement.lang||navigator.language||'zh-CN'
      w.__studioTheme=themeScheme()
      w.__studioAI={send:text=>openAIDraft(String(text||''))}
-     w.__studioPickDirectory=()=>openDirectoryPicker()
      if(w.document.getElementById('studio')&&!w.__nativeMounted){w.__nativeMounted=true;mount(w);syncTheme()}
     }}))
   }

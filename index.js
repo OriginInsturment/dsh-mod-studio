@@ -30,6 +30,8 @@ import {
   applyDesignCandidates,
   conceptReferenceMarkdown,
   generateMechanismSkeleton,
+  logicReferenceMarkdown,
+  parseLogicDesign,
   parseConceptDesign,
   parseDesignText,
   parseMechanisms,
@@ -4452,18 +4454,26 @@ export async function readDesignDocument(root, drafts, input) {
   return { text: text.slice(0, 400000), path: absolute, name }
 }
 
-function conceptRecordPath(root) {
-  return path.join(CONCEPTS_DIR, `${rootKey(root)}.json`)
+function conceptRecordPath(root, kind = 'concept') {
+  const suffix = kind === 'logic' ? '.logic' : ''
+  return path.join(CONCEPTS_DIR, `${rootKey(root)}${suffix}.json`)
 }
 
-function normalizeConceptRecord(value, root) {
+function conceptKind(value) {
+  return value === 'logic' ? 'logic' : 'concept'
+}
+
+function normalizeConceptRecord(value, root, kind = 'concept') {
   if (!value || typeof value !== 'object') return null
   const brief = value.brief
-  if (!brief || brief.format !== 'mod-studio/concept-brief') return null
+  const expected = conceptKind(kind) === 'logic' ? 'mod-studio/logic-brief' : 'mod-studio/concept-brief'
+  if (!brief || brief.format !== expected) return null
   return {
     version: 1,
+    kind: conceptKind(kind),
     projectRoot: String(value.projectRoot || root),
-    title: String(value.title || brief.title || '概念设计'),
+    title: String(value.title || brief.title || (kind === 'logic' ? '逻辑结构设计' : '概念设计')),
+    external: value.external === true,
     sourcePath: String(value.sourcePath || ''),
     sourceFormat: String(value.sourceFormat || ''),
     text: typeof value.text === 'string' ? value.text : '',
@@ -4566,10 +4576,10 @@ export function createStore() {
   let drafts = emptyDrafts()
   let lastSync = null
   let manifest = { version: 1, files: {}, localization: {} }
-  let concept = null
+  let concepts = { concept: null, logic: null }
 
   function snapshot() {
-    return { root, project, scan, drafts, lastSync, manifest, concept }
+    return { root, project, scan, drafts, lastSync, manifest, concept: concepts.concept, concepts }
   }
 
   async function refreshManifest() {
@@ -4586,7 +4596,7 @@ export function createStore() {
         scan = await scanProject(root, project.modId)
         project = await enrichProject(project, scan)
         drafts = normalizeDrafts(await readJsonObject(path.join(DRAFTS_DIR, `${rootKey(root)}.json`), emptyDrafts()))
-        concept = await readConcept(root)
+        concepts = { concept: await readConcept(root, 'concept'), logic: await readConcept(root, 'logic') }
         await refreshManifest()
       } catch {
         root = null
@@ -4607,14 +4617,14 @@ export function createStore() {
     const nextScan = await scanProject(target, nextProject.modId)
     const enriched = await enrichProject(nextProject, nextScan)
     const nextDrafts = normalizeDrafts(await readJsonObject(path.join(DRAFTS_DIR, `${rootKey(target)}.json`), emptyDrafts()))
-    const nextConcept = await readConcept(target)
+    const nextConcept = { concept: await readConcept(target, 'concept'), logic: await readConcept(target, 'logic') }
     const nextManifest = await readManifest(target)
     await writeJsonFile(GLOBAL_STATE, { root: target })
     root = target
     project = enriched
     scan = nextScan
     drafts = nextDrafts
-    concept = nextConcept
+    concepts = nextConcept
     manifest = nextManifest
     lastSync = null
     return snapshot()
@@ -4738,7 +4748,7 @@ export function createStore() {
     scan = null
     drafts = emptyDrafts()
     lastSync = null
-    concept = null
+    concepts = { concept: null, logic: null }
     manifest = { version: 1, files: {}, localization: {} }
     return snapshot()
   }
@@ -5068,81 +5078,83 @@ export function createStore() {
     return { ...result, drafts }
   }
 
-  async function readConcept(target) {
+  async function readConcept(target, kind = 'concept') {
     let stored = null
     try {
-      stored = await readJsonObject(conceptRecordPath(target), null)
+      stored = await readJsonObject(conceptRecordPath(target, kind), null)
     } catch {
       stored = null
     }
-    return normalizeConceptRecord(stored, target)
+    return normalizeConceptRecord(stored, target, kind)
   }
 
   /**
-   * Report the stored concept reference plus whether its source moved on.
-   * The reference is advisory: `guidance.binding` is always false.
+   * Report the stored reference plus whether its source moved on.
+   * Concept and logical-structure references are stored separately; both are
+   * advisory and `guidance.binding` is always false.
    */
-  async function conceptSnapshot() {
-    if (!concept) return null
+  async function conceptSnapshot(kind = 'concept') {
+    const record = concepts[conceptKind(kind)]
+    if (!record) return null
     let stale = false
     let sourceMissing = false
-    if (concept.sourcePath && path.isAbsolute(concept.sourcePath)) {
-      const stat = await fs.stat(concept.sourcePath).catch(() => null)
+    if (record.sourcePath && path.isAbsolute(record.sourcePath)) {
+      const stat = await fs.stat(record.sourcePath).catch(() => null)
       if (!stat?.isFile()) sourceMissing = true
-      else if (concept.fingerprint && (stat.size !== concept.fingerprint.size || Math.abs(stat.mtimeMs - concept.fingerprint.mtimeMs) > 1)) stale = true
+      else if (record.fingerprint && (stat.size !== record.fingerprint.size || Math.abs(stat.mtimeMs - record.fingerprint.mtimeMs) > 1)) stale = true
     }
-    const { text, ...rest } = concept
-    return { ...rest, textLength: text.length, stale, sourceMissing, guidance: { ...CONCEPT_GUIDANCE } }
+    const { text, ...rest } = record
+    return { ...rest, kind: conceptKind(kind), textLength: text.length, stale, sourceMissing, guidance: { ...CONCEPT_GUIDANCE } }
   }
 
   // The stored source text is large; the panel fetches it only when asked so
-  // opening the concept page does not move the whole document through the route.
-  async function conceptText() {
-    if (!concept) return null
-    const text = String(concept.text || '')
+  // opening the reference page does not move the whole document through the route.
+  async function conceptText(kind = 'concept') {
+    const record = concepts[conceptKind(kind)]
+    if (!record) return null
+    const text = String(record.text || '')
     return {
-      title: concept.title,
-      sourcePath: concept.sourcePath || '',
-      sourceFormat: concept.sourceFormat || '',
+      kind: conceptKind(kind),
+      title: record.title,
+      sourcePath: record.sourcePath || '',
+      sourceFormat: record.sourceFormat || '',
       text,
       textLength: text.length,
-      updatedAt: concept.updatedAt,
+      updatedAt: record.updatedAt,
     }
   }
 
-  async function parseConcept(input = {}) {
+  async function parseConcept(input = {}, kind = 'concept') {
     if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const type = conceptKind(kind)
     const document = await readConceptDocument(root, drafts, input)
-    const brief = parseConceptDesign(document.text, {
-      path: document.path || document.name,
-      title: input.title,
-      sourceFormat: document.format,
-    })
-    return { brief, document: { name: document.name, path: document.path, format: document.format } }
+    const brief = type === 'logic'
+      ? parseLogicDesign(document.text, { path: document.path || document.name, title: input.title, sourceFormat: document.format })
+      : parseConceptDesign(document.text, { path: document.path || document.name, title: input.title, sourceFormat: document.format })
+    return { kind: type, brief, document: { name: document.name, path: document.path, format: document.format } }
   }
 
   /**
-   * Store the concept reference for this project. Each save is a new revision
-   * and keeps a short digest history, because a concept design changes while
-   * development continues.
+   * Store a reference for this project. Each save is a new revision and keeps a
+   * short digest history, because both documents change while development goes on.
    */
   async function saveConcept(input = {}, options = {}) {
     if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const type = conceptKind(input.kind ?? options.kind)
     const document = await readConceptDocument(root, drafts, input)
-    const brief = options.brief || parseConceptDesign(document.text, {
-      path: document.path || document.name,
-      title: input.title,
-      sourceFormat: document.format,
-    })
-    const previous = concept
+    const brief = options.brief || (type === 'logic'
+      ? parseLogicDesign(document.text, { path: document.path || document.name, title: input.title, sourceFormat: document.format })
+      : parseConceptDesign(document.text, { path: document.path || document.name, title: input.title, sourceFormat: document.format }))
+    const previous = concepts[type]
     const now = new Date().toISOString()
     const fingerprint = document.path && path.isAbsolute(document.path)
       ? await fs.stat(document.path).then((stat) => ({ size: stat.size, mtimeMs: stat.mtimeMs })).catch(() => null)
       : null
     const record = {
       version: 1,
+      kind: type,
       projectRoot: root,
-      title: String(input.title || brief.title || previous?.title || '概念设计').trim(),
+      title: String(input.title || brief.title || previous?.title || (type === 'logic' ? '逻辑结构设计' : '概念设计')).trim(),
       external: input.external === true,
       sourcePath: document.path || '',
       sourceFormat: document.format || '',
@@ -5160,20 +5172,21 @@ export function createStore() {
             title: previous.title,
             updatedAt: previous.updatedAt,
             sourcePath: previous.sourcePath,
-            summary: previous.brief?.philosophy?.summary || '',
+            summary: type === 'logic' ? (previous.brief?.summary || '') : (previous.brief?.philosophy?.summary || ''),
           }]
           : []),
       ].slice(-20),
     }
-    await writeJsonFile(conceptRecordPath(root), record)
-    concept = record
-    return conceptSnapshot()
+    await writeJsonFile(conceptRecordPath(root, type), record)
+    concepts[type] = record
+    return conceptSnapshot(type)
   }
 
-  async function clearConcept() {
+  async function clearConcept(kind = 'concept') {
     if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
-    await fs.rm(conceptRecordPath(root), { force: true })
-    concept = null
+    const type = conceptKind(kind)
+    await fs.rm(conceptRecordPath(root, type), { force: true })
+    concepts[type] = null
     return null
   }
 
@@ -6111,11 +6124,13 @@ export function apply(ctx) {
               return json(200, { ok: true, ...result })
             }
             if (action === 'concept') {
-              const value = await store.conceptSnapshot()
-              return json(200, { ok: true, concept: value, reference: value ? conceptReferenceMarkdown(value.brief) : '' })
+              const kind = body.kind === 'logic' ? 'logic' : 'concept'
+              const value = await store.conceptSnapshot(kind)
+              const reference = value ? (kind === 'logic' ? logicReferenceMarkdown(value.brief) : conceptReferenceMarkdown(value.brief)) : ''
+              return json(200, { ok: true, kind, concept: value, reference })
             }
             if (action === 'concept-text') {
-              return json(200, { ok: true, conceptText: await store.conceptText() })
+              return json(200, { ok: true, conceptText: await store.conceptText(body.kind) })
             }
             if (action === 'parse-concept') {
               const result = await store.parseConcept({
@@ -6123,7 +6138,7 @@ export function apply(ctx) {
                 path: body.path,
                 docUid: body.docUid,
                 title: body.title,
-              })
+              }, body.kind)
               return json(200, { ok: true, ...result })
             }
             if (action === 'save-concept') {
@@ -6133,11 +6148,12 @@ export function apply(ctx) {
                 docUid: body.docUid,
                 title: body.title,
                 external: body.external,
+                kind: body.kind,
               })
               return json(200, { ok: true, concept: value })
             }
             if (action === 'clear-concept') {
-              await store.clearConcept()
+              await store.clearConcept(body.kind)
               return json(200, { ok: true, concept: null })
             }
             if (action === 'save-drafts') {

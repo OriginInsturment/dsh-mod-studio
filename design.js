@@ -1727,3 +1727,240 @@ export function generateMechanismSkeleton(mechanism, options = {}) {
   return { className, namespace, content: lines.join('\n'), warnings }
 }
 
+// ---------------------------------------------------------------------------
+// Logical-structure design documents
+//
+// A "logical structure" document describes layers, components, interfaces and
+// the calls between them instead of the preset-level content a concept brief
+// covers. The parser is deterministic and reports only what the text states; the
+// code-structure graphs use the result as context for AI generation.
+// ---------------------------------------------------------------------------
+
+const LOGIC_FIELD_WORDS = new Set(['职责', '依赖', '接口', '状态', '说明', '输入', '输出', '触发', '数据', '备注', '层', '分层', '模块', '组件', '服务', '实现', '调用', '方向', '来源', '目标', '事件', '资源', '名称', '类型'])
+const LOGIC_ARROW = /([A-Za-z_][\w.]{1,40}|[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9_·]{1,20})\s*(?:→|->|=>|—>)\s*([A-Za-z_][\w.]{1,40}|[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9_·]{1,20})/g
+const LOGIC_CALL = /([A-Za-z_][\w.]{2,40}|[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9_·]{1,20})\s*(调用|依赖|使用|发布|订阅|写入|读取|触发|通知)\s*([A-Za-z_][\w.]{2,40}|[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9_·]{1,20})/g
+
+function logicLayerOfTitle(title) {
+  const clean = stripMechanismNumber(title)
+  if (!clean || clean.length > 16) return ''
+  if (/^[\u4e00-\u9fa5A-Za-z0-9_·]{1,10}层$/.test(clean)) return clean
+  if (/^(?:表现|展示|界面|命令|系统|逻辑|数据|存储|网络|服务|接口|核心|基础|应用|领域|运行时|战斗|资源|事件|渲染|输入)分层?$/.test(clean)) return clean
+  return ''
+}
+
+function logicCleanName(value) {
+  return String(value ?? '')
+    .replace(/[（(].*?[）)]/g, '')
+    .replace(/[：:].*$/, '')
+    .replace(/[*_`]/g, '')
+    .trim()
+}
+
+function logicReadableName(value) {
+  const name = logicCleanName(value)
+  if (!name || name.length < 2 || name.length > 30) return ''
+  if (LOGIC_FIELD_WORDS.has(name)) return ''
+  if (!/[\u4e00-\u9fa5A-Za-z]/.test(name)) return ''
+  return name
+}
+
+function logicBullet(line) {
+  const text = String(line ?? '').trim()
+  const bullet = /^(?:[-*+]|\d+[.)])\s+(.+)$/.exec(text)
+  if (!bullet) return null
+  const body = bullet[1].trim()
+  if (!body) return null
+  const layer = /[（(]([\u4e00-\u9fa5A-Za-z0-9_·]{1,12}层)[）)]/.exec(body)?.[1] || ''
+  const pair = /^([^：:]{2,30})[：:]\s*(.{2,200})$/.exec(body)
+  if (!pair) return null
+  const name = logicReadableName(pair[1])
+  if (!name) return null
+  return { name, layer, role: pair[2].trim() }
+}
+
+function logicTableRows(source) {
+  const rows = []
+  for (const entry of String(source ?? '').split('\n')) {
+    const line = entry.trim()
+    if (!/^\|.*\|$/.test(line)) continue
+    const cells = line.slice(1, -1).replace(/\\\|/g, '\u0000').split('|').map((cell) => cell.replace(/\u0000/g, '|').trim())
+    if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue
+    rows.push(cells)
+  }
+  return rows
+}
+
+/**
+ * Parse a logical-structure design document into layers, components,
+ * interfaces, data flows and stores. Pure: the UI, Host and tests share it.
+ *
+ * @param {string} text
+ * @param {{path?: string, title?: string, sourceFormat?: string}} [options]
+ */
+export function parseLogicDesign(text, options = {}) {
+  const lines = mechanismLines(text)
+  const headings = mechanismHeadings(lines)
+  const sections = []
+  if (headings.length) {
+    for (let index = 0; index < headings.length; index += 1) {
+      const head = headings[index]
+      const end = sectionEnd(headings, index, lines.length)
+      if (end <= head.line) continue
+      const body = mechanismExcerpt(lines, head.line, end)
+      if (body.trim()) sections.push({ title: head.title, line: head.line, body })
+    }
+  }
+  if (!sections.length) sections.push({ title: '全文', line: 1, body: mechanismExcerpt(lines, 1, lines.length) })
+
+  const components = new Map()
+  const layers = []
+  const flows = []
+  const interfaces = []
+  const stores = []
+  const warnings = []
+  const addLayer = (name) => {
+    const clean = String(name ?? '').trim()
+    if (!clean || clean.length > 20 || layers.some((entry) => entry.name === clean)) return clean
+    layers.push({ id: `layer-${layers.length + 1}`, name: clean, purpose: '' })
+    return clean
+  }
+  const addComponent = ({ name, layer, role, kind, line }) => {
+    const clean = logicReadableName(name)
+    if (!clean) return
+    const existing = components.get(clean)
+    if (existing) {
+      if (!existing.role && role) existing.role = role
+      if (!existing.layer && layer) existing.layer = layer
+      return
+    }
+    components.set(clean, {
+      name: clean,
+      layer: layer || '',
+      role: String(role || '').slice(0, 240),
+      kind: kind || 'component',
+      line: line || 0,
+      dependencies: [],
+      interfaces: [],
+      states: [],
+    })
+  }
+  const addFlow = (from, to, label, kind = 'call') => {
+    const source = logicCleanName(from)
+    const target = logicCleanName(to)
+    if (!source || !target || source === target) return
+    const key = `${source}\u0000${target}\u0000${label || ''}`
+    if (flows.some((entry) => `${entry.from}\u0000${entry.to}\u0000${entry.label || ''}` === key)) return
+    flows.push({ from: source, to: target, label: String(label || '').slice(0, 80), kind })
+  }
+
+  for (const section of sections) {
+    const layerName = logicLayerOfTitle(section.title)
+    // A PascalCase sub-heading is the component itself; layer headings are handled above.
+    if (!layerName && /^[A-Z][A-Za-z0-9_]*$/.test(stripMechanismNumber(section.title))) {
+      addComponent({ name: stripMechanismNumber(section.title), layer: '', role: mechanismSummary(section.title, section.body), kind: 'component', line: section.line })
+    }
+    if (layerName) addLayer(layerName)
+    const facts = codeFacts(section.body)
+    for (const type of facts.types) {
+      const kind = type.kind.startsWith('interface') ? 'interface' : type.kind.startsWith('enum') ? 'enum' : type.kind.startsWith('record') ? 'record' : 'class'
+      addComponent({ name: type.name, layer: layerName, role: facts.types.length === 1 ? mechanismSummary(section.title, section.body) : '', kind, line: section.line })
+      if (kind === 'interface' && !interfaces.includes(type.name)) interfaces.push(type.name)
+    }
+    for (const row of logicTableRows(section.body)) {
+      if (row.length < 2) continue
+      const name = logicReadableName(row[0])
+      if (!name || /^(?:名称|组件|模块|服务|类)/.test(row[0])) continue
+      addComponent({ name, layer: layerName || logicLayerOfTitle(row[2] || ''), role: row[1], line: section.line })
+    }
+    for (const raw of section.body.split('\n')) {
+      const bullet = logicBullet(raw)
+      if (bullet) addComponent({ name: bullet.name, layer: bullet.layer || layerName, role: bullet.role, line: section.line })
+      const interfaceLine = /(?:接口|契约)[:：]\s*([A-Za-z_][\w,，、/\s]{1,120})/.exec(raw.trim())
+      if (interfaceLine) {
+        for (const name of interfaceLine[1].split(/[,，、/\s]+/)) {
+          const clean = name.trim()
+          if (/^[A-Za-z_]\w*$/.test(clean) && !interfaces.includes(clean)) interfaces.push(clean)
+        }
+      }
+      const storeLine = /(?:存储|持久化|存档|数据库|缓存)[:：]\s*(.{2,120})/.exec(raw.trim())
+      if (storeLine) {
+        const name = storeLine[1].trim()
+        if (!stores.some((entry) => entry.name === name)) stores.push({ name, purpose: '' })
+      }
+    }
+    for (const match of section.body.matchAll(LOGIC_ARROW)) addFlow(match[1], match[2], '', 'flow')
+    for (const match of section.body.matchAll(LOGIC_CALL)) {
+      const verb = match[2]
+      const kind = /发布|订阅|触发|通知/.test(verb) ? 'event' : /写入|读取/.test(verb) ? 'data' : /依赖/.test(verb) ? 'depend' : 'call'
+      addFlow(match[1], match[3], verb, kind)
+    }
+  }
+
+  for (const name of [...components.keys()]) {
+    if (/^I[A-Z][A-Za-z0-9_]*$/.test(name) && !interfaces.includes(name)) interfaces.push(name)
+  }
+  if (!layers.length) layers.push({ id: 'layer-1', name: '逻辑结构', purpose: '' })
+  for (const component of components.values()) {
+    if (!component.layer || !layers.some((entry) => entry.name === component.layer)) component.layer = layers[0].name
+  }
+  // Dependencies are only the components named in this component's role text.
+  const names = [...components.keys()]
+  for (const component of components.values()) {
+    component.dependencies = names.filter((name) => name !== component.name && component.role.includes(name)).slice(0, 12)
+  }
+  const known = components.size > 0
+  for (const flow of flows) {
+    if (!components.has(flow.from) && !components.has(flow.to)) flow.external = true
+  }
+  if (!known) warnings.push('没有识别到组件：请用标题/列表写清分层与模块，或贴入 class/interface 声明。')
+  if (!flows.length) warnings.push('没有识别到组件之间的调用或数据流；AI 生成网络时会再结合代码推断。')
+  const firstParagraph = sections
+    .flatMap((section) => section.body.split('\n'))
+    .map((line) => line.trim())
+    .find((line) => line && !/^(?:#{1,6}\s|\||[-*+]\s|\d+[.)]\s)/.test(line) && line.length >= 8 && !TYPE_DECL.test(line))
+  return {
+    format: 'mod-studio/logic-brief',
+    version: 1,
+    parsedAt: nowIso(),
+    title: String(options.title ?? '').trim() || '逻辑结构设计',
+    sourcePath: String(options.path ?? ''),
+    sourceFormat: String(options.sourceFormat ?? ''),
+    summary: String(firstParagraph || '').slice(0, 240),
+    layers,
+    components: [...components.values()],
+    interfaces: interfaces.slice(0, 80),
+    flows: flows.slice(0, 240),
+    stores: stores.slice(0, 40),
+    warnings,
+    stats: {
+      lines: lines.filter((entry) => entry.text.trim()).length,
+      layers: layers.length,
+      components: components.size,
+      flows: flows.length,
+      interfaces: interfaces.length,
+    },
+  }
+}
+
+/** Render a logic brief as compact Markdown for AI prompts and previews. */
+export function logicReferenceMarkdown(brief) {
+  if (!brief || typeof brief !== 'object') return ''
+  const blocks = []
+  blocks.push(`## 逻辑结构设计参考：${brief.title || '逻辑结构设计'}`)
+  if (brief.summary) blocks.push(brief.summary)
+  if ((brief.layers || []).length) blocks.push(`### 分层\n${brief.layers.map((layer) => `- ${layer.name}${layer.purpose ? `：${layer.purpose}` : ''}`).join('\n')}`)
+  if ((brief.components || []).length) {
+    blocks.push(['### 组件', ...brief.components.slice(0, 60).map((component) => {
+      const deps = component.dependencies?.length ? `；依赖：${component.dependencies.join('、')}` : ''
+      return `- ${component.name}（${component.layer || '未分层'}，${component.kind || 'component'}）${component.role ? `：${component.role}` : ''}${deps}`
+    })].join('\n'))
+  }
+  if ((brief.interfaces || []).length) blocks.push(`### 接口\n${brief.interfaces.map((name) => `- ${name}`).join('\n')}`)
+  if ((brief.stores || []).length) blocks.push(`### 数据与存储\n${brief.stores.map((store) => `- ${store.name}`).join('\n')}`)
+  if ((brief.flows || []).length) {
+    blocks.push(['### 调用与数据流', ...brief.flows.slice(0, 80).map((flow) => `- ${flow.from} → ${flow.to}${flow.label ? `（${flow.label}）` : ''}`)].join('\n'))
+  }
+  if ((brief.warnings || []).length) blocks.push(`### 解析提示\n${brief.warnings.map((warning) => `- ${warning}`).join('\n')}`)
+  return blocks.join('\n\n')
+}
+

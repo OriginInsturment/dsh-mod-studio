@@ -3,10 +3,10 @@
   "commit": "a9d38c4a42b19eece7ef460dcbf3e1e9176a470e",
   "version": "1.0.25",
   "files": {
-    "index.js": "90c2732f17b289ed4f7b6f0e92b4cfdafa6b1a4ec53b723409cb6fcdc45ae04c",
+    "index.js": "2c86449ae64064a764f0d9196bfaf2eaf2f84575ba40bcbbf6cf67234f708954",
     "client.js": "650b41cd81f8ea2b3ed482cdb5a471a0d30d16ff759c56146b18fb01a90362c4",
     "semantic.js": "67f1881cdde859e0fc86bb1866ecc0790418cdd4e32f588d19e27175fdd14e9f",
-    "design.js": "bd057d7a0daa70a3634ce31e5314855de93beaf0b5a8abd7b6995e86ae39e5f1",
+    "design.js": "d4b9c17d22272929329c17c8c14a40443b9cf1357c4b3baed4925010258d115f",
     "scaffold.js": "eeeebc8c4badf7910b55135ca81d73a1373172cae313a1309fe5697a8e65278b",
     "docx.js": "1f6ab36cdc2fc85b716959805eb942928706118e38cff7c993723142101c6893"
   }

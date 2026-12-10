@@ -93,31 +93,82 @@ export function ConceptBrief({concept,textOpen,textState,onText}){
     textOpen&&box('dd-concept-text',textState?.error?h('p',{className:'cs-alert'},textState.error):textState?.text==null?hint('正在读取原文…'):h('pre',null,textState.text)),
     h('details',{className:'dd-concept-json'},h('summary',null,'查看解析数据（JSON）'),h('pre',null,JSON.stringify(brief,null,2))))
 }
-function Concept({ctx,doc,notify}) {
-  const [concept,set]=useState(null)
+export function LogicBrief({concept,textOpen,textState,onText}){
+  const brief=concept?.brief||{}
+  const layers=brief.layers||[]
+  const components=brief.components||[]
+  const byLayer=new Map(layers.map(layer=>[layer.name,[]]))
+  for(const component of components){
+    const bucket=byLayer.has(component.layer)?byLayer.get(component.layer):byLayer.get(layers[0]?.name)
+    if(bucket)bucket.push(component)
+  }
+  const meta=[concept?.sourceFormat?String(concept.sourceFormat).toUpperCase():'',concept?.revision?'第 '+concept.revision+' 版':'',concept?.textLength!=null?concept.textLength+' 字':'',concept?.updatedAt?'更新 '+stamp(concept.updatedAt):''].filter(Boolean)
+  return box('dd-concept dd-logic',
+    h('div',{className:'dd-concept-head'},h('b',null,concept?.title||brief.title||'逻辑结构设计'),h('span',{className:'dd-concept-meta'},meta.join(' · '))),
+    concept?.sourcePath&&hint('来源：'+concept.sourcePath),
+    concept?.sourceMissing&&hint('来源文件已移动或删除；下面是上次解析的结果。'),
+    concept?.stale&&hint('来源文档已修改；点「刷新参考」重新解析。'),
+    brief.summary&&conceptSection('结构摘要',h('p',null,brief.summary)),
+    layers.length>0&&conceptSection('分层与组件',h('div',{className:'dd-logic-layers'},...layers.map(layer=>h('div',{key:layer.id,className:'dd-logic-layer'},
+      h('div',{className:'dd-logic-layerHead'},h('b',null,layer.name),h('small',null,(byLayer.get(layer.name)||[]).length+' 个组件')),
+      layer.purpose&&h('p',null,layer.purpose),
+      h('div',{className:'dd-logic-components'},...(byLayer.get(layer.name)||[]).slice(0,16).map(component=>
+        h('span',{key:component.name,className:'dd-logic-chip',title:[component.kind,component.role].filter(Boolean).join(' · ')||component.name},component.name))))))),
+    components.length>0&&conceptSection('组件与依赖',...components.slice(0,48).map(component=>h('div',{key:component.name,className:'dd-concept-item'},
+      h('b',null,component.name,h('span',{className:'dd-logic-kind'},component.kind||'component')),
+      h('small',null,[component.layer,component.role].filter(Boolean).join(' · ')),
+      (component.dependencies||[]).length>0&&h('small',{className:'dd-logic-deps'},'依赖：'+component.dependencies.join('、'))))),
+    (brief.interfaces||[]).length>0&&conceptSection('接口',h('div',{className:'dd-concept-tags'},...brief.interfaces.map(name=>h('code',{key:name},name)))),
+    (brief.stores||[]).length>0&&conceptSection('数据与存储',...brief.stores.map(store=>h('div',{key:store.name,className:'dd-concept-line'},store.name))),
+    (brief.flows||[]).length>0&&conceptSection('调用与数据流',...brief.flows.slice(0,48).map((flow,index)=>h('div',{key:index,className:'dd-logic-flow'},
+      h('code',null,flow.from),h('span',null,'→'),h('code',null,flow.to),flow.label&&h('small',null,flow.label)))),
+    (brief.warnings||[]).length>0&&conceptSection('解析提示',...brief.warnings.map((warning,index)=>hint(warning))),
+    h('div',{className:'dd-concept-actions'},btn(textOpen?'收起原文':'查看解析原文',onText),hint('原文按纯文本显示，是上面分层与依赖的依据。')),
+    textOpen&&box('dd-concept-text',textState?.error?h('p',{className:'cs-alert'},textState.error):textState?.text==null?hint('正在读取原文…'):h('pre',null,textState.text)),
+    h('details',{className:'dd-concept-json'},h('summary',null,'查看解析数据（JSON）'),h('pre',null,JSON.stringify(brief,null,2))))
+}
+const CONCEPT_KINDS=[
+  {id:'concept',label:'概念设计文档',short:'概念',hint:'回答“这个角色/机制是什么”：设计理念、体系支柱、核心循环与词条。'},
+  {id:'logic',label:'逻辑结构设计文档',short:'逻辑结构',hint:'回答“它在代码里分几层、有哪些组件与调用”：分层、组件、接口与数据流。'},
+]
+export function Concept({ctx,doc,notify}) {
+  const [kind,setKind]=useState('concept')
+  const [records,setRecords]=useState({concept:null,logic:null})
   const [path,setPath]=useState(''),[title,setTitle]=useState(''),[busy,lock]=useState(false),[picking,setPicking]=useState(false)
   const [textOpen,setTextOpen]=useState(false),[textState,setTextState]=useState(null)
-  async function call(action,path,title,external){
+  const current=CONCEPT_KINDS.find(entry=>entry.id===kind)||CONCEPT_KINDS[0]
+  async function reload(target=kind){
     try{
-      set((await ctx.api(action,{projectRoot:ctx.state.root,path,title,external})).concept||null)
+      const payload=await ctx.api('concept',{projectRoot:ctx.state.root,kind:target})
+      setRecords(previous=>({...previous,[target]:payload?.concept||null}))
+    }catch(e){notify(e.message)}
+  }
+  useEffect(()=>{for(const entry of CONCEPT_KINDS)reload(entry.id)},[])
+  async function call(action,targetPath,targetTitle,external){
+    try{
+      await ctx.api(action,{projectRoot:ctx.state.root,kind,path:targetPath,title:targetTitle,external})
+      await reload(kind)
       setTextState(null);setTextOpen(false)
     }catch(e){notify(e.message)}
   }
-  useEffect(()=>{call('concept')},[])
+  function switchKind(next){
+    if(next===kind)return
+    setKind(next);setTextState(null);setTextOpen(false);setPath('');setTitle('')
+  }
   async function loadText(){
     if(textState?.text!=null){setTextOpen(!textOpen);return}
     setTextOpen(true);setTextState({loading:true})
     try{
-      const payload=await ctx.api('concept-text',{projectRoot:ctx.state.root})
+      const payload=await ctx.api('concept-text',{projectRoot:ctx.state.root,kind})
       setTextState({text:payload?.conceptText?.text||'',sourceFormat:payload?.conceptText?.sourceFormat})
     }catch(e){setTextState({error:e.message})}
   }
   async function saveExternal(fields){
     try{
-      await ctx.api('save-concept',{projectRoot:ctx.state.root,title:title.trim()||undefined,external:true,...fields})
-      await call('concept')
+      await ctx.api('save-concept',{projectRoot:ctx.state.root,kind,title:title.trim()||undefined,external:true,...fields})
+      await reload(kind)
       setPicking(false)
-      notify('已解析并引用外部概念文档。')
+      notify('已解析并引用外部'+current.label+'。')
     }catch(e){notify(e.message)}
   }
   async function referenceExternal(){
@@ -130,14 +181,18 @@ function Concept({ctx,doc,notify}) {
     if(item.result)saveExternal({text:item.result.text,title:title.trim()||item.result.name})
     else saveExternal({path:item.path})
   }
-  return el('panel',h('h3',null,'概念参考'),hint('概念参考只用于设计参考，不是验收标准，也不会阻止生成。'),
-    concept?h(ConceptBrief,{concept,textOpen,textState,onText:loadText}):hint('还没有概念参考：可以从下面的外部文档引用，或在左侧设计文档点「设为概念参考」。'),
+  const concept=records[kind]
+  return el('panel',h('h3',null,'概念与逻辑结构'),hint('概念设计描述“是什么”，逻辑结构描述“在代码里怎么分层与调用”。两者都只作设计参考，不是验收标准。'),
+    box('dd-concept-tabs',...CONCEPT_KINDS.map(entry=>btn(entry.label,()=>switchKind(entry.id),entry.id===kind,false,{key:entry.id,'aria-pressed':entry.id===kind}))),
+    hint(current.hint),
+    concept?(kind==='logic'?h(LogicBrief,{concept,textOpen,textState,onText:loadText}):h(ConceptBrief,{concept,textOpen,textState,onText:loadText})):
+      hint('还没有'+current.label+'：可以从下面的外部文档引用，或在左侧设计文档点「设为'+current.short+'参考」。'),
     row(
-      doc?.sourcePath&&btn('设为概念参考',()=>call('save-concept',doc.sourcePath,doc.title,!!doc.external)),
+      doc?.sourcePath&&btn('设为'+current.short+'参考',()=>call('save-concept',doc.sourcePath,doc.title,!!doc.external)),
       concept?.sourcePath&&btn('刷新参考',()=>call('save-concept',concept.sourcePath,concept.title,concept.external===true)),
       concept&&btn('清除参考',()=>call('clear-concept'))),
-    h('h3',null,'引用外部概念文档'),
-    hint('概念/概要设计可以引用本机任意位置的 Markdown、纯文本、DOCX，或含代码/伪代码的文本文件（PDF 只登记为来源引用）。'),
+    h('h3',null,'引用外部'+current.label),
+    hint('可以引用本机任意位置的 Markdown、纯文本、DOCX，或含代码/伪代码的文本文件（PDF 只登记为来源引用）。'+(kind==='logic'?'建议包含分层标题、组件列表、接口与箭头（A → B）或“A 调用 B”的写法。':'')),
     row(btn('选择文件或拖入',()=>setPicking(true),false,busy),
       h('input',{className:'ms2-input',value:title,placeholder:'标题（可选）',onChange:e=>setTitle(e.target.value)})),
     h('details',null,h('summary',null,'直接填写绝对路径'),
@@ -186,15 +241,6 @@ function ExternalDocDialog({ctx,onCreate,onClose}){
       if(picked)await list(picked)
     }catch(e){fail(e.message)}
   }
-  // DSH 原生目录窗口：由 DSH 客户端打开系统目录选择器，选中后再列出文件。
-  async function chooseDSHFolder(){
-    if(busy)return
-    try{
-      if(typeof ctx.pickDSHDirectory!=='function')throw Error('DSH 目录窗口不可用，请使用面板内浏览。')
-      const picked=await ctx.pickDSHDirectory()
-      if(picked)await list(picked)
-    }catch(e){fail(e.message)}
-  }
   const files=entries.filter(entry=>entry.kind==='file')
   const toggle=pathname=>setSelected(list=>list.includes(pathname)?list.filter(x=>x!==pathname):[...list,pathname])
   async function referenceSelected(){
@@ -238,8 +284,7 @@ function ExternalDocDialog({ctx,onCreate,onClose}){
   return h(ctx.Modal,{title:'引用外部文档',onClose:()=>{if(!busy)onClose()}},
     h('div',{className:'dd-external',onDragOver:e=>{e.preventDefault();if(!busy)setDragging(true)},onDragLeave:e=>{if(e.currentTarget===e.target)setDragging(false)},onDrop:e=>{e.preventDefault();setDragging(false);if(!busy)dropFiles(e.dataTransfer?.files)}},
       h('div',{className:'dd-drop'+(dragging?' on':''),onClick:chooseFolder,role:'button',tabIndex:0,onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseFolder()}}},
-        h('b',null,'拖入文件到这里'),h('small',null,'或点击选择文件夹（可多选设计文档、DOCX 与代码/伪代码文本）')),
-      row(btn('用 DSH 目录窗口选择',chooseDSHFolder,false,busy),hint('打开 DSH 内置的目录选择窗口；选中文件夹后可在这里多选文件，也可以直接把文件拖进上方区域。')),
+        h('b',null,'拖入文件到这里'),h('small',null,'或点击在面板内浏览文件夹（可多选设计文档、DOCX 与代码/伪代码文本）')),
       dir&&h('div',{className:'dd-picker'},
         h('div',{className:'dd-crumbs'},...crumbs.map((crumb,index)=>h(Fragment,{key:crumb.path},
           index>0&&h('span',null,'/'),h('button',{type:'button',className:'btn tiny',disabled:busy,onClick:()=>list(crumb.path)},crumb.name)))),
@@ -255,7 +300,7 @@ function ExternalDocDialog({ctx,onCreate,onClose}){
       h('details',{className:'dd-manual'},h('summary',null,'直接填写绝对路径'),
         h('div',{className:'cs-row'},h('input',{className:'ms2-input',value:manual,placeholder:'例如 D:\\\\设计\\\\概要设计.docx',onChange:e=>setManual(e.target.value)}),
           h('button',{type:'button',className:'btn',disabled:busy||!manual.trim(),onClick:manualSubmit},'引用'))),
-      h('p',{className:'ms2-hint'},'Markdown、纯文本、DOCX 与代码/伪代码文本会读取正文并参与提取；PDF 只登记为来源引用。拖入的文件按内容快照保存；通过文件夹选择或 DSH 目录窗口选择的文件保留来源路径，可刷新。'),
+      h('p',{className:'ms2-hint'},'Markdown、纯文本、DOCX 与代码/伪代码文本会读取正文并参与提取；PDF 只登记为来源引用。拖入的文件按内容快照保存；通过面板内浏览选择的文件保留来源路径，可刷新。'),
       error&&h('p',{role:'alert',className:'cs-alert'},error),
       h('div',{className:'cs-row'},h('button',{type:'button',className:'btn',disabled:busy,onClick:()=>{if(!busy)onClose()}},'取消'))))
 }
@@ -277,14 +322,6 @@ function ConceptPicker({ctx,onPick,onClose}){
       if(picked)await list(picked)
     }catch(e){fail(e.message)}
   }
-  async function chooseDSHFolder(){
-    if(busy)return
-    try{
-      if(typeof ctx.pickDSHDirectory!=='function')throw Error('DSH 目录窗口不可用，请使用面板内浏览。')
-      const picked=await ctx.pickDSHDirectory()
-      if(picked)await list(picked)
-    }catch(e){fail(e.message)}
-  }
   async function pickPath(pathname){
     if(busy)return
     lock(true);fail('')
@@ -302,11 +339,10 @@ function ConceptPicker({ctx,onPick,onClose}){
       onPick({result})
     }catch(e){fail(e.message)}finally{lock(false)}
   }
-  return h(ctx.Modal,{title:'选择概念文档',onClose:()=>{if(!busy)onClose()}},
+  return h(ctx.Modal,{title:'选择参考文档',onClose:()=>{if(!busy)onClose()}},
     h('div',{className:'dd-external',onDragOver:e=>{e.preventDefault();if(!busy)setDragging(true)},onDragLeave:e=>{if(e.currentTarget===e.target)setDragging(false)},onDrop:e=>{e.preventDefault();setDragging(false);if(!busy)drop(e.dataTransfer?.files)}},
       h('div',{className:'dd-drop'+(dragging?' on':''),onClick:chooseFolder,role:'button',tabIndex:0,onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseFolder()}}},
-        h('b',null,'拖入文件到这里'),h('small',null,'或点击选择文件夹，然后点选一个文档')),
-      row(btn('用 DSH 目录窗口选择',chooseDSHFolder,false,busy),hint('打开 DSH 内置的目录选择窗口，再点选一个概念文档。')),
+        h('b',null,'拖入文件到这里'),h('small',null,'或在面板内浏览文件夹，然后点选一个文档')),
       dir&&h('div',{className:'dd-picker'},
         h('div',{className:'dd-crumbs'},...crumbs.map((crumb,index)=>h(Fragment,{key:crumb.path},
           index>0&&h('span',null,'/'),h('button',{type:'button',className:'btn tiny',disabled:busy,onClick:()=>list(crumb.path)},crumb.name)))),
@@ -450,7 +486,7 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
     }catch(e){notify(e.message)}finally{lock(false)}
   }
   return h(Fragment,null,
-    box('tabs3',tab('设计文档',()=>show(false),!concept),tab('概念参考',()=>show(true),concept),space(),tools,!concept&&btn('新建文档',()=>add('设计'),true),!concept&&btn('引用外部文档',()=>openExternal(true))),
+    box('tabs3',tab('设计文档',()=>show(false),!concept),tab('概念与逻辑结构',()=>show(true),concept),space(),tools,!concept&&btn('新建文档',()=>add('设计'),true),!concept&&btn('引用外部文档',()=>openExternal(true))),
     !concept&&el('switch',...['目录','正文','识别'].map(t=>btn(t,()=>{view(t);expand(false)},panel===t,false,{key:t}))),
     concept?h(Concept,{ctx,doc,notify}):box('dl dd-docs mode-'+panel+(wide?' wide':''),
       box('lst dd-panel list',box('lh',h('b',null,'文档目录')),
@@ -488,7 +524,7 @@ function DesignSession({ctx}){
   const pending=useRef(null),alive=useRef(true),revision=useRef(0)
   const [history,setHistory]=useState([])
   const inFlight=useRef(null),generation=useRef(0)
-  const props={ctx,w,save,notify,setBatch,result,offer}
+  const props={ctx,w,save,notify,setBatch,result,offer,history,refreshAI:()=>refresh(true)}
   const current=()=>alive.current&&ctx.isCurrentProject?.()!==false
   function publish(state,label){
     if(!current())return

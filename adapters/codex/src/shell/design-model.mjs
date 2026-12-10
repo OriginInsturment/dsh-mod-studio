@@ -158,6 +158,42 @@ function validFlow(f){
     f.edges.every(e=>['from','to'].every(k=>f.nodes.some(n=>n.id===e?.[k])))
 }
 const plain=v=>v!=null&&typeof v==='object'&&!Array.isArray(v)
+const text=(v,max=200)=>typeof v==='string'&&v.trim()!==''&&v.length<=max
+const optionalText=(v,max=600)=>v==null||typeof v==='string'&&v.length<=max
+function validGraphNodes(nodes,max=240){
+  return Array.isArray(nodes)&&nodes.length>0&&nodes.length<=max&&unique(nodes)&&
+    nodes.every(n=>plain(n)&&text(n.id,80)&&text(n.label,160)&&['kind','layer','lane','phase','detail'].every(k=>optionalText(n[k],120))&&optionalText(n.description,600))
+}
+function validGraphEdges(edges){
+  return edges==null||Array.isArray(edges)&&edges.length<=500&&
+    edges.every(e=>plain(e)&&text(e.from,80)&&text(e.to,80)&&optionalText(e.label,120)&&optionalText(e.kind,40))
+}
+function validGraphLinks(g){
+  if(g.edges==null)return true
+  if(!validGraphEdges(g.edges))return false
+  const ids=new Set(g.nodes.map(n=>n.id))
+  return g.edges.every(e=>ids.has(e.from)&&ids.has(e.to)&&e.from!==e.to)
+}
+/** AI graphs: data flow and code-structure hierarchy, cached as batches. */
+export function validDataflow(g){
+  return plain(g)&&validGraphNodes(g.nodes)&&validGraphLinks(g)&&
+    (g.lanes==null||Array.isArray(g.lanes)&&g.lanes.length<=12&&g.lanes.every(l=>typeof l==='string'&&l.trim()&&l.length<=120))
+}
+export function validHierarchy(g){
+  if(!plain(g)||!validGraphNodes(g.nodes)||!validGraphLinks(g))return false
+  if(!Array.isArray(g.layers)||g.layers.length<1||g.layers.length>12)return false
+  if(!g.layers.every(l=>plain(l)&&text(l.id,80)&&text(l.label,120)&&optionalText(l.purpose,300)))return false
+  if(new Set(g.layers.map(l=>l.id)).size!==g.layers.length)return false
+  const layerIds=new Set(g.layers.map(l=>l.id))
+  return g.nodes.every(n=>typeof n.layer==='string'&&layerIds.has(n.layer))
+}
+function validGraphResult(r){
+  const has=(k)=>Object.hasOwn(r,k)
+  if(!has('dataflow')&&!has('hierarchy'))return true
+  if(has('dataflow')&&!validDataflow(r.dataflow))return false
+  if(has('hierarchy')&&!validHierarchy(r.hierarchy))return false
+  return true
+}
 const statuses=['可生成预设','部分生成','人工实现','缺数值','待确认']
 function validPreset(kind,p,fields){
   const integer=(n,min=0)=>Number.isSafeInteger(n)&&n>=min
@@ -191,11 +227,12 @@ function strictItem(i){
       (!i.candidate.ready||complete(i)))&&(i.status!=='可生成预设'||complete(i))
 }
 export function safeResult(r){
-  if(!plain(r)||!str(r.id)||!['items','flow','analysis'].some(k=>Object.hasOwn(r,k))||
+  if(!plain(r)||!str(r.id)||!['items','flow','analysis','dataflow','hierarchy'].some(k=>Object.hasOwn(r,k))||
     (Object.hasOwn(r,'items')&&(!Array.isArray(r.items)||!r.items.every(strictItem)||!unique(r.items)))||
     (Object.hasOwn(r,'flow')&&!validFlow(r.flow))||
     (Object.hasOwn(r,'analysis')&&(!str(r.issueId)||!str(r.analysis)))||
-    ((r.items?.length||r.flow)&&!(typeof r.designDigest==='string'&&/^[a-f0-9]{64}$/.test(r.designDigest))))throw Error('AI 返回格式无效，请检查文档摘要、来源、状态和预设必需字段。')
+    !validGraphResult(r)||
+    ((r.items?.length||r.flow||r.dataflow||r.hierarchy)&&!(typeof r.designDigest==='string'&&/^[a-f0-9]{64}$/.test(r.designDigest))))throw Error('AI 返回格式无效，请检查文档摘要、来源、状态和预设必需字段。')
   return r
 }
 export async function designDigest(w){
@@ -220,7 +257,7 @@ export function batchLabel(batch,index){
   const pad=n=>String(n).padStart(2,'0')
   const title=date&&Number.isFinite(date.getTime())?
     pad(date.getMonth()+1)+'-'+pad(date.getDate())+' '+pad(date.getHours())+':'+pad(date.getMinutes()):'批次 '+(index+1)
-  return title+' · '+(batch.items?batch.items.length+' 项':batch.flow?'流程图':'问题分析')
+  return title+' · '+(batch.items?batch.items.length+' 项':batch.flow?'流程图':batch.dataflow?'数据流网络':batch.hierarchy?'结构分层网络':'问题分析')
 }
 export function checkIssues(issues){
   const value={version:1,issues}

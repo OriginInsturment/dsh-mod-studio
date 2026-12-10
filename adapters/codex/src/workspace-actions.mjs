@@ -51,7 +51,7 @@ export async function receiveAI(root,args) {
   const batch=args.batch
   bounded(batch)
   design.safeResult(batch)
-  if(batch.items?.length||batch.flow){
+  if(batch.items?.length||batch.flow||batch.dataflow||batch.hierarchy){
     const workspace=await readRecord(root,'design','workspace')||{docs:[]}
     await design.assertCurrent(workspace,batch)
   }
