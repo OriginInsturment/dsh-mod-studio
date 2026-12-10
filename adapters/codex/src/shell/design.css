@@ -9,3 +9,67 @@
 .term-page .ct-detail{display:flex;flex-direction:column;gap:13px;padding:20px;min-width:0}
 @container (max-width:950px){.term-page .ct-split{grid-template-columns:minmax(0,1fr)}}
 @container (max-width:600px){.term-page .dd-term-head{display:none}.term-page .ct-term{grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:12px}.term-page .ct-term span{grid-column:auto}}
+
+/* External document reference dialog: stacked fields with a readable path. */
+.dd-external{display:flex;flex-direction:column;gap:10px;min-width:min(560px,84vw);padding:4px}
+.dd-external label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mu)}
+.dd-external .ms2-input,.dd-external .ms2-select{width:100%;height:34px}
+.dd-external .ms2-hint{margin:0}
+
+/* External reference picker: drop zone, folder list and multi-select files. */
+.dd-external{display:flex;flex-direction:column;gap:12px;min-width:min(640px,86vw);max-height:min(76vh,760px);overflow:auto;padding:4px}
+.dd-drop{display:flex;flex-direction:column;align-items:center;gap:4px;padding:18px;border:2px dashed var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);cursor:pointer;text-align:center}
+.dd-drop.on,.dd-drop:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary)}
+.dd-drop b{font-size:14px;color:var(--dsw-alias-label-primary)}
+.dd-picker{display:flex;flex-direction:column;gap:8px;min-height:120px}
+.dd-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dd-files{display:flex;flex-direction:column;gap:2px;max-height:280px;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:9px;padding:4px;background:var(--dsw-alias-bg-layer-1)}
+.dd-dir{display:flex;align-items:center;gap:7px;height:32px;padding:0 9px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer;text-align:left}
+.dd-dir:hover{background:var(--dsw-alias-bg-layer-2)}
+.dd-file{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--dsw-alias-label-primary)}
+.dd-file:hover,.dd-file.on{background:var(--dsw-alias-bg-layer-2)}
+.dd-file span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dd-file small{color:var(--dsw-alias-label-secondary);font-size:11.5px;white-space:nowrap}
+.dd-manual summary{cursor:pointer;font-size:12.5px;color:var(--dsw-alias-label-secondary)}
+.dd-manual .cs-row{margin-top:8px}
+
+/* Mechanism parsing: parsed sections, symbol counts and a skeleton preview. */
+.dd-mech{display:flex;flex-direction:column;gap:10px;min-width:min(760px,90vw);max-height:min(80vh,820px);overflow:auto;padding:4px}
+.dd-mech-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dd-mech-tools>div{display:flex;flex-direction:column;gap:2px}
+.dd-mech-list{display:flex;flex-direction:column;gap:6px}
+.dd-mech-row{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.dd-mech-row.on{border-color:var(--dsw-alias-brand-primary)}
+.dd-mech-head{display:grid;grid-template-columns:auto minmax(120px,1.2fr) minmax(0,1fr) minmax(0,.8fr) auto;align-items:center;gap:10px;cursor:pointer;font-size:13px;color:var(--dsw-alias-label-primary)}
+.dd-mech-name{display:flex;flex-direction:column;gap:1px;min-width:0;overflow:hidden}
+.dd-mech-name small{font-size:11px;color:var(--dsw-alias-label-secondary)}
+.dd-mech-src,.dd-mech-symbols{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.dd-mech-saved{padding:1px 7px;border:1px solid currentColor;border-radius:999px;font-size:11px;color:var(--dsw-alias-brand-primary);white-space:nowrap}
+.dd-mech-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.dd-mech-excerpt{margin:0;padding:10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);font-size:12px;white-space:pre-wrap;max-height:220px;overflow:auto}
+.dd-mech-skeleton{display:flex;flex-direction:column;gap:10px;min-width:min(760px,90vw)}
+.dd-mech-skeleton .dd-row{flex-wrap:wrap;gap:8px}
+.dd-mech-plan{display:flex;flex-direction:column;gap:4px}
+.dd-mech-plan code{font-size:12px;color:var(--dsw-alias-label-primary)}
+.dd-mech-code{margin:0;padding:12px;border-radius:10px;background:var(--dsw-alias-bg-layer-2);font-size:12px;line-height:1.5;white-space:pre;max-height:46vh;overflow:auto}
+@media (max-width:720px){.dd-mech-head{grid-template-columns:auto minmax(0,1fr) auto}.dd-mech-src{display:none}}
+
+/* Concept reference: readable parsed brief instead of a raw JSON dump. */
+.dd-concept{display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:var(--dsw-alias-bg-layer-1)}
+.dd-concept-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.dd-concept-head b{font-size:15px;color:var(--dsw-alias-label-primary)}
+.dd-concept-meta{font-size:11.5px;color:var(--dsw-alias-label-secondary)}
+.dd-concept-section{display:flex;flex-direction:column;gap:5px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1)}
+.dd-concept-section h5{margin:0;font-size:12.5px;font-weight:600;color:var(--dsw-alias-label-secondary)}
+.dd-concept-section p{margin:0;font-size:13px;line-height:1.55;color:var(--dsw-alias-label-primary)}
+.dd-concept-section ol{margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}
+.dd-concept-item{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--dsw-alias-label-primary)}
+.dd-concept-item b{font-weight:600}
+.dd-concept-item small{font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.dd-concept-line{font-size:13px;line-height:1.55;color:var(--dsw-alias-label-primary)}
+.dd-concept-tags{display:flex;flex-wrap:wrap;gap:6px}
+.dd-concept-tags code{padding:2px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);font-size:12px}
+.dd-concept-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dd-concept-text pre{margin:0;padding:10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);font-size:12px;line-height:1.55;white-space:pre-wrap;max-height:320px;overflow:auto}
+.dd-concept-json summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.dd-concept-json pre{margin:6px 0 0;padding:10px;border-radius:8px;background:var(--dsw-alias-bg-layer-2);font-size:11.5px;white-space:pre-wrap;max-height:260px;overflow:auto}

@@ -10,10 +10,66 @@ import { createLocalData } from './local-data.mjs'
 import { writeFile, rename, readFile, lstat, realpath, readdir, stat, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
+import { extractDocxText, decodeText } from '../../../docx.js'
 
 const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'])
 const frameNames = new Set(['attack', 'skill', 'power', 'ancient', 'quest', 'default', 'banner', 'ancient-banner', 'card-default', 'power-default','border-attack','border-skill','border-power','plaque','energy'])
 const MAX_IMAGE = 8 * 1024 * 1024
+const EXTERNAL_DOC_LIMIT = 20 * 1024 * 1024
+// Design documents are not only Markdown: Word files, plain text and text files
+// that carry C#/pseudocode describe the same mechanism layer.
+const DOC_FORMATS = new Set(['md', 'markdown', 'txt', 'text', 'rst', 'adoc', 'docx', 'pdf', 'cs', 'gd', 'py', 'js', 'ts', 'lua', 'java', 'cpp', 'h', 'json', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'sh', 'ps1', 'xml', 'csv'])
+const DOC_PATTERN = /\.(?:md|markdown|txt|text|rst|adoc|docx|pdf|cs|gd|py|js|ts|lua|java|cpp|h|json|yaml|yml|toml|ini|cfg|sh|ps1|xml|csv)$/i
+
+function externalDocumentPath(value) {
+  if (typeof value !== 'string' || !path.isAbsolute(value)) throw new Error('请输入外部文档的绝对路径。')
+  const absolute = path.resolve(value)
+  if (!DOC_PATTERN.test(absolute)) throw new Error('仅支持 Markdown、文本、DOCX、PDF，以及含代码或伪代码的文本文件。')
+  return absolute
+}
+
+// External references are explicit, user-picked local files: Design docs absorb
+// Markdown/text/DOCX bodies, PDFs only register a source reference.
+async function readExternalDocument(input) {
+  const absolute = externalDocumentPath(input?.path)
+  const info = await stat(absolute).catch(() => null)
+  if (!info?.isFile()) throw new Error('文件不存在或不是普通文件：' + absolute)
+  if (info.size > EXTERNAL_DOC_LIMIT) throw new Error('文档超过 20 MiB。')
+  const format = path.extname(absolute).slice(1).toLowerCase()
+  const name = path.basename(absolute)
+  if (format === 'pdf') return { ok: true, text: '', unsupported: true, format, name, path: absolute, size: info.size }
+  if (format === 'docx') {
+    const text = String(extractDocxText(await readFile(absolute)) || '')
+    if (!text.trim()) throw new Error('DOCX 正文为空。')
+    return { ok: true, text: text.slice(0, 200000), format, name, path: absolute, size: info.size }
+  }
+  const text = decodeText(await readFile(absolute))
+  return { ok: true, text: text.slice(0, 200000), format, name, path: absolute, size: info.size }
+}
+
+function externalFormat(name) {
+  const format = path.extname(String(name || '')).slice(1).toLowerCase()
+  if (!DOC_FORMATS.has(format)) throw new Error('仅支持 Markdown、文本、DOCX、PDF，以及含代码或伪代码的文本文件。')
+  return format
+}
+
+// Dragged files arrive as bytes (the browser does not expose their path): absorb
+// them into document text just like a picked file, without a source path.
+async function readExternalBuffer(input) {
+  const name = path.basename(String(input?.name || 'document'))
+  const format = externalFormat(name)
+  const raw = String(input?.dataBase64 || '')
+  const buffer = Buffer.from(raw, 'base64')
+  if (!buffer.length) throw new Error('文件内容为空。')
+  if (buffer.length > EXTERNAL_DOC_LIMIT) throw new Error('文档超过 20 MiB。')
+  if (format === 'pdf') return { ok: true, text: '', unsupported: true, format, name, size: buffer.length }
+  if (format === 'docx') {
+    const text = String(extractDocxText(buffer) || '')
+    if (!text.trim()) throw new Error('DOCX 正文为空。')
+    return { ok: true, text: text.slice(0, 200000), format, name, size: buffer.length }
+  }
+  return { ok: true, text: decodeText(buffer).slice(0, 200000), format, name, size: buffer.length }
+}
 
 function within(root, candidate) {
   const relative = path.relative(root, candidate)
@@ -218,6 +274,27 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }
     return { path: folder, entries, crumbs, roots: await sourceRoots(), truncated: false }
   }
+  // External reference picker: list any user-picked folder with the supported
+  // document files alongside its subdirectories.
+  async function listExternalFiles(input) {
+    const folder = await browseDirectory(input)
+    const entries = []
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const target = path.join(folder, entry.name)
+      if (entry.isDirectory()) { entries.push({ name: entry.name, path: target, kind: 'dir' }); continue }
+      if (!entry.isFile() || !DOC_PATTERN.test(entry.name)) continue
+      const info = await stat(target).catch(() => null)
+      if (!info) continue
+      entries.push({ name: entry.name, path: target, kind: 'file', format: path.extname(entry.name).slice(1).toLowerCase(), size: info.size })
+    }
+    entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name, 'zh-CN') : a.kind === 'dir' ? -1 : 1)
+    const crumbs = []
+    for (let current = folder; ; current = path.dirname(current)) {
+      crumbs.unshift({ name: path.basename(current) || current, path: current })
+      if (path.dirname(current) === current) break
+    }
+    return { path: folder, entries, crumbs, roots: await sourceRoots(), truncated: false }
+  }
   async function guardDocument(input) {
     const current = await state()
     const target = path.isAbsolute(input) ? input : path.resolve(current.root || workspaceRoot, input)
@@ -254,13 +331,16 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (typeof action !== 'string' || !payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid studio action or payload.')
     const args = { ...payload, action }
     await guardStudioStorage()
+    if (action === 'read-external-doc') return { status: 200, body: await readExternalDocument(args) }
+    if (action === 'external-list') return { status: 200, body: { ok: true, ...(await listExternalFiles(args.path)) } }
+    if (action === 'import-external-buffer') return { status: 200, body: await readExternalBuffer(args) }
     if (action === 'startup-issue') return { status: 200, body: { ok: true, issue: startupIssue } }
     if (action === 'recent-list' || action === 'recent-forget') {
       const entries = action === 'recent-list' ? await local.recent.list() : await local.recent.forget(args.root)
       return { status: 200, body: { ok: true, recent: await availability(entries) } }
     }
     let buildInfo={}
-    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','delete-character', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
+    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','delete-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
     if (scopedActions.has(action) || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
@@ -358,7 +438,16 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (action === 'set-project') args.root = await projectPath(args.root)
     if (action === 'create-project') await guardCreate(args)
     if (action === 'source-configure') args.path = args.path ? await sourcePath(args.path) : ''
-    if (['read-doc', 'read-external-doc', 'parse-design', 'parse-concept', 'save-concept'].includes(action) && args.path) {
+    const externalConcept = ['parse-concept', 'save-concept'].includes(action) && args.external === true && !!args.path
+    if (externalConcept) {
+      const absolute = externalDocumentPath(args.path)
+      if (/\.pdf$/i.test(absolute)) throw new Error('PDF 概念文档请先转为 DOCX 或 Markdown。')
+      const info = await stat(absolute).catch(() => null)
+      if (!info?.isFile()) throw new Error('文件不存在或不是普通文件：' + absolute)
+      if (info.size > EXTERNAL_DOC_LIMIT) throw new Error('文档超过 20 MiB。')
+      args.path = absolute
+    }
+    if (['read-doc', 'parse-design', 'parse-concept', 'save-concept', 'parse-mechanisms'].includes(action) && args.path && !externalConcept) {
       const checked = await guardDocument(args.path)
       if (action === 'read-doc') {
         const current = await state()

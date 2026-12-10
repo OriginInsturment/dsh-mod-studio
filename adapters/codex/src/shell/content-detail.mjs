@@ -29,6 +29,7 @@ export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,toggle,detailR
   const {item,code,draft,conflict}=row
   const {tab,drafts,state:{project},contentTools:tools,t}=ctx
   const [remove,confirm]=useState(false)
+  const [del,setDel]=useState(null),[busy,lock]=useState(false),[message,say]=useState(''),[references,setReferences]=useState([])
   const pool=row.poolNames?row.poolNames[0]:poolOf(ctx,item)
   const excluded=row.excludedLabels?.length?'从 '+row.excludedLabels.join('、')+' 排除':''
   const membership=[row.poolLabels?.join('、')||pool,excluded].filter(Boolean).join('；')
@@ -51,6 +52,24 @@ export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,toggle,detailR
   const group=(title,...children)=>h('div',{className:'dsec'},h('h5',null,title),...children)
   const locked=draft&&protectedMembers(ctx).has(draft.uid)
   const preview=()=>ctx.openPreview({file:row.file})
+  const codeOwned=!!code?.file&&code.isGenerated!==false
+  async function deleteCard(){
+    if(busy||!del)return
+    const preset=!!del.preset&&!!draft
+    const useCode=!!del.code&&!!code?.file
+    if(!preset&&!useCode)return
+    if(typeof ctx.deleteCard!=='function'){say('创作台客户端尚未更新，请刷新页面后再删除。');return}
+    lock(true)
+    try{
+      const result=await ctx.deleteCard(item.className,{preset,code:useCode})
+      if(!result)return
+      const removedFiles=result.removed?.files||[]
+      const conflicts=result.report?.conflicts?.length||0
+      setReferences(result.references||[])
+      say('已删除'+(result.removed?.preset?'预设':'')+(result.removed?.preset&&removedFiles.length?'与':'')+(removedFiles.length?removedFiles.length+' 个代码文件':'')+(conflicts?'；'+conflicts+' 个文件有改动，未删除，请在预览中核对':'')+'。')
+      setDel(null)
+    }catch(error){say(error.message)}finally{lock(false)}
+  }
   return h('aside',{className:'dp ct-evidence',tabIndex:-1,ref:detailRef,'aria-label':'条目详情'},
     btn('↑ 返回列表',goBack,'tiny ct-listBack'),
     h(Fragment,null,
@@ -87,6 +106,19 @@ export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,toggle,detailR
       draft&&btn('复制',()=>edit(draft,'copy')),
       code?.file&&btn(ctx.editor?.label||'打开文件',()=>ctx.openFile(code.file)),
       btn('交给 AI',()=>ctx.openAI(['请结合当前工程检查并完善',item.title,item.className,code?.file,original&&excerpt].filter(Boolean).join('\n'))),
-      btn('预览并写入',preview),draft&&btn('删除预设',()=>confirm(true),'danger',{disabled:locked,title:locked?'请先保存或取消未完成的草稿。':''})),
-    remove&&!locked&&box('确认移除此预设？',hint('写入前请检查预览中的文件变更。'),bar(btn('取消',()=>confirm(false)),btn('确认移除',()=>ctx.updateDrafts(prev=>({...prev,[tab]:prev[tab].filter(x=>x.uid!==draft.uid)})),'danger'))))
+      btn('预览并写入',preview),
+      draft&&tab!=='cards'&&btn('删除预设',()=>confirm(true),'danger',{disabled:locked,title:locked?'请先保存或取消未完成的草稿。':''}),
+      (draft||code)&&tab==='cards'&&btn('删除卡牌…',()=>{say('');setReferences([]);setDel({preset:!!draft,code:!!code?.file&&codeOwned})},'danger')),
+    message&&hint(message),
+    ...references.map(entry=>hint('仍被引用：'+entry.file+':'+entry.line+' · '+entry.name)),
+    del&&tab==='cards'&&h('div',{className:'ct-shade'},h('div',{role:'dialog','aria-modal':true,'aria-label':'删除卡牌',className:'cs-box ct-box'},
+      h('h3',null,'删除卡牌 · '+(item.title||item.className)),
+      hint('删除预设只从创作台移除这份预设；删除代码会移除创作台生成的 .cs 文件。两层可以一起删，也可以只删其中一层。'),
+      h('label',{className:'dd-check'},h('input',{type:'checkbox',checked:!!del.preset,disabled:busy||!draft,onChange:e=>setDel({...del,preset:e.target.checked})}),'删除预设'+(draft?'':'（没有预设）')),
+      h('label',{className:'dd-check'},h('input',{type:'checkbox',checked:!!del.code,disabled:busy||!code?.file||!codeOwned,onChange:e=>setDel({...del,code:e.target.checked})}),'删除代码'+(code?.file?' · '+code.file:'（没有代码）')),
+      code?.file&&!codeOwned&&hint('这份代码不是创作台生成的，创作台不会删除它；请在编辑器中手工处理。'),
+      draft&&locked&&hint('这份预设正在编辑，删除预设前请先保存或取消草稿。'),
+      h('div',{className:'cs-row'},h('button',{type:'button',className:'btn sm',disabled:busy,onClick:()=>setDel(null)},'取消'),h('span',{className:'sp'}),
+        h('button',{type:'button',className:'btn sm danger',disabled:busy||(!del.preset&&!del.code)||(del.preset&&locked),onClick:deleteCard},busy?'正在删除…':'确认删除'))))
+    ,remove&&!locked&&box('确认移除此预设？',hint('写入前请检查预览中的文件变更。'),bar(btn('取消',()=>confirm(false)),btn('确认移除',()=>ctx.updateDrafts(prev=>({...prev,[tab]:prev[tab].filter(x=>x.uid!==draft.uid)})),'danger'))))
 }
