@@ -1,4 +1,4 @@
-import {Fragment,useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {Fragment,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {fileKey} from './model.mjs'
 import {titles} from './content-model.mjs'
@@ -16,6 +16,32 @@ import {beginForm,commitPreset,baselineChanged} from './content-form.mjs'
 import {currentDesign} from './design-model.mjs'
 
 const bufferId=(kind,x)=>JSON.stringify([kind,x.uid])
+// Read-through cache for project-level reads that every tab switch used to repeat.
+const sharedReads=new Map()
+// Card tiles are heavy (frame, art, fit-text measurement). Mount the real card only
+// when it is about to enter the viewport so a large library stays responsive.
+// Remember cards that were already shown so returning to the library does not
+// flash skeletons over content the browser has already loaded.
+const revealedCards=new Set()
+function cardKey(card){return [card?.uid,card?.className,card?.file].filter(Boolean).join('|')}
+function LazyGameCard({tools,t,card,up,keywordIndex}){
+  const id=cardKey(card)
+  const ref=useRef(null),[shown,setShown]=useState(()=>revealedCards.has(id))
+  useEffect(()=>{
+    if(shown)return
+    const el=ref.current
+    if(!el)return
+    if(typeof IntersectionObserver!=='function'){revealedCards.add(id);setShown(true);return}
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(entry=>entry.isIntersecting)){revealedCards.add(id);setShown(true);observer.disconnect()}
+    },{rootMargin:'480px 0px'})
+    observer.observe(el)
+    return()=>observer.disconnect()
+  },[id,shown])
+  return h('div',{ref,className:'ct-cardSlot'},shown
+    ?h(tools.GameCard,{t,card,size:'small',upgraded:up,keywordIndex,showStatus:false})
+    :h('div',{className:'ct-cardSkeleton','aria-hidden':true}))
+}
 function Editing({ctx,form,props,keywordIndex,close,copy}){
   const {tab,edits}=ctx
   const [difference,compare]=useState(''),accept=useRef()
@@ -92,7 +118,8 @@ function Library(ctx){
   const original=ctx.legacy(),props=original.props
   const target=focus.file||focus.id||ctx.focusFile
   const [filters,filter]=useState(()=>target?{}:view.filters||{})
-  const {rows,visible,counts,groups,typeKey,directory}=catalog(ctx,filters)
+  const catalogData=useMemo(()=>catalog(ctx,filters),[ctx.state,ctx.drafts,ctx.tab,filters,ctx.pending])
+  const {rows,visible,counts,groups,typeKey,directory}=catalogData
   const ready=!edits||edits.loaded
   const buffers=(edits?.list()||[]).filter(x=>x.kind===tab)
   const [mode,setMode]=useState(focus.pool&&pools[tab]?'pools':'library')
@@ -113,8 +140,19 @@ function Library(ctx){
   useEffect(()=>{
     let live=true
     if(ctx.api&&root){
-      ctx.api('locale-coverage',{projectRoot:root}).then(r=>{if(live)language(r.languages||[])}).catch(()=>{})
-      ctx.api('project-record-read',{projectRoot:root,kind:'design',name:'workspace'}).then(r=>{if(live)design(currentDesign(r.value))}).catch(()=>{})
+      const localeKey='locale|'+root,designKey='design|'+root
+      if(sharedReads.has(localeKey))language(sharedReads.get(localeKey))
+      if(sharedReads.has(designKey))design(sharedReads.get(designKey))
+      ctx.api('locale-coverage',{projectRoot:root}).then(r=>{
+        const languages=r.languages||[]
+        sharedReads.set(localeKey,languages)
+        if(live)language(languages)
+      }).catch(()=>{})
+      ctx.api('project-record-read',{projectRoot:root,kind:'design',name:'workspace'}).then(r=>{
+        const value=currentDesign(r.value)
+        sharedReads.set(designKey,value)
+        if(live)design(value)
+      }).catch(()=>{})
     }
     return ()=>{live=false}
   },[root,project])
@@ -190,7 +228,7 @@ function Library(ctx){
           const attrs={type:'button',className:'ct-tile '+(cards?'gc '+({Attack:'atk',Skill:'skl',Power:'pow'}[x.type]||'other'):tab==='events'?'er':'tl')+(selected===row?' on':''),key:row.id,'data-id':row.id,'aria-pressed':selected===row,'data-type':x.type,'data-conflict':row.conflict||undefined,onClick:e=>choose(row,e)}
           if(cards)return h('button',{...attrs,'aria-label':[x.title||x.className,meta(ctx,x),source(row)].filter(Boolean).join(' · ')},
             h('span',{className:'ct-cardSource','aria-hidden':true},source(row)),
-            h(tools.GameCard,{t,card:x,size:'small',upgraded:up,keywordIndex,showStatus:false}))
+            h(LazyGameCard,{tools,t,card:x,up,keywordIndex}))
           const name=x.title||x.className
           if(tab==='events')return h('button',attrs,h(Badge,{ctx,item:x,variant:'ico'}),
             h('div',null,h('b',null,name),h('small',null,meta(ctx,x))),

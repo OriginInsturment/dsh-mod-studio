@@ -155,3 +155,11 @@
   .cs-character .ms2-charEmpty { padding-block: 32px; }
   .cs-character .ms2-charStats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Starter entries show the real card/relic art and jump to the content library. */
+.cs-starterIcon{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:42px;height:56px;padding:0;border:1px solid var(--line);border-radius:9px;background:var(--panel2);overflow:hidden;cursor:pointer;transition:border-color .14s,transform .14s}
+.cs-starterIcon.relic{width:42px;height:42px;border-radius:9px}
+.cs-starterIcon:hover{border-color:var(--ac);transform:translateY(-1px)}
+.cs-starterIcon:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.cs-starterIcon img{width:100%;height:100%;object-fit:cover;display:block}
+.cs-starterIcon .th,.cs-starterIcon .th.r{width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:0;background:transparent}

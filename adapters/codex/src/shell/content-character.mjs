@@ -17,8 +17,11 @@ function Starters({ctx,hero,rows,kind,editable}){
        const code=ctx.state.project[kind]?.find(x=>x.className===name),item=draft||code
        const type=ctx.contentTools.TYPE_LABEL?.[item?.type]||item?.type
        const rarity=ctx.contentTools.RARITY_LABEL?.[item?.rarity]||item?.rarity
+       const art=cards?(draft?.image||code?.image||code?.portrait||''):(draft?.icon||code?.icon||draft?.image||code?.image||'')
+       const jump=()=>ctx.navigate(cards?'cards':'relics',draft?.uid?{id:draft.uid}:{file:code?.file})
+       const visual=art?h('img',{src:ctx.contentTools.assetUrl(art),alt:'',loading:'lazy',decoding:'async',onError:e=>{e.currentTarget.hidden=true}}):h('span',{className:cards?'th':'th r'},cards?type?.slice(0,1)||'牌':'遗')
        return h('div',{className:'dk',key:draft?.uid||name},
-         h('span',{className:cards?'th':'th r'},cards?type?.slice(0,1)||'牌':'遗'),
+         h('button',{type:'button',className:'cs-starterIcon'+(cards?'':' relic'),title:'在'+(cards?'卡牌库':'遗物库')+'中查看',onClick:jump,'aria-label':'查看'+(item?.title||name)},visual),
          h('div',{className:'nm'},h('b',null,item?.title||name),h('small',null,[type,rarity,draft?'预设':'来自代码 · 只读'].filter(Boolean).join(' · '),
            !editable?h('small',null,'先基于该角色创建预设'):!draft&&h('small',null,'先在'+(cards?'卡牌':'遗物')+'库导入为预设'),
            draft&&!code&&h('span',{className:'df'},'新增，未写入'))),
