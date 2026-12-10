@@ -1,5 +1,6 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {box,row,space,hint,btn,stamp,request,compareSaved} from './design-ui.mjs'
+import {ArchifyView} from './design-archify.mjs'
 import {studioElement as h} from '../client-bridge.mjs'
 import {currentDesign,designDigest,extractable} from './design-model.mjs'
 
@@ -219,6 +220,7 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
   const cacheKey=kind==='hierarchy'?'hierarchy':'dataflow'
   const latest=(history||[]).find(batch=>batch&&batch[cacheKey])
   const [selected,setSelected]=useState(null)
+  const [mode,setMode]=useState('native')
   const [busy,lock]=useState(false)
   const graph=useMemo(()=>sanitizeGraph(latest?.[cacheKey],kind),[latest?.[cacheKey],kind])
   useEffect(()=>{setSelected(null)},[latest?.id,kind])
@@ -255,6 +257,7 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
   const header=box('dd-net-head',
     h('div',null,h('h2',null,label),h('p',null,kind==='hierarchy'?'按层展示真实类型与依赖：上层调用下层，边表示依赖或调用。':'按回合阶段展示事件、资源与结算：边表示触发、消费、写入或读取。')),
     space(),
+    box('dd-net-view',btn('自绘视图',()=>setMode('native'),mode==='native'),btn('Archify 视图',()=>setMode('archify'),mode==='archify')),
     graph&&h('span',{className:'dd-net-cache'},'AI 生成 · 缓存于 '+(latest.savedAt?stamp(latest.savedAt):'本次会话')),
     btn('刷新结果',()=>refreshAI?.(),false,busy),
     btn(graph?'重新生成':'生成'+label,generate,true,busy))
@@ -265,6 +268,7 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
       h('p',null,'点击「生成'+label+'」会把当前工程、设计文档、逻辑结构参考和已解析机制交给 AI；AI 写回后缓存在本工程，直到下一次重新生成。'),
       box('dd-net-emptyActions',btn('刷新结果',()=>refreshAI?.(),false,busy),btn('生成'+label,generate,true,busy)),
       hint('缓存保存在工程的 AI 结果记录里，刷新页面或重开工程仍会显示；设计或代码变化不会自动清除，需要手动重新生成。')))
+  if(mode==='archify')return box('dd-network',header,h(ArchifyView,{ctx,kind,source:graph,title:label}))
   return box('dd-network',header,
     box('dd-net-body',
       box('dd-net-main',

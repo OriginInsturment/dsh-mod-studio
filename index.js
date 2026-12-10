@@ -16,6 +16,7 @@ import crypto from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
 import {
   EFFECT_ACTION_LABELS,
   describeEffect,
@@ -109,6 +110,123 @@ const FRAMES_DIR = fileURLToPath(new URL('./assets/frames/', import.meta.url))
 const FRAME_TYPES = new Set(['attack', 'skill', 'power', 'ancient', 'quest', 'default', 'banner', 'ancient-banner', 'card-default', 'power-default'])
 const TRANSLATION_CACHE = path.join(HOME, 'translation-cache.json')
 const execFileAsync = promisify(execFile)
+
+// ---------------------------------------------------------------------------
+// Archify bridge (experimental)
+//
+// Archify is a Skill-only DSH plugin, not a service. The studio resolves its
+// installed CLI from the DSH profile and renders a candidate JSON into a
+// standalone HTML that the panel embeds in a sandboxed iframe.
+// ---------------------------------------------------------------------------
+const ARCHIFY_PACKAGE = '@tt-a1i/archify-dsh'
+const ARCHIFY_TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall'])
+const ARCHIFY_LIMIT = 3 * 1024 * 1024
+
+async function archifyProfileCandidates() {
+  const dirs = []
+  const add = (dir) => {
+    if (!dir) return
+    const resolved = path.resolve(String(dir))
+    if (!dirs.includes(resolved)) dirs.push(resolved)
+  }
+  add(process.env.DSH_PROFILE_DIR)
+  const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  const profile = String(process.env.DSH_PROFILE || '').trim()
+  if (profile) add(path.join(home, 'profiles', profile))
+  add(path.join(home, 'profiles', 'desktop'))
+  add(path.join(home, 'profiles', 'web'))
+  try {
+    const entries = await fs.readdir(path.join(home, 'profiles'), { withFileTypes: true })
+    for (const entry of entries) if (entry.isDirectory()) add(path.join(home, 'profiles', entry.name))
+  } catch { /* no profiles directory is fine */ }
+  return dirs
+}
+
+async function resolveArchify() {
+  const checked = await archifyProfileCandidates()
+  const profile = String(process.env.DSH_PROFILE || '').trim()
+  for (const profileDir of checked) {
+    try {
+      const requireFromProfile = createRequire(path.join(profileDir, 'package.json'))
+      const manifestPath = requireFromProfile.resolve(`${ARCHIFY_PACKAGE}/package.json`)
+      const packageDir = path.dirname(manifestPath)
+      const cli = path.join(packageDir, 'skills', 'archify', 'bin', 'archify.mjs')
+      await fs.access(cli)
+      const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'))
+      let skillVersion = ''
+      try {
+        skillVersion = JSON.parse(await fs.readFile(path.join(packageDir, 'skills', 'archify', 'package.json'), 'utf8')).version || ''
+      } catch { /* optional */ }
+      return {
+        available: true,
+        profileDir,
+        packageDir,
+        cli,
+        version: String(manifest.version || ''),
+        skillVersion: String(skillVersion || ''),
+        installHint: `dsh plugin --profile ${profile || 'desktop'} add ${ARCHIFY_PACKAGE}@1.2.0`,
+      }
+    } catch { /* try the next profile */ }
+  }
+  return {
+    available: false,
+    reason: `当前 DSH profile 未找到 ${ARCHIFY_PACKAGE}。`,
+    installHint: `dsh plugin --profile ${profile || 'desktop'} add ${ARCHIFY_PACKAGE}@1.2.0`,
+    checked: checked.map((dir) => path.basename(dir)),
+  }
+}
+
+async function archifyStatusInfo() {
+  return resolveArchify()
+}
+
+async function archifyRenderOne(input = {}) {
+  const info = await resolveArchify()
+  if (!info.available) {
+    throw new StudioError('mod-studio/archify-missing', `该功能依赖 ${ARCHIFY_PACKAGE}；当前未安装。`)
+  }
+  const type = String(input.type || '')
+  if (!ARCHIFY_TYPES.has(type)) throw new StudioError('mod-studio/bad-request', 'Archify 图类型无效。')
+  const candidate = input.candidate
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+    throw new StudioError('mod-studio/bad-request', 'Archify 候选数据无效。')
+  }
+  const json = JSON.stringify(candidate)
+  if (Buffer.byteLength(json, 'utf8') > 2 * 1024 * 1024) {
+    throw new StudioError('mod-studio/bad-request', 'Archify 候选数据超过 2 MiB。')
+  }
+  const outputDir = path.join(HOME, 'archify')
+  await fs.mkdir(outputDir, { recursive: true })
+  const stamp = `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`
+  const inputPath = path.join(outputDir, `candidate-${stamp}.json`)
+  const outputPath = path.join(outputDir, `diagram-${stamp}.html`)
+  await fs.writeFile(inputPath, `${JSON.stringify(candidate, null, 2)}\n`, 'utf8')
+  const node = process.env.DSH_NODE_EXECUTABLE || process.execPath
+  try {
+    await execFileAsync(node, [info.cli, 'render', type, inputPath, outputPath, '--quality', 'standard'], {
+      cwd: outputDir,
+      timeout: 120000,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    })
+  } catch (error) {
+    const detail = String(error.stderr || error.stdout || error.message || '').trim().slice(-1600)
+    throw new StudioError('mod-studio/archify-render-failed', `Archify 渲染失败：${detail || '未知错误'}`)
+  }
+  const html = await fs.readFile(outputPath, 'utf8')
+  if (Buffer.byteLength(html, 'utf8') > ARCHIFY_LIMIT) {
+    throw new StudioError('mod-studio/archify-too-large', 'Archify 产物超过 3 MiB，未返回面板。')
+  }
+  return {
+    html,
+    bytes: Buffer.byteLength(html, 'utf8'),
+    type,
+    generatedAt: new Date().toISOString(),
+    outputPath,
+    archify: { version: info.version, skillVersion: info.skillVersion, profile: path.basename(info.profileDir) },
+  }
+}
 const KEYWORD_LABELS = {
   Exhaust: '消耗',
   Ethereal: '虚无',
@@ -4930,6 +5048,13 @@ export function createStore() {
     }
   }
 
+  async function archifyStatus() {
+    return archifyStatusInfo()
+  }
+
+  async function archifyRender(input = {}) {
+    return archifyRenderOne(input)
+  }
   async function listPools(kind) {
     if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
     const key = kind === 'relics' ? 'relicPools' : kind === 'potions' ? 'potionPools' : 'cardPools'
@@ -5223,7 +5348,7 @@ export function createStore() {
     return { ...result, opened: true, ...summary({ snapshot }) }
   }
 
-  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, conceptText, parseConcept, saveConcept, clearConcept, deleteCharacter, deleteCard, parseMechanismDesign, mechanismPlan, writeMechanism, listPools, createPool, deletePool, compileProject }
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, conceptText, archifyStatus, archifyRender, parseConcept, saveConcept, clearConcept, deleteCharacter, deleteCard, parseMechanismDesign, mechanismPlan, writeMechanism, listPools, createPool, deletePool, compileProject }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -6123,7 +6248,12 @@ export function apply(ctx) {
               const result = await store.compileProject({ timeoutMs: body.timeoutMs })
               return json(200, { ok: true, ...result })
             }
-            if (action === 'concept') {
+            if (action === 'archify-status') {
+              return json(200, { ok: true, ...(await store.archifyStatus()) })
+            }
+            if (action === 'archify-render') {
+              return json(200, { ok: true, ...(await store.archifyRender(body)) })
+            }            if (action === 'concept') {
               const kind = body.kind === 'logic' ? 'logic' : 'concept'
               const value = await store.conceptSnapshot(kind)
               const reference = value ? (kind === 'logic' ? logicReferenceMarkdown(value.brief) : conceptReferenceMarkdown(value.brief)) : ''

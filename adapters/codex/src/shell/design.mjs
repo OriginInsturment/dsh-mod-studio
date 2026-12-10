@@ -7,6 +7,7 @@ import {insertTemplate,ruleTemplates,aiTemplates} from './design-templates.mjs'
 import {Code,Entities} from './design-code.mjs'
 import {Analysis} from './design-analysis.mjs'
 import {MechanismDialog} from './design-mechanism.mjs'
+import {ArchifyView} from './design-archify.mjs'
 
 function differences(list){
   if(list.length<2)return null
@@ -93,7 +94,7 @@ export function ConceptBrief({concept,textOpen,textState,onText}){
     textOpen&&box('dd-concept-text',textState?.error?h('p',{className:'cs-alert'},textState.error):textState?.text==null?hint('正在读取原文…'):h('pre',null,textState.text)),
     h('details',{className:'dd-concept-json'},h('summary',null,'查看解析数据（JSON）'),h('pre',null,JSON.stringify(brief,null,2))))
 }
-export function LogicBrief({concept,textOpen,textState,onText}){
+export function LogicBrief({ctx,concept,textOpen,textState,onText}){
   const brief=concept?.brief||{}
   const layers=brief.layers||[]
   const components=brief.components||[]
@@ -103,11 +104,8 @@ export function LogicBrief({concept,textOpen,textState,onText}){
     if(bucket)bucket.push(component)
   }
   const meta=[concept?.sourceFormat?String(concept.sourceFormat).toUpperCase():'',concept?.revision?'第 '+concept.revision+' 版':'',concept?.textLength!=null?concept.textLength+' 字':'',concept?.updatedAt?'更新 '+stamp(concept.updatedAt):''].filter(Boolean)
-  return box('dd-concept dd-logic',
-    h('div',{className:'dd-concept-head'},h('b',null,concept?.title||brief.title||'逻辑结构设计'),h('span',{className:'dd-concept-meta'},meta.join(' · '))),
-    concept?.sourcePath&&hint('来源：'+concept.sourcePath),
-    concept?.sourceMissing&&hint('来源文件已移动或删除；下面是上次解析的结果。'),
-    concept?.stale&&hint('来源文档已修改；点「刷新参考」重新解析。'),
+  const [view,setView]=useState('brief')
+  const sections=[
     brief.summary&&conceptSection('结构摘要',h('p',null,brief.summary)),
     layers.length>0&&conceptSection('分层与组件',h('div',{className:'dd-logic-layers'},...layers.map(layer=>h('div',{key:layer.id,className:'dd-logic-layer'},
       h('div',{className:'dd-logic-layerHead'},h('b',null,layer.name),h('small',null,(byLayer.get(layer.name)||[]).length+' 个组件')),
@@ -119,15 +117,27 @@ export function LogicBrief({concept,textOpen,textState,onText}){
       h('small',null,[component.layer,component.role].filter(Boolean).join(' · ')),
       (component.dependencies||[]).length>0&&h('small',{className:'dd-logic-deps'},'依赖：'+component.dependencies.join('、'))))),
     (brief.interfaces||[]).length>0&&conceptSection('接口',h('div',{className:'dd-concept-tags'},...brief.interfaces.map(name=>h('code',{key:name},name)))),
-    (brief.stores||[]).length>0&&conceptSection('数据与存储',...brief.stores.map(store=>h('div',{key:store.name,className:'dd-concept-line'},store.name))),
+    (brief.stores||[]).length>0&&conceptSection('数据与存储',...brief.stores.map(entry=>h('div',{key:entry.name,className:'dd-concept-line'},entry.name))),
     (brief.flows||[]).length>0&&conceptSection('调用与数据流',...brief.flows.slice(0,48).map((flow,index)=>h('div',{key:index,className:'dd-logic-flow'},
       h('code',null,flow.from),h('span',null,'→'),h('code',null,flow.to),flow.label&&h('small',null,flow.label)))),
     (brief.warnings||[]).length>0&&conceptSection('解析提示',...brief.warnings.map((warning,index)=>hint(warning))),
+  ]
+  return box('dd-concept dd-logic',
+    h('div',{className:'dd-concept-head'},h('b',null,concept?.title||brief.title||'逻辑结构设计'),h('span',{className:'dd-concept-meta'},meta.join(' · '))),
+    concept?.sourcePath&&hint('来源：'+concept.sourcePath),
+    concept?.sourceMissing&&hint('来源文件已移动或删除；下面是上次解析的结果。'),
+    concept?.stale&&hint('来源文档已修改；点「刷新参考」重新解析。'),
+    h('div',{className:'dd-logic-viewbar'},
+      btn('解析视图',()=>setView('brief'),view==='brief'),
+      btn('Archify 视图',()=>setView('archify'),view==='archify'),
+      space(),hint('Archify 视图依赖 @tt-a1i/archify-dsh；未安装时会显示安装提示。')),
+    view==='archify'
+      ?h(ArchifyView,{ctx,kind:'logic',source:brief,title:concept?.title||brief.title||'逻辑结构图'})
+      :h(Fragment,null,...sections),
     h('div',{className:'dd-concept-actions'},btn(textOpen?'收起原文':'查看解析原文',onText),hint('原文按纯文本显示，是上面分层与依赖的依据。')),
     textOpen&&box('dd-concept-text',textState?.error?h('p',{className:'cs-alert'},textState.error):textState?.text==null?hint('正在读取原文…'):h('pre',null,textState.text)),
     h('details',{className:'dd-concept-json'},h('summary',null,'查看解析数据（JSON）'),h('pre',null,JSON.stringify(brief,null,2))))
-}
-const CONCEPT_KINDS=[
+}const CONCEPT_KINDS=[
   {id:'concept',label:'概念设计文档',short:'概念',hint:'回答“这个角色/机制是什么”：设计理念、体系支柱、核心循环与词条。'},
   {id:'logic',label:'逻辑结构设计文档',short:'逻辑结构',hint:'回答“它在代码里分几层、有哪些组件与调用”：分层、组件、接口与数据流。'},
 ]
@@ -185,7 +195,7 @@ export function Concept({ctx,doc,notify}) {
   return el('panel',h('h3',null,'概念与逻辑结构'),hint('概念设计描述“是什么”，逻辑结构描述“在代码里怎么分层与调用”。两者都只作设计参考，不是验收标准。'),
     box('dd-concept-tabs',...CONCEPT_KINDS.map(entry=>btn(entry.label,()=>switchKind(entry.id),entry.id===kind,false,{key:entry.id,'aria-pressed':entry.id===kind}))),
     hint(current.hint),
-    concept?(kind==='logic'?h(LogicBrief,{concept,textOpen,textState,onText:loadText}):h(ConceptBrief,{concept,textOpen,textState,onText:loadText})):
+    concept?(kind==='logic'?h(LogicBrief,{ctx,concept,textOpen,textState,onText:loadText}):h(ConceptBrief,{concept,textOpen,textState,onText:loadText})):
       hint('还没有'+current.label+'：可以从下面的外部文档引用，或在左侧设计文档点「设为'+current.short+'参考」。'),
     row(
       doc?.sourcePath&&btn('设为'+current.short+'参考',()=>call('save-concept',doc.sourcePath,doc.title,!!doc.external)),
