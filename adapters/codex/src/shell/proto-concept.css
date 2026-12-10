@@ -1,9 +1,9 @@
 /* Concept reference page: segmented kind switch, brief hero, card grid and the logic structure map. */
 .dd-cref{--t0:#7c6bff;--t1:#4d9bff;--t2:#5fd0c0;--t3:#f2b84b;--t4:#ff7aa8;display:flex;flex-direction:column;gap:14px;min-width:0}
 .dd-cref [data-tone="0"]{--tone:var(--t0)}.dd-cref [data-tone="1"]{--tone:var(--t1)}.dd-cref [data-tone="2"]{--tone:var(--t2)}.dd-cref [data-tone="3"]{--tone:var(--t3)}.dd-cref [data-tone="4"]{--tone:var(--t4)}
-.dd-cref-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dd-cref-bar{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
 .dd-cref-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.dd-cref-hint{margin:-4px 2px 0;font-size:12.5px;line-height:1.6;color:var(--mu)}
+.dd-cref-hint{flex:1 1 260px;min-width:0;margin:0;font-size:12px;line-height:1.5;color:var(--mu)}
 
 .dd-seg{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
 .dd-seg-item{display:flex;align-items:center;gap:8px;padding:7px 14px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--mu);font:inherit;font-size:13px;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
@@ -127,23 +127,98 @@
 .dd-cb-flows code{padding:1px 6px;border-radius:5px;background:var(--panel2);font-size:12px}
 .dd-cb .dd-net-canvas{height:min(72vh,680px)}
 
-/* Structure-map additions shared with the network pages. */
+/* Self-drawn structure map shared with the network pages: dot-grid canvas,
+   tinted typed cards, labelled region bands and orthogonal routes. No SVG
+   filters: they repaint on every pan frame and can blank the GPU layer. */
+.dd-net-head{background:linear-gradient(120deg,color-mix(in srgb,var(--ac) 18%,var(--panel)) 0,var(--panel) 60%)!important}
+.dd-net-canvas{position:relative;height:min(66vh,620px);overflow:hidden;border:1px solid var(--line);border-radius:16px;background:var(--bg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 40%,transparent);contain:strict}
+.dd-net-viewport{position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none;user-select:none}
+.dd-net-viewport:active{cursor:grabbing}
+.dd-net-stage{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;backface-visibility:hidden}
+.dd-net-svg{display:block;overflow:visible;color:var(--mu)}
+.dd-net-bg{pointer-events:none}
+.dd-net-dot{fill:color-mix(in srgb,var(--mu) 28%,transparent)}
+.dd-net-band{--tone:var(--t0,#7c6bff)}
+.dd-net-band[data-tone="1"]{--tone:#4d9bff}.dd-net-band[data-tone="2"]{--tone:#5fd0c0}.dd-net-band[data-tone="3"]{--tone:#f2b84b}.dd-net-band[data-tone="4"]{--tone:#ff7aa8}
+.dd-net-bandRect{fill:color-mix(in srgb,var(--tone) 5%,transparent);stroke:color-mix(in srgb,var(--tone) 45%,var(--line));stroke-width:1.2;stroke-dasharray:6 5}
+.dd-net-bandPill{fill:color-mix(in srgb,var(--tone) 18%,var(--panel));stroke:color-mix(in srgb,var(--tone) 50%,transparent)}
+.dd-net-bandLabel{font-size:11.5px;font-weight:600;fill:var(--tx)}
+.dd-net-bandCountPill{fill:var(--panel2);stroke:var(--line)}
+.dd-net-bandCount{font-size:10.5px;fill:var(--mu)}
+.dd-net-laneRect{fill:color-mix(in srgb,var(--panel2) 60%,transparent);stroke:var(--line);stroke-dasharray:6 5}
+.dd-net-laneLabel{font-size:12px;font-weight:600;fill:var(--tx)}
+.dd-net-edge{fill:none;stroke:color-mix(in srgb,var(--mu) 55%,transparent);stroke-width:1.4;stroke-linejoin:round;transition:opacity .15s,stroke .15s}
 .dd-net-edge.dashed{stroke-dasharray:5 4}
-.dd-net-svg.focus .dd-net-edge:not(.hot){opacity:.12}
-.dd-net-node{transition:opacity .16s ease}
-.dd-net-node.dim{opacity:.28}
-.dd-net-node[data-kind=external] .dd-net-nodeRect{stroke-dasharray:4 3}
+.dd-net-edge.hot{stroke:var(--ac);stroke-width:2.2;stroke-dasharray:7 5;animation:dd-net-flow .9s linear infinite}
+.dd-net-svg.focus .dd-net-edge:not(.hot){opacity:.1}
+.dd-net-arrowHead{fill:color-mix(in srgb,var(--mu) 70%,transparent)}
+.dd-net-arrowHead.hot{fill:var(--ac)}
+.dd-net-edgeLabel rect{fill:var(--panel);stroke:var(--line)}
+.dd-net-edgeLabel text{font-size:10px;fill:var(--mu)}
+.dd-net-edgeLabel.hot rect{stroke:var(--ac)}
+.dd-net-edgeLabel.hot text{fill:var(--tx)}
+.dd-net-node{cursor:pointer;outline:none;transition:opacity .15s}
+.dd-net-nodeRect{fill:color-mix(in srgb,var(--node) 9%,var(--panel));stroke:color-mix(in srgb,var(--node) 45%,var(--line));stroke-width:1.1;transition:stroke .15s,fill .15s}
+.dd-net-node:hover .dd-net-nodeRect,.dd-net-node:focus-visible .dd-net-nodeRect{stroke:var(--node);stroke-width:1.6}
+.dd-net-node.on .dd-net-nodeRect{fill:color-mix(in srgb,var(--node) 18%,var(--panel));stroke:var(--node);stroke-width:2.2}
+.dd-net-node.dim{opacity:.25}
+.dd-net-node[data-kind=external] .dd-net-nodeRect{stroke-dasharray:4 3;fill:transparent}
+.dd-net-glyphBox{fill:color-mix(in srgb,var(--node) 22%,transparent);stroke:color-mix(in srgb,var(--node) 55%,transparent)}
+.dd-net-glyph{font-size:11px;font-weight:700;fill:var(--node);font-family:ui-monospace,Consolas,monospace}
+.dd-net-nodeTitle{font-size:12px;font-weight:600;fill:var(--tx)}
+.dd-net-nodeKind{font-size:10px;fill:var(--mu)}
+.dd-net-zoom{background:color-mix(in srgb,var(--panel) 92%,transparent)!important;backdrop-filter:none!important;border-color:var(--line)!important}
+.dd-net-zoom .btn{min-width:28px;justify-content:center;padding:3px 8px}
 .dd-net-close{width:22px;height:22px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--mu);cursor:pointer;line-height:1}
 .dd-net-close:hover{color:var(--tx);border-color:var(--ac)}
+.dd-net-side{background:var(--panel)!important;border-color:var(--line)!important;max-height:min(66vh,620px);overflow:auto}
 .dd-net-rel{display:flex;align-items:center;gap:7px}
 .dd-net-rel i{flex:none;width:7px;height:7px;border-radius:2px}
 .dd-net-rel span{flex:1 1 auto;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dd-net-legendItem small{font-size:10.5px;opacity:.7}
 .dd-net-muted{font-style:italic}
-
+@keyframes dd-net-flow{to{stroke-dashoffset:-24}}
+@media (prefers-reduced-motion:reduce){.dd-net-edge.hot{animation:none}}
 @container (max-width:900px){
  .dd-cb-grid{grid-template-columns:minmax(0,1fr)}
  .dd-cb-hero{padding:16px}
  .dd-cb-loop li:after{display:none}
 }
 @media (max-width:900px){.dd-cb-grid{grid-template-columns:minmax(0,1fr)}}
+
+/* Packed layout: lead blocks full width, the remaining cards flow through
+   balanced columns so short and tall cards leave no empty cells. */
+.dd-cb-lead{display:flex;flex-direction:column;gap:12px}
+.dd-cb-flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:12px}
+.dd-cb-flowCol{flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.dd-cb{gap:12px}
+.dd-cb-card{padding:12px 14px;gap:8px}
+.dd-cb-hero{padding:16px 20px;align-items:center}
+.dd-cb-heroText{gap:5px}
+.dd-cb-resources{margin-top:4px;align-items:center;gap:6px}
+.dd-cb-resources span{padding:3px 10px;font-size:12px;border-radius:999px}
+.dd-cb-resources i{width:8px;height:8px;box-shadow:none}
+.dd-cb-resources .dd-cb-resLabel{padding:0;border:0;background:none;font-weight:500;font-size:11.5px;color:var(--mu)}
+.dd-cb-quote{padding:12px 16px;gap:6px}
+.dd-cb-guidance{display:block;padding:0}
+.dd-cb-loop{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.dd-cb-pillars{grid-template-columns:minmax(0,1fr)}
+.dd-cb-terms{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.dd-cb-termsBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dd-cb-termsBar:empty{display:none}
+.dd-cref-ext{padding:10px 14px;gap:0}
+.dd-cref-ext>summary{font-size:12.5px;color:var(--ac);cursor:pointer}
+.dd-cref-ext[open]>summary{margin-bottom:10px}
+.dd-cref-extBody{display:flex;flex-direction:column;gap:10px;width:100%;max-width:880px}
+.dd-cref-empty .dd-cref-extBody{align-items:center;text-align:center}
+.dd-cref-empty .dd-cref-extRow{justify-content:center;width:100%}
+@container (max-width:700px){.dd-cb-stats{width:100%}.dd-cb-stat{flex:1 1 60px;min-width:0}}
+.dd-cb-systems{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px}
+.dd-cb-system p{margin:0;font-size:12.5px;line-height:1.6;color:var(--mu)}
+.dd-cb-system header{justify-content:flex-start}
+.dd-cb-system header small{margin-left:auto}
+/* Columns end on one line: the last card of a shorter column takes the rest. */
+.dd-cb-flowCol>.dd-cb-card:last-child{flex:1 1 auto}
+.dd-cb-loopFoot{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.dd-cb-phases{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto;font-size:11.5px;color:var(--mu)}
+.dd-cb-phases b{padding:2px 9px;border:1px solid color-mix(in srgb,var(--ac) 40%,var(--line));border-radius:999px;background:color-mix(in srgb,var(--ac) 10%,transparent);font-weight:500;font-size:11.5px;color:var(--tx)}

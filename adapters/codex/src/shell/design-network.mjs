@@ -1,6 +1,5 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {box,row,space,hint,btn,stamp,request,compareSaved} from './design-ui.mjs'
-import {ArchifyView} from './design-archify.mjs'
 import {studioElement as h} from '../client-bridge.mjs'
 import {currentDesign,designDigest,extractable} from './design-model.mjs'
 
@@ -27,10 +26,6 @@ export function sanitizeGraph(graph,kind){
 function graphLayout(graph,kind,options={}){
   if(kind==='hierarchy')return hierarchyLayout(graph,options)
   return dataflowLayout(graph)
-}
-
-function edgeLabelPoint(edge){
-  return {x:(edge.x1+edge.x2)/2,y:(edge.y1+edge.y2)/2}
 }
 
 function dataflowLayout(graph){
@@ -67,34 +62,99 @@ function dataflowLayout(graph){
       position.set(node.id,{...node,x,y:top+Math.max(0,offset)+index*(nodeHeight+gapY),w:nodeWidth,h:nodeHeight})
     })
   })
-  const edges=graph.edges.map(edge=>{
-    const a=position.get(edge.from),b=position.get(edge.to)
-    if(!a||!b)return null
-    const forward=b.x>=a.x
-    const x1=forward?a.x+a.w:a.x
-    const y1=a.y+a.h/2
-    const x2=forward?b.x:b.x+b.w
-    const y2=b.y+b.h/2
-    const bend=Math.max(54,Math.abs(x2-x1)*0.42)*(forward?1:-1)
-    return {...edge,x1,y1,x2,y2,d:`M${x1},${y1} C${x1+bend},${y1} ${x2-bend},${y2} ${x2},${y2}`}
-  }).filter(Boolean)
+  const edges=routeEdges(graph.edges,position,horizontalRoute,gapX,gapY)
   return {width,height,nodes:[...position.values()],edges,lanes,top,left,nodeWidth,nodeHeight,kind:'dataflow'}
 }
 
-// Connects two boxes through the facing sides: horizontal neighbours use their
-// left/right edges, everything else leaves from the bottom/top.
-function boxPath(a,b){
-  const ax=a.x+a.w/2,ay=a.y+a.h/2,bx=b.x+b.w/2,by=b.y+b.h/2
-  if(Math.abs(by-ay)<a.h){
-    const right=bx>=ax
-    const x1=right?a.x+a.w:a.x,x2=right?b.x:b.x+b.w
-    const bend=Math.max(24,Math.abs(x2-x1)*.4)*(right?1:-1)
-    return {x1,y1:ay,x2,y2:by,d:`M${x1},${ay} C${x1+bend},${ay} ${x2-bend},${by} ${x2},${by}`}
+// Orthogonal routing: edges leave a box through the side
+// facing the target, travel along the gaps between rows/columns and turn with
+// rounded corners, so lines never cut through another card.
+function roundedPath(points,radius=9){
+  const list=[]
+  for(const point of points){
+    const last=list[list.length-1]
+    if(last&&Math.abs(last.x-point.x)<.5&&Math.abs(last.y-point.y)<.5)continue
+    const before=list[list.length-2]
+    if(before&&last&&((Math.abs(before.x-last.x)<.5&&Math.abs(last.x-point.x)<.5)||(Math.abs(before.y-last.y)<.5&&Math.abs(last.y-point.y)<.5)))list.pop()
+    list.push(point)
   }
-  const down=by>ay
-  const y1=down?a.y+a.h:a.y,y2=down?b.y:b.y+b.h
-  const bend=Math.max(26,Math.abs(y2-y1)*.45)*(down?1:-1)
-  return {x1:ax,y1,x2:bx,y2,d:`M${ax},${y1} C${ax},${y1+bend} ${bx},${y2-bend} ${bx},${y2}`}
+  let d=`M${list[0].x},${list[0].y}`
+  for(let index=1;index<list.length-1;index+=1){
+    const a=list[index-1],p=list[index],b=list[index+1]
+    const inLength=Math.hypot(p.x-a.x,p.y-a.y),outLength=Math.hypot(b.x-p.x,b.y-p.y)
+    const r=Math.min(radius,inLength/2,outLength/2)
+    const sx=p.x-(p.x-a.x)/(inLength||1)*r,sy=p.y-(p.y-a.y)/(inLength||1)*r
+    const ex=p.x+(b.x-p.x)/(outLength||1)*r,ey=p.y+(b.y-p.y)/(outLength||1)*r
+    d+=` L${sx},${sy} Q${p.x},${p.y} ${ex},${ey}`
+  }
+  const end=list[list.length-1]
+  d+=` L${end.x},${end.y}`
+  // The label sits on the longest segment, where it has the most room.
+  let label={x:(list[0].x+end.x)/2,y:(list[0].y+end.y)/2},best=-1
+  for(let index=1;index<list.length;index+=1){
+    const a=list[index-1],b=list[index],length=Math.hypot(b.x-a.x,b.y-a.y)
+    if(length>best){best=length;label={x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
+  }
+  return {d,labelPoint:label,x1:list[0].x,y1:list[0].y,x2:end.x,y2:end.y}
+}
+
+/** Routes between two cards of a row-based layout (layered map). */
+function verticalRoute(a,b,gapX,gapY,lane=0){
+  const ax=a.x+a.w/2,bx=b.x+b.w/2,shift=lane*4
+  if(Math.abs(a.y-b.y)<1){
+    // Same row: neighbours connect side to side, others hop over the row.
+    const right=b.x>a.x
+    if(Math.abs(b.x-a.x)<=a.w+gapX+1){
+      const x1=right?a.x+a.w:a.x,x2=right?b.x:b.x+b.w,y=a.y+a.h/2
+      return roundedPath([{x:x1,y},{x:x2,y}])
+    }
+    const top=a.y-gapY/2+shift
+    return roundedPath([{x:ax,y:a.y},{x:ax,y:top},{x:bx,y:top},{x:bx,y:b.y}])
+  }
+  const down=b.y>a.y
+  const start={x:ax+shift,y:down?a.y+a.h:a.y},end={x:bx+shift,y:down?b.y:b.y+b.h}
+  const exit=down?a.y+a.h+gapY/2:a.y-gapY/2
+  const enter=down?b.y-gapY/2:b.y+b.h+gapY/2
+  const nextRow=down?Math.abs(enter-exit)<gapY:Math.abs(enter-exit)<gapY
+  if(nextRow){
+    const mid=(exit+enter)/2+shift
+    return roundedPath([start,{x:start.x,y:mid},{x:end.x,y:mid},end])
+  }
+  // Several rows apart: run down the column gap next to the target.
+  const channel=(ax<=bx?b.x-gapX/2:b.x+b.w+gapX/2)+shift
+  return roundedPath([start,{x:start.x,y:exit+shift},{x:channel,y:exit+shift},{x:channel,y:enter+shift},{x:end.x,y:enter+shift},end])
+}
+
+/** Routes between two cards of a column-based layout (data-flow lanes). */
+function horizontalRoute(a,b,gapX,gapY,lane=0){
+  const ay=a.y+a.h/2,by=b.y+b.h/2,shift=lane*4
+  const forward=b.x>a.x+1
+  if(Math.abs(b.x-a.x)<1){
+    const x=a.x+a.w+gapX/3+shift
+    return roundedPath([{x:a.x+a.w,y:ay},{x,y:ay},{x,y:by},{x:b.x+b.w,y:by}])
+  }
+  const start={x:forward?a.x+a.w:a.x,y:ay+shift},end={x:forward?b.x:b.x+b.w,y:by+shift}
+  const exit=forward?a.x+a.w+gapX/2:a.x-gapX/2
+  const enter=forward?b.x-gapX/2:b.x+b.w+gapX/2
+  if(Math.abs(enter-exit)<gapX){
+    const mid=(exit+enter)/2+shift
+    return roundedPath([start,{x:mid,y:start.y},{x:mid,y:end.y},end])
+  }
+  const channel=(ay<=by?b.y-gapY/2:b.y+b.h+gapY/2)+shift
+  return roundedPath([start,{x:exit+shift,y:start.y},{x:exit+shift,y:channel},{x:enter+shift,y:channel},{x:enter+shift,y:end.y},end])
+}
+
+function routeEdges(edges,position,route,gapX,gapY){
+  const lanes=new Map()
+  return edges.map(edge=>{
+    const a=position.get(edge.from),b=position.get(edge.to)
+    if(!a||!b)return null
+    // Parallel edges leaving the same card get small offsets instead of overlapping.
+    const used=lanes.get(edge.from)||0
+    lanes.set(edge.from,used+1)
+    const lane=used===0?0:(used%2?1:-1)*Math.ceil(used/2)
+    return {...edge,...route(a,b,gapX,gapY,Math.max(-3,Math.min(3,lane)))}
+  }).filter(Boolean)
 }
 
 function hierarchyLayout(graph,{perRow:columns}={}){
@@ -104,118 +164,183 @@ function hierarchyLayout(graph,{perRow:columns}={}){
     const bucket=grouped.get(node.layer)||grouped.get(layers[0]?.id)
     if(bucket)bucket.push(node)
   }
-  const perRow=Math.max(2,Math.min(6,columns||3)),nodeWidth=208,nodeHeight=56,gapX=34,gapY=26,left=56,right=56,top=44
+  const perRow=Math.max(2,Math.min(6,columns||3)),nodeWidth=208,nodeHeight=56,gapX=34,gapY=30,left=56,right=56,top=36
   let y=top
   const bands=[],position=new Map()
   for(const layer of layers){
     const list=grouped.get(layer.id)||[]
     const rows=Math.max(1,Math.ceil(list.length/perRow))
-    const bandHeight=38+rows*(nodeHeight+gapY)+14
+    const bandHeight=46+rows*(nodeHeight+gapY)-gapY+20
     bands.push({...layer,y,height:bandHeight,count:list.length})
     list.forEach((node,index)=>{
       const column=index%perRow,row=Math.floor(index/perRow)
-      position.set(node.id,{...node,layer:layer.id,x:left+column*(nodeWidth+gapX),y:y+34+row*(nodeHeight+gapY),w:nodeWidth,h:nodeHeight})
+      position.set(node.id,{...node,layer:layer.id,x:left+column*(nodeWidth+gapX),y:y+46+row*(nodeHeight+gapY),w:nodeWidth,h:nodeHeight})
     })
-    y+=bandHeight+18
+    y+=bandHeight+22
   }
   const width=left+perRow*(nodeWidth+gapX)-gapX+right
-  const height=y+40
-  const edges=graph.edges.map(edge=>{
-    const a=position.get(edge.from),b=position.get(edge.to)
-    if(!a||!b)return null
-    return {...edge,...boxPath(a,b)}
-  }).filter(Boolean)
+  const height=y+14
+  const edges=routeEdges(graph.edges,position,verticalRoute,gapX,gapY)
   return {width,height,nodes:[...position.values()],edges,layers,bands,nodeWidth,nodeHeight,kind:'hierarchy'}
 }
+
+const textWidth=(value,size=11.5)=>[...String(value)].reduce((sum,char)=>sum+(char.charCodeAt(0)>255?size:size*.58),0)
+const clip=(value,max)=>{
+  let out='',width=0
+  for(const char of String(value||'')){
+    width+=char.charCodeAt(0)>255?2:1
+    if(width>max)return out+'…'
+    out+=char
+  }
+  return out
+}
+const KIND_GLYPH={event:'E',resource:'R',state:'S',service:'Sv',command:'Cm',ui:'UI',data:'D',class:'C',interface:'I',enum:'En',record:'Rc',component:'Co',external:'?',other:'·'}
 
 function GraphSvg({layout,selected,onSelect}){
   const {width,height,nodes,edges,kind}=layout
   const related=new Set(selected?[selected,...edges.filter(edge=>edge.from===selected||edge.to===selected).flatMap(edge=>[edge.from,edge.to])]:[])
+  const showLabels=edges.length<=30
+  const ordered=selected?[...edges.filter(edge=>edge.from!==selected&&edge.to!==selected),...edges.filter(edge=>edge.from===selected||edge.to===selected)]:edges
   return h('svg',{className:'dd-net-svg'+(selected?' focus':''),width,height,viewBox:`0 0 ${width} ${height}`,role:'img','aria-label':layout.label||(kind==='hierarchy'?'代码结构分层网络':'数据流网络')},
     h('defs',null,
-      h('pattern',{id:'dd-net-grid',width:28,height:28,patternUnits:'userSpaceOnUse'},h('path',{d:'M28 0H0V28',fill:'none',stroke:'currentColor',strokeOpacity:.06})),
-      h('marker',{id:'dd-net-arrow',markerWidth:8,markerHeight:8,refX:6.4,refY:3,orient:'auto'},h('path',{d:'M0,0 L7,3 L0,6 Z',fill:'currentColor'})),
-      h('filter',{id:'dd-net-glow',x:'-40%',y:'-40%',width:'180%',height:'180%'},h('feGaussianBlur',{stdDeviation:6,result:'blur'}),h('feMerge',null,h('feMergeNode',{in:'blur'}),h('feMergeNode',{in:'SourceGraphic'})))),
+      h('pattern',{id:'dd-net-grid',width:22,height:22,patternUnits:'userSpaceOnUse'},h('circle',{cx:1,cy:1,r:1,className:'dd-net-dot'})),
+      h('marker',{id:'dd-net-arrow',viewBox:'0 0 10 10',markerWidth:7,markerHeight:7,refX:8.6,refY:5,orient:'auto-start-reverse',markerUnits:'userSpaceOnUse'},h('path',{d:'M0,1 L9,5 L0,9 Z',className:'dd-net-arrowHead'})),
+      h('marker',{id:'dd-net-arrow-hot',viewBox:'0 0 10 10',markerWidth:8,markerHeight:8,refX:8.6,refY:5,orient:'auto-start-reverse',markerUnits:'userSpaceOnUse'},h('path',{d:'M0,1 L9,5 L0,9 Z',className:'dd-net-arrowHead hot'}))),
     h('rect',{width,height,className:'dd-net-bg',fill:'url(#dd-net-grid)'}),
-    kind==='hierarchy'?layout.bands.map(band=>h('g',{key:band.id,className:'dd-net-band'},
-      h('rect',{x:22,y:band.y,width:width-44,height:band.height,rx:16,className:'dd-net-bandRect'}),
-      h('text',{x:40,y:band.y+24,className:'dd-net-bandLabel'},band.label),
-      h('text',{x:width-40,y:band.y+24,textAnchor:'end',className:'dd-net-bandCount'},band.count+' 个'+(band.unit||'组件')))):
-      layout.lanes.map((lane,index)=>h('g',{key:lane,className:'dd-net-lane'},
-        h('rect',{x:layout.left+index*(layout.nodeWidth+88)-24,y:28,width:layout.nodeWidth+48,height:height-70,rx:18,className:'dd-net-laneRect'}),
-        h('text',{x:layout.left+index*(layout.nodeWidth+88)-8,y:56,className:'dd-net-laneLabel'},lane))),
-    ...edges.map((edge,index)=>h('path',{key:'e'+index,className:'dd-net-edge'+(edge.variant==='dashed'?' dashed':'')+(selected&&(edge.from===selected||edge.to===selected)?' hot':''),d:edge.d,markerEnd:'url(#dd-net-arrow)'})),
-    ...edges.map((edge,index)=>{
-      if(!edge.label||(selected&&edge.from!==selected&&edge.to!==selected))return null
-      const point=edgeLabelPoint(edge)
-      const label=String(edge.label)
-      const width=Math.min(180,label.length*11+16)
-      return h('g',{key:'l'+index,className:'dd-net-edgeLabel',transform:`translate(${point.x},${point.y})`},
-        h('rect',{x:-width/2,y:-10,width,height:20,rx:10}),
-        h('text',{textAnchor:'middle',dy:4},label.length>16?label.slice(0,16)+'…':label))
+    kind==='hierarchy'?layout.bands.map((band,index)=>{
+      const labelWidth=textWidth(band.label,11.5)+22
+      const count=band.count+' 个',countWidth=textWidth(count,10.5)+16
+      return h('g',{key:band.id,className:'dd-net-band','data-tone':index%5},
+        h('rect',{x:24,y:band.y,width:width-48,height:band.height,rx:14,className:'dd-net-bandRect'}),
+        h('rect',{x:38,y:band.y+12,width:labelWidth,height:22,rx:11,className:'dd-net-bandPill'}),
+        h('text',{x:49,y:band.y+27,className:'dd-net-bandLabel'},band.label),
+        h('rect',{x:width-38-countWidth,y:band.y+13,width:countWidth,height:20,rx:10,className:'dd-net-bandCountPill'}),
+        h('text',{x:width-38-countWidth/2,y:band.y+27,textAnchor:'middle',className:'dd-net-bandCount'},count))
+    }):
+      layout.lanes.map((lane,index)=>h('g',{key:lane,className:'dd-net-lane','data-tone':index%5},
+        h('rect',{x:layout.left+index*(layout.nodeWidth+88)-24,y:28,width:layout.nodeWidth+48,height:height-70,rx:16,className:'dd-net-laneRect'}),
+        h('text',{x:layout.left+index*(layout.nodeWidth+88)-8,y:54,className:'dd-net-laneLabel'},lane))),
+    ...ordered.map(edge=>{
+      const hot=selected&&(edge.from===selected||edge.to===selected)
+      return h('path',{key:'e'+edge.from+'>'+edge.to+'>'+(edge.label||''),className:'dd-net-edge'+(edge.variant==='dashed'?' dashed':'')+(hot?' hot':''),d:edge.d,markerEnd:hot?'url(#dd-net-arrow-hot)':'url(#dd-net-arrow)'})
     }),
-    ...nodes.map(node=>h('g',{key:node.id,transform:`translate(${node.x},${node.y})`,className:'dd-net-node'+(selected===node.id?' on':'')+(selected&&!related.has(node.id)?' dim':''),'data-kind':kindOf(node.kind),
-      onClick:event=>{event.stopPropagation();onSelect(node.id)},role:'button',tabIndex:0,'aria-label':node.label,
-      onKeyDown:event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect(node.id)}}},
-      h('rect',{width:node.w,height:node.h,rx:13,className:'dd-net-nodeRect'}),
-      h('rect',{width:4,height:node.h-18,x:10,y:9,rx:2,fill:colorOf(node.kind),className:'dd-net-accent'}),
-      h('text',{x:24,y:24,className:'dd-net-nodeTitle'},String(node.label).length>22?String(node.label).slice(0,22)+'…':node.label),
-      h('text',{x:24,y:43,className:'dd-net-nodeKind'},NODE_LABELS[kindOf(node.kind)]||kindOf(node.kind)),
-      (node.layer||node.lane)&&h('text',{x:node.w-14,y:43,textAnchor:'end',className:'dd-net-nodeTag'},String(node.lane||'')||'')))
-  )
+    ...ordered.map(edge=>{
+      const hot=selected&&(edge.from===selected||edge.to===selected)
+      if(!edge.label||(selected?!hot:!showLabels))return null
+      const label=clip(edge.label,16),labelWidth=textWidth(label,10)+14
+      return h('g',{key:'l'+edge.from+'>'+edge.to+'>'+edge.label,className:'dd-net-edgeLabel'+(hot?' hot':''),transform:`translate(${edge.labelPoint.x},${edge.labelPoint.y})`},
+        h('rect',{x:-labelWidth/2,y:-9,width:labelWidth,height:18,rx:9}),
+        h('text',{textAnchor:'middle',dy:3.5},label))
+    }),
+    ...nodes.map(node=>{
+      const color=colorOf(node.kind),glyph=KIND_GLYPH[kindOf(node.kind)]||KIND_GLYPH.other
+      const sub=[kindLabel(node.kind),node.description].filter(Boolean).join(' · ')
+      return h('g',{key:node.id,transform:`translate(${node.x},${node.y})`,className:'dd-net-node'+(selected===node.id?' on':'')+(selected&&!related.has(node.id)?' dim':''),'data-kind':kindOf(node.kind),style:{'--node':color},
+        onClick:event=>{event.stopPropagation();onSelect(node.id)},role:'button',tabIndex:0,'aria-label':node.label+'，'+kindLabel(node.kind),
+        onKeyDown:event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect(node.id)}}},
+        h('title',null,node.label+(node.description?'\n'+node.description:'')),
+        h('rect',{width:node.w,height:node.h,rx:11,className:'dd-net-nodeRect'}),
+        h('rect',{x:10,y:12,width:32,height:32,rx:8,className:'dd-net-glyphBox'}),
+        h('text',{x:26,y:32.5,textAnchor:'middle',className:'dd-net-glyph'},glyph),
+        h('text',{x:52,y:25,className:'dd-net-nodeTitle'},clip(node.label,20)),
+        h('text',{x:52,y:42,className:'dd-net-nodeKind'},clip(sub,24)))
+    }))
 }
 
 function NetworkCanvas({layout,onSelect,selected,fit:fitMode}){
-  const viewport=useRef(null),drag=useRef(null)
+  const viewport=useRef(null),drag=useRef(null),frame=useRef(0),touched=useRef(false),suppress=useRef(false)
   const [view,setView]=useState({x:0,y:0,scale:1})
+  const viewRef=useRef(view)
+  viewRef.current=view
   const fit=()=>{
     const element=viewport.current
     if(!element)return
     const rect=element.getBoundingClientRect()
+    if(!rect.width||!rect.height)return
     // Width fit keeps tall layered maps readable: the top band shows first and the rest is a drag away.
     const byWidth=fitMode==='width'&&layout.height*rect.width/(layout.width+40)>rect.height+40
     const scale=Math.max(.35,Math.min(1.15,byWidth?rect.width/(layout.width+40):Math.min(rect.width/(layout.width+40),rect.height/(layout.height+40))))
     setView({x:(rect.width-layout.width*scale)/2,y:byWidth?12:(rect.height-layout.height*scale)/2,scale})
   }
-  useLayoutEffect(()=>{fit()},[layout.width,layout.height])
+  const reset=()=>{touched.current=false;fit()}
+  useLayoutEffect(()=>{touched.current=false;fit()},[layout.width,layout.height])
   useEffect(()=>{
     const element=viewport.current
     if(!element||typeof ResizeObserver!=='function')return
-    const observer=new ResizeObserver(()=>fit())
+    // Refit on resize only until the user has panned or zoomed.
+    const observer=new ResizeObserver(()=>{if(!touched.current)fit()})
     observer.observe(element)
     return()=>observer.disconnect()
-  },[layout.width,layout.height])
+  },[layout.width,layout.height,fitMode])
+  useEffect(()=>()=>cancelAnimationFrame(frame.current),[])
+  // Keeps the map at least partly on screen so a fast drag cannot lose it.
+  const clamp=(next,rect)=>{
+    const w=layout.width*next.scale,hgt=layout.height*next.scale,margin=80
+    return {...next,x:Math.min(rect.width-margin,Math.max(margin-w,next.x)),y:Math.min(rect.height-margin,Math.max(margin-hgt,next.y))}
+  }
+  const zoomAt=(factor,px,py)=>{
+    const element=viewport.current
+    if(!element)return
+    const rect=element.getBoundingClientRect()
+    touched.current=true
+    setView(value=>{
+      const next=Math.max(.35,Math.min(2.6,value.scale*factor))
+      return clamp({scale:next,x:px-(px-value.x)*(next/value.scale),y:py-(py-value.y)*(next/value.scale)},rect)
+    })
+  }
   useEffect(()=>{
     const element=viewport.current
     if(!element)return
     const wheel=event=>{
       event.preventDefault()
       const rect=element.getBoundingClientRect()
-      const px=event.clientX-rect.left,py=event.clientY-rect.top
-      setView(value=>{
-        const next=Math.max(.35,Math.min(2.6,value.scale*(event.deltaY<0?1.12:1/1.12)))
-        return {scale:next,x:px-(px-value.x)*(next/value.scale),y:py-(py-value.y)*(next/value.scale)}
-      })
+      zoomAt(event.deltaY<0?1.12:1/1.12,event.clientX-rect.left,event.clientY-rect.top)
     }
     element.addEventListener('wheel',wheel,{passive:false})
     return()=>element.removeEventListener('wheel',wheel)
-  },[])
-  const zoom=factor=>setView(value=>{
-    const element=viewport.current
-    const rect=element?.getBoundingClientRect()
-    const px=(rect?.width||0)/2,py=(rect?.height||0)/2
-    const next=Math.max(.35,Math.min(2.6,value.scale*factor))
-    return {scale:next,x:px-(px-value.x)*(next/value.scale),y:py-(py-value.y)*(next/value.scale)}
-  })
+  },[layout.width,layout.height])
+  const zoom=factor=>{
+    const rect=viewport.current?.getBoundingClientRect()
+    zoomAt(factor,(rect?.width||0)/2,(rect?.height||0)/2)
+  }
+  const end=event=>{
+    const state=drag.current
+    drag.current=null
+    if(state?.moved){
+      suppress.current=true
+      try{event.currentTarget.releasePointerCapture?.(state.id)}catch{}
+    }
+  }
   return h('div',{className:'dd-net-canvas'},
     h('div',{ref:viewport,className:'dd-net-viewport',
-      onPointerDown:event=>{if(event.button!==0)return;drag.current={x:event.clientX,y:event.clientY,ox:view.x,oy:view.y};event.currentTarget.setPointerCapture(event.pointerId)},
-      onPointerMove:event=>{if(!drag.current)return;setView(value=>({...value,x:drag.current.ox+event.clientX-drag.current.x,y:drag.current.oy+event.clientY-drag.current.y}))},
-      onPointerUp:()=>{drag.current=null},
-      onPointerCancel:()=>{drag.current=null}},
+      onPointerDown:event=>{
+        if(event.button!==0)return
+        suppress.current=false
+        const current=viewRef.current
+        drag.current={id:event.pointerId,x:event.clientX,y:event.clientY,ox:current.x,oy:current.y,moved:false}
+      },
+      onPointerMove:event=>{
+        const state=drag.current
+        if(!state||state.id!==event.pointerId)return
+        const dx=event.clientX-state.x,dy=event.clientY-state.y
+        if(!state.moved){
+          // A small threshold keeps clicks on cards working.
+          if(Math.hypot(dx,dy)<4)return
+          state.moved=true
+          touched.current=true
+          try{event.currentTarget.setPointerCapture(event.pointerId)}catch{}
+        }
+        const rect=event.currentTarget.getBoundingClientRect()
+        const target={x:state.ox+dx,y:state.oy+dy}
+        cancelAnimationFrame(frame.current)
+        frame.current=requestAnimationFrame(()=>setView(value=>clamp({...value,...target},rect)))
+      },
+      onPointerUp:end,onPointerCancel:end,onLostPointerCapture:()=>{if(drag.current?.moved){drag.current=null;suppress.current=true}},
+      onClickCapture:event=>{if(suppress.current){suppress.current=false;event.stopPropagation();event.preventDefault()}},
+      onClick:()=>{if(selected)onSelect(null)}},
       h('div',{className:'dd-net-stage',style:{transform:`translate(${view.x}px,${view.y}px) scale(${view.scale})`}},
         h(GraphSvg,{layout,selected,onSelect}))),
-    h('div',{className:'dd-net-zoom'},btn('＋',()=>zoom(1.18),'tiny'),btn('－',()=>zoom(1/1.18),'tiny'),btn('适应',()=>fit(),'tiny'),
+    h('div',{className:'dd-net-zoom'},btn('＋',()=>zoom(1.18),false,false,{'aria-label':'放大'}),btn('－',()=>zoom(1/1.18),false,false,{'aria-label':'缩小'}),btn('适应',reset),
       h('span',{className:'dd-net-zoomLabel'},Math.round(view.scale*100)+'%')))
 }
 
@@ -268,7 +393,6 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
   const label=kind==='hierarchy'?'代码结构分层网络':'数据流网络'
   const cacheKey=kind==='hierarchy'?'hierarchy':'dataflow'
   const latest=(history||[]).find(batch=>batch&&batch[cacheKey])
-  const [mode,setMode]=useState('archify')
   const [busy,lock]=useState(false)
   const graph=useMemo(()=>sanitizeGraph(latest?.[cacheKey],kind),[latest?.[cacheKey],kind])
   const empty=!graph||!graph.nodes.length
@@ -304,7 +428,6 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
     h('div',null,h('h2',null,label),h('p',null,kind==='hierarchy'?'按层展示真实类型与依赖：上层调用下层，边表示依赖或调用。':'按回合阶段展示事件、资源与结算：边表示触发、消费、写入或读取。'),
       graph&&box('dd-net-stats',h('span',null,graph.nodes.length+' 节点'),h('span',null,graph.edges.length+' 关系'),graph.layers?.length>0&&h('span',null,graph.layers.length+' 层'))),
     space(),
-    box('dd-net-view',btn('自绘视图',()=>setMode('native'),mode==='native'),btn('Archify 视图',()=>setMode('archify'),mode==='archify')),
     graph&&h('span',{className:'dd-net-cache'},'AI 生成 · 缓存于 '+(latest.savedAt?stamp(latest.savedAt):'本次会话')),
     btn('刷新结果',()=>refreshAI?.(),false,busy),
     btn(graph?'重新生成':'生成'+label,generate,true,busy))
@@ -314,8 +437,6 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
       h('h3',null,'还没有'+label+'缓存'),
       h('p',null,'点击「生成'+label+'」会把当前工程、设计文档、逻辑结构参考和已解析机制交给 AI；AI 写回后缓存在本工程，直到下一次重新生成。'),
       box('dd-net-emptyActions',btn('刷新结果',()=>refreshAI?.(),false,busy),btn('生成'+label,generate,true,busy)),
-      hint('缓存保存在工程的 AI 结果记录里，刷新页面或重开工程仍会显示；设计或代码变化不会自动清除，需要手动重新生成。'),
-      hint('Archify 视图只渲染已经生成的网络数据，不会直接扫描 C# 工程；先生成网络，Archify 会自动展示。')))
-  if(mode==='archify')return box('dd-network',header,h(ArchifyView,{ctx,kind,source:graph,title:label}))
-  return box('dd-network',header,h(GraphExplorer,{graph,kind:kind==='hierarchy'?'hierarchy':'dataflow',label}))
+      hint('缓存保存在工程的 AI 结果记录里，刷新页面或重开工程仍会显示；设计或代码变化不会自动清除，需要手动重新生成。')))
+  return box('dd-network',header,h(GraphExplorer,{graph,kind:kind==='hierarchy'?'hierarchy':'dataflow',label,fit:kind==='hierarchy'?'width':undefined,perRow:kind==='hierarchy'?(graph.nodes.length>40?4:3):undefined}))
 }

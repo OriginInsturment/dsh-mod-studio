@@ -72,13 +72,14 @@ function card(title,{wide=false,count,className=''}={},...children){
   return h('section',{className:'dd-cb-card'+(wide?' wide':'')+(className?' '+className:''),key:title},
     h('header',null,h('h5',null,title),count!=null&&count!==''&&h('span',{className:'dd-cb-count'},count)),...children)
 }
-function BriefHead({concept,eyebrow,title,stats}){
+function BriefHead({concept,eyebrow,title,stats,extra}){
   return h('header',{className:'dd-cb-hero'},
     h('div',{className:'dd-cb-heroText'},
       h('span',{className:'dd-cb-eyebrow'},eyebrow),
       h('h3',null,title),
       h('div',{className:'dd-cb-meta'},...briefMeta(concept).map(entry=>h('span',{key:entry},entry))),
-      concept?.sourcePath&&h('small',{className:'dd-cb-source',title:concept.sourcePath},'来源：'+concept.sourcePath)),
+      concept?.sourcePath&&h('small',{className:'dd-cb-source',title:concept.sourcePath},'来源：'+concept.sourcePath),
+      extra),
     h('div',{className:'dd-cb-stats'},...stats.map(([value,label])=>h('div',{key:label,className:'dd-cb-stat'+(value?'':' zero')},h('b',null,value),h('span',null,label)))))
 }
 function BriefAlerts({concept}){
@@ -94,6 +95,20 @@ function BriefFooter({brief,textOpen,textState,onText,note}){
 }
 const derived=basis=>basis==='derived'&&h('em',{className:'dd-cb-derived'},'由结构推断')
 
+/** Splits [texts, element] cards into columns of similar estimated height, keeping each column in source order. */
+export function balanceColumns(cards,count){
+  if(count<1)return []
+  const weight=texts=>64+texts.reduce((sum,text)=>sum+12+Math.ceil(String(text||'').length/24)*20,0)
+  const heights=new Array(count).fill(0),slots=new Array(count).fill(0).map(()=>[])
+  cards.map((entry,index)=>({index,weight:weight(entry[0])}))
+    .sort((a,b)=>b.weight-a.weight)
+    .forEach(item=>{
+      const target=heights.indexOf(Math.min(...heights))
+      heights[target]+=item.weight
+      slots[target].push(item.index)
+    })
+  return slots.filter(slot=>slot.length).map(slot=>slot.sort((a,b)=>a-b).map(index=>cards[index][1]))
+}
 export function ConceptBrief({concept,textOpen,textState,onText}){
   const brief=concept?.brief||{}
   const philosophy=brief.philosophy||{}
@@ -101,41 +116,54 @@ export function ConceptBrief({concept,textOpen,textState,onText}){
   const principles=philosophy.principles||[],nonGoals=philosophy.nonGoals||[],reuse=brief.frameworkReuse||[]
   const phases=[].concat(brief.phases||[]).filter(Boolean),questions=[].concat(brief.openQuestions||[]).filter(Boolean)
   const vocabulary=brief.vocabulary||{},samples=vocabulary.samples||[],total=vocabulary.total||samples.length
-  const side=[
-    resources.length>0&&card('资源层',{count:resources.length},h('div',{className:'dd-cb-resources'},...resources.map((resource,index)=>h('span',{key:resource.name,'data-tone':index%5},h('i'),resource.name)))),
-    principles.length>0&&card('设计原则',{count:principles.length},h('ol',{className:'dd-cb-list'},...principles.map((principle,index)=>h('li',{key:index},h('span',null,principle.statement),derived(principle.basis))))),
-    reuse.length>0&&card('框架复用',{count:reuse.length},h('ul',{className:'dd-cb-list'},...reuse.map((entry,index)=>h('li',{key:index},entry.text||String(entry))))),
-    nonGoals.length>0&&card('非目标',{count:nonGoals.length},h('ul',{className:'dd-cb-list x'},...nonGoals.map((goal,index)=>h('li',{key:index},goal)))),
-    phases.length>0&&card('实施阶段',{count:phases.length},h('ol',{className:'dd-cb-timeline'},...phases.map((phase,index)=>h('li',{key:index},h('i'),h('span',null,phase))))),
-    questions.length>0&&card('待定方向',{count:questions.length},h('ul',{className:'dd-cb-list q'},...questions.map((question,index)=>h('li',{key:index},question)))),
+  const [allTerms,setAllTerms]=useState(false)
+  const shownTerms=allTerms?samples:samples.slice(0,12)
+  // Cards flow through CSS columns so short and tall cards pack without gaps.
+  // A pillar and the system of the same name are one idea: show them as one tile.
+  const pillarOf=new Map(pillars.map(pillar=>[pillar.name,pillar]))
+  const tiles=[
+    ...systems.map(system=>({name:system.name,pillar:pillarOf.get(system.name),mechanics:system.mechanics||[]})),
+    ...pillars.filter(pillar=>!systems.some(system=>system.name===pillar.name)).map(pillar=>({name:pillar.name,pillar,mechanics:[]})),
+  ]
+  // Each entry carries its texts so the columns can be balanced by length.
+  const cards=[
+    principles.length>0&&[principles.map(principle=>principle.statement),card('设计原则',{count:principles.length},h('ol',{className:'dd-cb-list'},...principles.map((principle,index)=>h('li',{key:index},h('span',null,principle.statement),derived(principle.basis)))))],
+    reuse.length>0&&[reuse.map(entry=>entry.text||String(entry)),card('框架复用',{count:reuse.length},h('ul',{className:'dd-cb-list'},...reuse.map((entry,index)=>h('li',{key:index},entry.text||String(entry)))))],
+    nonGoals.length>0&&[nonGoals,card('非目标',{count:nonGoals.length},h('ul',{className:'dd-cb-list x'},...nonGoals.map((goal,index)=>h('li',{key:index},goal))))],
+    questions.length>0&&[questions,card('待定方向',{count:questions.length},h('ul',{className:'dd-cb-list q'},...questions.map((question,index)=>h('li',{key:index},question))))],
+    (brief.warnings||[]).length>0&&[brief.warnings,card('解析提示',{count:brief.warnings.length,className:'warn'},h('ul',{className:'dd-cb-list'},...brief.warnings.map((warning,index)=>h('li',{key:index},warning))))],
   ].filter(Boolean)
+  const columns=balanceColumns(cards,Math.min(cards.length<=4?2:3,cards.length))
   return h('div',{className:'dd-cb'},
     h(BriefHead,{concept,eyebrow:'概念设计文档',title:concept?.title||brief.title||'概念参考',
-      stats:[[pillars.length,'体系支柱'],[loop.length,'循环步骤'],[resources.length,'资源'],[systems.length,'体系'],[total,'机制词条']]}),
+      stats:[[pillars.length,'体系支柱'],[loop.length,'循环步骤'],[resources.length,'资源'],[systems.length,'体系'],[total,'机制词条']],
+      extra:resources.length>0&&h('div',{className:'dd-cb-resources'},h('span',{className:'dd-cb-resLabel'},'资源层'),...resources.map((resource,index)=>h('span',{key:resource.name,'data-tone':index%5},h('i'),resource.name)))}),
     h(BriefAlerts,{concept}),
-    philosophy.summary&&h('blockquote',{className:'dd-cb-quote'},
-      h('span',{className:'dd-cb-badge'},'设计理念 · '+(philosophy.mode==='stated'?'原文陈述':'由结构推断')),
-      h('p',null,philosophy.summary)),
-    loop.length>0&&card('核心循环',{wide:true,count:loop.length+' 步',className:'loop'},
-      h('ol',{className:'dd-cb-loop'},...loop.map((step,index)=>{
-        const at=String(step).search(/[：:]/)
-        const head=at>0&&at<=12?String(step).slice(0,at):'',body=head?String(step).slice(at+1):String(step)
-        return h('li',{key:index},h('i',null,index+1),h('div',null,head&&h('b',null,head),h('span',null,body)))
-      })),
-      loop.length>1&&h('small',{className:'dd-cb-loopBack'},'↺ 第 '+loop.length+' 步结束后回到第 1 步')),
-    h('div',{className:'dd-cb-grid'+(side.length?'':' single')},
-      h('div',{className:'dd-cb-col'},
-        pillars.length>0&&card('体系支柱',{count:pillars.length},h('div',{className:'dd-cb-pillars'},...pillars.map((pillar,index)=>h('article',{key:index,className:'dd-cb-pillar','data-tone':index%5},
-          h('b',null,pillar.name||('支柱 '+(index+1))),h('p',null,pillar.statement),derived(pillar.basis))))),
-        systems.length>0&&card('体系与词条',{count:systems.length},...systems.map((system,index)=>h('article',{key:system.name,className:'dd-cb-system','data-tone':index%5},
-          h('header',null,h('b',null,system.name),h('small',null,(system.mechanics||[]).length+' 条词条')),
-          (system.mechanics||[]).length>0&&h('div',{className:'dd-cb-chips'},...system.mechanics.map(entry=>h('span',{key:entry.term,title:entry.definition||entry.term},entry.term))))))),
-      side.length>0&&h('div',{className:'dd-cb-col'},...side)),
+    (philosophy.summary||loop.length>0)&&h('div',{className:'dd-cb-lead'+(philosophy.summary&&loop.length?'':' single')},
+      philosophy.summary&&h('blockquote',{className:'dd-cb-quote'},
+        h('span',{className:'dd-cb-badge'},'设计理念 · '+(philosophy.mode==='stated'?'原文陈述':'由结构推断')),
+        h('p',null,philosophy.summary),
+        brief.guidance?.statement&&h('small',{className:'dd-cb-guidance'},brief.guidance.statement)),
+      loop.length>0&&card('核心循环',{count:loop.length+' 步',className:'loop'},
+        h('ol',{className:'dd-cb-loop'},...loop.map((step,index)=>{
+          const at=String(step).search(/[：:]/)
+          const head=at>0&&at<=12?String(step).slice(0,at):'',body=head?String(step).slice(at+1):String(step)
+          return h('li',{key:index},h('i',null,index+1),h('div',null,head&&h('b',null,head),h('span',null,body)))
+        })),
+        h('div',{className:'dd-cb-loopFoot'},
+          loop.length>1&&h('small',{className:'dd-cb-loopBack'},'↺ 第 '+loop.length+' 步结束后回到第 1 步'),
+          phases.length>0&&h('div',{className:'dd-cb-phases'},h('span',null,'实施阶段'),...phases.map((phase,index)=>h('b',{key:index},(phases.length>1?(index+1)+'. ':'')+phase)))))),
+    tiles.length>0&&card('体系支柱与词条',{wide:true,count:tiles.length+' 个体系'},
+      h('div',{className:'dd-cb-systems'},...tiles.map((tile,index)=>h('article',{key:tile.name||index,className:'dd-cb-system','data-tone':index%5},
+        h('header',null,h('b',null,tile.name||('支柱 '+(index+1))),tile.mechanics.length>0&&h('small',null,tile.mechanics.length+' 条词条'),tile.pillar&&derived(tile.pillar.basis)),
+        tile.pillar?.statement&&h('p',null,tile.pillar.statement),
+        tile.mechanics.length>0&&h('div',{className:'dd-cb-chips'},...tile.mechanics.map(entry=>h('span',{key:entry.term,title:entry.definition||entry.term},entry.term))))))),
+    columns.length>0&&h('div',{className:'dd-cb-flow'},...columns.map((column,index)=>h('div',{key:index,className:'dd-cb-flowCol'},...column))),
     samples.length>0&&card('机制词条',{wide:true,count:total},
-      h('div',{className:'dd-cb-terms'},...samples.map(entry=>h('div',{key:entry.term},h('b',null,entry.term),h('small',null,entry.definition)))),
-      total>samples.length&&hint('显示前 '+samples.length+' 条，共 '+total+' 条；完整内容见解析原文。')),
-    (brief.warnings||[]).length>0&&card('解析提示',{wide:true,className:'warn'},h('ul',{className:'dd-cb-list'},...brief.warnings.map((warning,index)=>h('li',{key:index},warning)))),
-    brief.guidance?.statement&&h('p',{className:'dd-cb-guidance'},brief.guidance.statement),
+      h('div',{className:'dd-cb-terms'},...shownTerms.map(entry=>h('div',{key:entry.term},h('b',null,entry.term),h('small',null,entry.definition)))),
+      h('div',{className:'dd-cb-termsBar'},
+        samples.length>12&&btn(allTerms?'收起':'展开全部 '+samples.length+' 条',()=>setAllTerms(!allTerms)),
+        total>samples.length&&hint('解析保存了前 '+samples.length+' 条，共 '+total+' 条；完整内容见解析原文。'))),
     h(BriefFooter,{brief,textOpen,textState,onText,note:'原文按纯文本显示，是上面归纳的依据。'}))
 }
 
@@ -247,31 +275,30 @@ export function Concept({ctx,doc,notify}) {
     else saveExternal({path:item.path})
   }
   const concept=records[kind]
+  const external=h('div',{className:'dd-cref-extBody'},
+    hint('可以引用本机任意位置的 Markdown、纯文本、DOCX，或含代码/伪代码的文本文件（PDF 只登记为来源引用）。'+(kind==='logic'?'建议包含分层标题、组件列表、接口与箭头（A → B）或“A 调用 B”的写法。':'')),
+    box('dd-cref-extRow',btn('选择文件或拖入',()=>setPicking(true),!concept,busy),
+      h('input',{className:'ms2-input',value:title,placeholder:'标题（可选）','aria-label':'参考标题',onChange:e=>setTitle(e.target.value)}),
+      h('input',{className:'ms2-input',value:path,placeholder:'或填写绝对路径，例如 D:\\设计\\概要设计.docx','aria-label':'绝对路径',onChange:e=>setPath(e.target.value),onKeyDown:e=>{if(e.key==='Enter')referenceExternal()}}),
+      btn(busy?'正在读取…':'按路径引用',referenceExternal,false,busy||!path.trim())))
   return h('div',{className:'dd-cref'},
     box('dd-cref-bar',
-      h('div',{className:'dd-seg',role:'tablist','aria-label':'参考类型'},...CONCEPT_KINDS.map(entry=>h('button',{key:entry.id,type:'button',role:'tab','aria-selected':entry.id===kind,'aria-pressed':entry.id===kind,className:'dd-seg-item'+(entry.id===kind?' on':''),onClick:()=>switchKind(entry.id)},
+      h('div',{className:'dd-seg',role:'tablist','aria-label':'参考类型'},...CONCEPT_KINDS.map(entry=>h('button',{key:entry.id,type:'button',role:'tab','aria-selected':entry.id===kind,'aria-pressed':entry.id===kind,className:'dd-seg-item'+(entry.id===kind?' on':''),onClick:()=>switchKind(entry.id),title:entry.hint},
         h('b',null,entry.label),h('small',{className:records[entry.id]?'set':''},records[entry.id]===undefined?'读取中':records[entry.id]?'已引用':'未引用')))),
-      space(),
+      h('p',{className:'dd-cref-hint'},current.hint),
       box('dd-cref-actions',
         doc?.sourcePath&&btn('设为'+current.short+'参考',()=>call('save-concept',doc.sourcePath,doc.title,!!doc.external)),
         concept?.sourcePath&&btn('刷新参考',()=>call('save-concept',concept.sourcePath,concept.title,concept.external===true)),
         concept&&btn('清除参考',()=>call('clear-concept')))),
-    h('p',{className:'dd-cref-hint'},current.hint),
     concept===undefined?box('dd-cb-blank',hint('正在读取'+current.label+'…')):
-    concept?(kind==='logic'?h(LogicBrief,{concept,textOpen,textState,onText:loadText}):h(ConceptBrief,{concept,textOpen,textState,onText:loadText})):
-      box('dd-cref-empty',
+    concept?h(Fragment,null,
+      kind==='logic'?h(LogicBrief,{concept,textOpen,textState,onText:loadText}):h(ConceptBrief,{concept,textOpen,textState,onText:loadText}),
+      h('details',{className:'dd-cref-ext'},h('summary',null,'改为引用其他外部'+current.label),external)):
+      h('section',{className:'dd-cref-empty'},
         box('dd-cref-emptyArt',h('i'),h('i'),h('i')),
         h('h4',null,'还没有'+current.label),
-        h('p',null,'从下面引用一份外部文档，或在「文档」页选中设计文档后点「设为'+current.short+'参考」。'+(kind==='logic'?'解析后会画出分层结构图。':'解析后会归纳设计理念、核心循环与词条。')),
-        btn('选择文件或拖入',()=>setPicking(true),true,busy)),
-    h('section',{className:'dd-cref-ext'},
-      h('header',null,h('h4',null,'引用外部'+current.label),
-        hint('可以引用本机任意位置的 Markdown、纯文本、DOCX，或含代码/伪代码的文本文件（PDF 只登记为来源引用）。'+(kind==='logic'?'建议包含分层标题、组件列表、接口与箭头（A → B）或“A 调用 B”的写法。':''))),
-      box('dd-cref-extRow',btn('选择文件或拖入',()=>setPicking(true),false,busy),
-        h('input',{className:'ms2-input',value:title,placeholder:'标题（可选）','aria-label':'参考标题',onChange:e=>setTitle(e.target.value)})),
-      h('details',null,h('summary',null,'直接填写绝对路径'),
-        box('dd-cref-extRow',h('input',{className:'ms2-input',value:path,placeholder:'例如 D:\\\\设计\\\\概要设计.docx','aria-label':'绝对路径',onChange:e=>setPath(e.target.value)}),
-          btn(busy?'正在读取…':'引用',referenceExternal,true,busy||!path.trim())))),
+        h('p',null,'引用一份外部文档，或在「文档」页选中设计文档后点「设为'+current.short+'参考」。'+(kind==='logic'?'解析后会画出分层结构图。':'解析后会归纳设计理念、核心循环与词条。')),
+        external),
     picking&&h(ConceptPicker,{ctx,onPick:acceptExternal,onClose:()=>setPicking(false)}))
 }
 
@@ -665,6 +692,3 @@ function DesignSession({ctx}){
 function kindsText(tab){
   return {monsters:'分为两部分：适用于所有怪物的规则，和具体的怪物设计。',ancients:'游戏里的先古之民：出现条件、选项池、对话。',orbs:'被动、激发和数值。'}[tab]+'由手写代码实现，这里不提供预设表单。'
 }
-
-
-
