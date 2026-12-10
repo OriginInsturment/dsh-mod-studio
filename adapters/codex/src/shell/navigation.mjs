@@ -1,4 +1,5 @@
 import {useMemo,useRef,useReducer,useLayoutEffect,useState,useEffect} from 'react'
+import {SHELL_NAV_GROUPS} from './model.mjs'
 export function makeNavigation(root,initial,redraw=()=>{},changeTab=()=>{},projects=new Map()){
  // In-memory UI state belongs to this open panel. Never persist unsent logs or screenshots to disk.
  if(!projects.has(root))projects.set(root,{views:new Map(),dirty:new Set()})
@@ -45,6 +46,8 @@ export function makeNavigation(root,initial,redraw=()=>{},changeTab=()=>{},proje
      visit(target,at)
    },
    back(){remember();const prev=stack.pop();visit(prev?.tab||'overview',prev?.focus)},
+   // Restore a remembered page without adding it to the back stack.
+   jump(target,at){visit(target,at)},
  }
 }
 export function useNavigation(root,tab,changeTab){
@@ -71,8 +74,31 @@ export function useNavigation(root,tab,changeTab){
  },[nav,tab,nav.key])
  return nav
 }
-export function useDesignFiles(api,root,scannedAt){
- const [seq,retry]=useReducer(n=>n+1,0),[data,set]=useState(null)
+// Remember the page a project was left on and restore it the next time the panel
+// opens on that same project. Switching projects keeps the existing overview rule.
+const shellTabs=new Set([...SHELL_NAV_GROUPS.flatMap(group=>group.items.map(([kind])=>kind)),'knowledge','migration-guide','preview','console','more'])
+export function useStudioTab(api,state,tab,navigation){
+ const opened=useRef(false),skipRestoredSave=useRef(false)
+ // state.lastTab comes with the state response, so the jump happens before paint.
+ useLayoutEffect(()=>{
+   if(!state||opened.current)return
+   opened.current=true
+   const target=state.lastTab
+   if(state.root&&shellTabs.has(target)&&target!=='overview'&&navigation.tab!==target){
+     skipRestoredSave.current=true
+     navigation.jump(target)
+   }
+ },[state?.root])
+ useEffect(()=>{
+   const root=state?.root
+   if(!root||!opened.current)return
+   // The render that restores a page still carries the overview tab; do not
+   // overwrite the remembered page with it.
+   if(skipRestoredSave.current){skipRestoredSave.current=false;return}
+   api('ui-state',{projectRoot:root,tab}).catch(()=>{})
+ },[tab,state?.root])
+}
+export function useDesignFiles(api,root,scannedAt){ const [seq,retry]=useReducer(n=>n+1,0),[data,set]=useState(null)
  useEffect(()=>{
    if(!root)return
    let live=true

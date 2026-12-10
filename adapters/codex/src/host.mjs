@@ -4,12 +4,34 @@ import {releaseAction} from './release-host.mjs'
 import {checkDependencyRepos, checkVersions} from './version-check.mjs'
 import {workshopInfo, workshopPrepare, workshopPublish} from './workshop.mjs'
 import { issueRevision, openFile, receiveAI, saveDesign, settings } from './workspace-actions.mjs'
-import { projectReads, pendingWriteCounts } from './project-reads.mjs'
+import { projectReads, pendingWriteCounts, changedItems } from './project-reads.mjs'
 import { appendRecord, readRecord } from './project-data.mjs'
 import { createLocalData } from './local-data.mjs'
 import { writeFile, rename, readFile, lstat, realpath, readdir, stat, mkdir } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import os from 'node:os'
+
+const digest = value => createHash('sha256').update(value).digest('hex')
+// The inspection reads files from the project, so its cache key also covers the
+// on-disk files that sync writes (generated code, localization, studio metadata).
+export async function projectStamp(root, modId) {
+  const parts = []
+  const walk = async (folder, depth) => {
+    const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue
+      const full = path.join(folder, entry.name)
+      if (entry.isDirectory()) { if (depth < 4) await walk(full, depth + 1); continue }
+      const info = await stat(full).catch(() => null)
+      if (info) parts.push(path.relative(root, full).replaceAll('\\', '/') + ':' + info.size + ':' + Math.round(info.mtimeMs))
+    }
+  }
+  await walk(path.join(root, 'Scripts'), 1)
+  if (modId) await walk(path.join(root, modId, 'localization'), 1)
+  await walk(path.join(root, '.modstudio'), 1)
+  return digest(parts.sort().join('|'))
+}
 import { extractDocxText, decodeText } from '../../../docx.js'
 
 const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'])
@@ -230,7 +252,13 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   }
   async function state() {
     const response = await api(new Request('http://studio.invalid/api/mod-studio', { method: 'POST', body: '{"action":"state"}' }))
-    return response.json()
+    const body = await response.json()
+    // The remembered page travels with the state so the panel can restore it
+    // before the first paint instead of racing a second round trip.
+    if (body?.root && body?.project) {
+      try { const ui = await local.ui.get(body.root); if (ui?.tab) body.lastTab = ui.tab } catch {}
+    }
+    return body
   }
   const initial = await state()
   if (initial.ok && selected?.root && !startupIssue && !initial.project) await recover('上次工程加载失败，请检查工程配置与文件。')
@@ -334,13 +362,15 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (action === 'read-external-doc') return { status: 200, body: await readExternalDocument(args) }
     if (action === 'external-list') return { status: 200, body: { ok: true, ...(await listExternalFiles(args.path)) } }
     if (action === 'import-external-buffer') return { status: 200, body: await readExternalBuffer(args) }
+    // The panel restores its page from this copy instead of a second round trip.
+    if (action === 'state') return { status: 200, body: await state() }
     if (action === 'startup-issue') return { status: 200, body: { ok: true, issue: startupIssue } }
     if (action === 'recent-list' || action === 'recent-forget') {
       const entries = action === 'recent-list' ? await local.recent.list() : await local.recent.forget(args.root)
       return { status: 200, body: { ok: true, recent: await availability(entries) } }
     }
     let buildInfo={}
-    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','delete-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
+    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','delete-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
     if (scopedActions.has(action) || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
@@ -352,7 +382,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       try {
         if(action==='translate-localization'&&args.confirmOnline!==true)throw Error('请先确认将中文本地化内容发送给在线翻译服务。')
         if (action === 'compile-record') return success({record:await local.compile.get(root)})
-        if (action.startsWith('studio-') || ['translate-localization','edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','project-design-save','project-file-open','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','compile-project','project-settings','adapt-check','adapt-deps'].includes(action)) {
+        if (action.startsWith('studio-') || ['translate-localization','edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','project-design-save','project-file-open','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','compile-project','project-settings','adapt-check','adapt-deps'].includes(action)) {
           if (await projectPath(root) !== root) throw Error('工程实际路径已改变，请重新打开。')
         }
         if(action==='edit-buffer-read')return success({records:await buffers.read(root)})
@@ -420,15 +450,46 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
         }
         if (action === 'pending-summary') {
           if(supportsSyncInspection){
-            const inspection=await dispatchNow('sync-inspect',{projectRoot:root})
-            if(!inspection.body.ok)return inspection
-            const {changes,conflicts}=inspection.body
+            // Reuse the last inspection only while every input is unchanged; the
+            // localization gaps are cheap and are always read fresh.
+            const fingerprint = digest(JSON.stringify({
+              root,
+              scan: current.scan?.scannedAt ?? null,
+              sync: current.lastSync ?? null,
+              manifest: current.manifest ?? null,
+              drafts: current.drafts ?? null,
+            })) + ':' + await projectStamp(root, current.project?.modId)
+            // A broken cache entry must never fail the action; treat it as a miss.
+            let cached = null
+            try { cached = await local.pending.get(root) } catch {}
+            const validInspection = value => value &&
+              Array.isArray(value.changes) && value.changes.every(entry => entry && typeof entry.path === 'string' && typeof entry.type === 'string') &&
+              Array.isArray(value.conflicts) && value.conflicts.every(entry => entry && typeof entry.path === 'string')
+            let inspection = cached?.fingerprint === fingerprint && validInspection(cached.inspection) ? cached.inspection : null
+            if(!inspection){
+              const started = Date.now()
+              const result=await dispatchNow('sync-inspect',{projectRoot:root})
+              if(!result.body.ok)return result
+              inspection={
+                changes:(result.body.changes||[]).map(({path:file,type})=>({path:file,type})),
+                conflicts:(result.body.conflicts||[]).map(({path:file,reason,key})=>({path:file,reason,key})),
+              }
+              try { await local.pending.save(root,{fingerprint,inspection,at:new Date().toISOString(),ms:Date.now()-started}) } catch {}
+            }
             const {missingLocalization,noPrimary}=await reads.pending(current,[])
-            return success({missingLocalization,noPrimary,unwritten:changes.length,writeCounts:pendingWriteCounts(changes),conflicts:[...new Set(conflicts.map(x=>x.path))]})
+            const {changes,conflicts}=inspection
+            return success({missingLocalization,noPrimary,unwritten:changes.length,writeCounts:pendingWriteCounts(changes),changedItems:changedItems(changes),conflicts:[...new Set(conflicts.map(x=>x.path))]})
           }
           const preview = await dispatchNow('preview-generation',{projectRoot:root,includeContent:true})
           if (!preview.body.ok) return preview
           return success(await reads.pending(current,preview.body.files))
+        }
+        if (action === 'ui-state') {
+          if (args.read === true) return success({tab:(await local.ui.get(root))?.tab ?? null})
+          const tab=typeof args.tab==='string'&&/^[a-z][a-z0-9-]{0,32}$/.test(args.tab)?args.tab:null
+          if(!tab)throw Error('页面标识无效。')
+          await local.ui.save(root,{tab,at:new Date().toISOString()})
+          return success({tab})
         }
       } catch (error) {
         return {status:400,body:{ok:false,error:{code:error.code?.startsWith('studio-codex/') ? error.code : 'studio-codex/file-forbidden',message:error.message}}}
@@ -526,7 +587,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     return { url: 'data:' + mimeType + ';base64,' + bytes.toString('base64') }
   }
   return {
-    dispatch: (action, payload) => action === 'cancel-compile' ? cancelCompile(payload) : serial(() => dispatchNow(action, payload)),
+    dispatch: (action, payload) => action === 'cancel-compile' ? cancelCompile(payload) : action === 'ui-state' ? dispatchNow(action, payload) : serial(() => dispatchNow(action, payload)),
     agent: args => serial(() => agentNow(args)),
     image: (...args) => serial(() => imageNow(...args)),
     parameters: tool.parameters,

@@ -25,11 +25,15 @@ test('isolated empty Host exposes the same model tool and HTTP store', async () 
   await assert.rejects(host.agent({ action: 'surprise' }), /action|invalid|unknown/i)
 })
 
-test('external documents cannot bypass workspace permission', async () => {
+test('external documents are explicit absolute picks and other formats stay rejected', async () => {
   const { host, home } = await fixture()
   const external = path.join(home, 'external.md')
   await writeFile(external, 'outside')
-  await assert.rejects(host.dispatch('read-external-doc', { path: external }), /workspace|工作区/i)
+  // 1.1.2 lets the user reference a picked document anywhere, but only documents.
+  assert.equal((await host.dispatch('read-external-doc', { path: external })).body.text, 'outside')
+  const image = path.join(home, 'photo.png')
+  await writeFile(image, 'png')
+  await assert.rejects(host.dispatch('read-external-doc', { path: image }), /Markdown|文本|DOCX/)
 })
 
 test('new upstream project actions reject stale project identities before execution', async () => {

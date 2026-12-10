@@ -1,10 +1,10 @@
-# Creation Studio for native DSH (1.1.2)
+# Creation Studio for native DSH (1.1.3)
 
-The 1.1.2 Creation Studio for DeepSeek Harness. It runs as a normal DSH plugin —
+The 1.1.3 Creation Studio for DeepSeek Harness. It runs as a normal DSH plugin —
 no Codex process, no MCP AppBridge — and keeps the 1.1 panel, preview/write
 rules and generation pipeline.
 
-- Package: `dsh-mod-studio@1.1.2`, plugin row `mod-studio`, route `/api/mod-studio`.
+- Package: `dsh-mod-studio@1.1.3`, plugin row `mod-studio`, route `/api/mod-studio`.
 - Host: `index.js` (DSH entry), `host.js` (guards from the Codex adapter host),
   `vendor/` (upstream studio engine), `data-root.mjs`.
 - Client: `client.js` (sidebar entry + main panel; the panel runs the original
@@ -33,7 +33,7 @@ node adapters/dsh-native/build-native.mjs [--baseline <codex dist/plugin dir or 
 
 `--baseline` defaults to `adapters/codex/dist/plugin`. Outputs
 `adapters/dsh-native/out/package` and
-`adapters/dsh-native/out/dsh-mod-studio-1.1.2.tgz`. The vendor engine's
+`adapters/dsh-native/out/dsh-mod-studio-1.1.3.tgz`. The vendor engine's
 `resolveHome()` is redirected to `data-root.mjs`, so the plugin never mutates the
 host `DSH_HOME`.
 

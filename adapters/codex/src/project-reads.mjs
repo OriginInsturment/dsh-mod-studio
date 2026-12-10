@@ -27,6 +27,25 @@ export function pendingWriteCounts(changes){
   }
   return counts
 }
+// Generated code is one file per preset (Scripts/<Kind>/<ClassName>.cs), so the
+// pending file list can also mark the individual card, relic and so on.
+const generatedItemFile=/^scripts\/(?:modstudio\/generated\/)?([^/]+)\/([^/]+)\.cs$/i
+export function changedItems(changes){
+  const items=[],seen=new Set()
+  for(const {path:file,type} of changes){
+    if(!['create','update','remove'].includes(type)||!file)continue
+    const match=generatedItemFile.exec(String(file).replaceAll('\\','/'))
+    if(!match)continue
+    const kind=targetTabs.get(match[1].toLowerCase())
+    if(!kind)continue
+    const className=match[2]
+    const id=kind+':'+className.toLowerCase()
+    if(seen.has(id))continue
+    seen.add(id)
+    items.push({kind,className,type})
+  }
+  return items
+}
 export function projectReads(root, contentPath, entries, readOwnership) {
   async function resolve(relative, directory = false) {
     if (typeof relative !== 'string' || !relative || path.win32.isAbsolute(relative) || relative.includes(':')) bad()

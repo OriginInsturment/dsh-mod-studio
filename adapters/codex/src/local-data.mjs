@@ -38,6 +38,8 @@ export function createLocalData(dataRoot, guardData) {
   }
   return {
     editor: {get:root=>read(recordFile(root,'editors'),null),save:(root,id)=>save(recordFile(root,'editors'),id)},
+    ui: {get:root=>read(recordFile(root,'ui'),null),save:(root,value)=>save(recordFile(root,'ui'),value)},
+    pending: {get:root=>read(recordFile(root,'pending'),null),save:(root,value)=>save(recordFile(root,'pending'),value)},
     recent: { list, add: (root,name) => update(root,{root,name,openedAt:new Date().toISOString()}), forget: root => update(root) },
     compile: { get: root => read(recordFile(root,'compile'),null), save: (root,value) => save(recordFile(root,'compile'),value) },
   }
