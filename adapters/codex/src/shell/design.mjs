@@ -104,7 +104,7 @@ export function LogicBrief({ctx,concept,textOpen,textState,onText}){
     if(bucket)bucket.push(component)
   }
   const meta=[concept?.sourceFormat?String(concept.sourceFormat).toUpperCase():'',concept?.revision?'第 '+concept.revision+' 版':'',concept?.textLength!=null?concept.textLength+' 字':'',concept?.updatedAt?'更新 '+stamp(concept.updatedAt):''].filter(Boolean)
-  const [view,setView]=useState('brief')
+  const [view,setView]=useState('archify')
   const sections=[
     brief.summary&&conceptSection('结构摘要',h('p',null,brief.summary)),
     layers.length>0&&conceptSection('分层与组件',h('div',{className:'dd-logic-layers'},...layers.map(layer=>h('div',{key:layer.id,className:'dd-logic-layer'},
@@ -124,13 +124,20 @@ export function LogicBrief({ctx,concept,textOpen,textState,onText}){
   ]
   return box('dd-concept dd-logic',
     h('div',{className:'dd-concept-head'},h('b',null,concept?.title||brief.title||'逻辑结构设计'),h('span',{className:'dd-concept-meta'},meta.join(' · '))),
+    box('dd-logic-stats',
+      ...[
+        [layers.length,'分层'],
+        [components.length,'组件'],
+        [(brief.interfaces||[]).length,'接口'],
+        [(brief.flows||[]).length,'调用'],
+      ].map(([value,label])=>h('div',{key:label,className:'dd-statChip'},h('b',null,value),h('span',null,label)))),
     concept?.sourcePath&&hint('来源：'+concept.sourcePath),
     concept?.sourceMissing&&hint('来源文件已移动或删除；下面是上次解析的结果。'),
     concept?.stale&&hint('来源文档已修改；点「刷新参考」重新解析。'),
     h('div',{className:'dd-logic-viewbar'},
       btn('解析视图',()=>setView('brief'),view==='brief'),
       btn('Archify 视图',()=>setView('archify'),view==='archify'),
-      space(),hint('Archify 视图依赖 @tt-a1i/archify-dsh；未安装时会显示安装提示。')),
+      space(),hint('Archify 是正式视图；未安装 @tt-a1i/archify-dsh 时会给出安装提示，解析视图始终可用。')),
     view==='archify'
       ?h(ArchifyView,{ctx,kind:'logic',source:brief,title:concept?.title||brief.title||'逻辑结构图'})
       :h(Fragment,null,...sections),
@@ -192,7 +199,7 @@ export function Concept({ctx,doc,notify}) {
     else saveExternal({path:item.path})
   }
   const concept=records[kind]
-  return el('panel',h('h3',null,'概念与逻辑结构'),hint('概念设计描述“是什么”，逻辑结构描述“在代码里怎么分层与调用”。两者都只作设计参考，不是验收标准。'),
+  return el('panel',
     box('dd-concept-tabs',...CONCEPT_KINDS.map(entry=>btn(entry.label,()=>switchKind(entry.id),entry.id===kind,false,{key:entry.id,'aria-pressed':entry.id===kind}))),
     hint(current.hint),
     concept?(kind==='logic'?h(LogicBrief,{ctx,concept,textOpen,textState,onText:loadText}):h(ConceptBrief,{concept,textOpen,textState,onText:loadText})):
@@ -592,7 +599,7 @@ function DesignSession({ctx}){
   const subtitle=analysis?'在游戏里实测时遇到问题，在这里记下来，创作台把相关内容、代码和记录一起交给 AI 分析。':editor?'勾选设计文档后可提取条目。参考和废案不参与提取。':kindsText(ctx.tab)
   const tools=box('dd-tools',hint(status),status==='保存失败'&&btn('重试保存',()=>save(pending.current)),history.length>1&&select('AI 结果批次',result?.id||'',history.map(r=>r.id),id=>{offer(history.find(r=>r.id===id));setBatch(null)},(_,index)=>batchLabel(history[index],index)),btn('刷新 AI 结果',()=>refresh()))
   return h(ProtoPage,{page:editor||batch?'doc':code?'code':analysis?'ai':'list',wrap:!code||!!batch,className:'dd-page dd-work'},
-    (!code||batch)&&(!editor||batch)&&h('section',{className:'hero studio-heading'},h('h2',null,batch?'设计文档':title),!batch&&h('p',null,subtitle)),
+    (!code||batch)&&(!editor||batch)&&h('section',{className:'hero studio-heading'},h('h2',null,batch?'设计文档':title),!batch&&h('p',null,subtitle),ctx.tab==='design'&&w&&box('studio-heroTags',h('span',null,w.docs.length+' 个文档'),h('span',null,'设计参考'))),
     (!code||batch)&&(!editor||batch)&&tools,
     message&&h('div',{role:'status',className:'dd-message'},message),
     !w?!message&&hint('正在读取工程记录…'):h(Fragment,null,

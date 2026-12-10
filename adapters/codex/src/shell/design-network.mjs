@@ -220,7 +220,7 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
   const cacheKey=kind==='hierarchy'?'hierarchy':'dataflow'
   const latest=(history||[]).find(batch=>batch&&batch[cacheKey])
   const [selected,setSelected]=useState(null)
-  const [mode,setMode]=useState('native')
+  const [mode,setMode]=useState('archify')
   const [busy,lock]=useState(false)
   const graph=useMemo(()=>sanitizeGraph(latest?.[cacheKey],kind),[latest?.[cacheKey],kind])
   useEffect(()=>{setSelected(null)},[latest?.id,kind])
@@ -255,7 +255,8 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
     }catch(error){notify(error.message)}finally{lock(false)}
   }
   const header=box('dd-net-head',
-    h('div',null,h('h2',null,label),h('p',null,kind==='hierarchy'?'按层展示真实类型与依赖：上层调用下层，边表示依赖或调用。':'按回合阶段展示事件、资源与结算：边表示触发、消费、写入或读取。')),
+    h('div',null,h('h2',null,label),h('p',null,kind==='hierarchy'?'按层展示真实类型与依赖：上层调用下层，边表示依赖或调用。':'按回合阶段展示事件、资源与结算：边表示触发、消费、写入或读取。'),
+      graph&&box('dd-net-stats',h('span',null,graph.nodes.length+' 节点'),h('span',null,graph.edges.length+' 关系'),graph.layers?.length>0&&h('span',null,graph.layers.length+' 层'))),
     space(),
     box('dd-net-view',btn('自绘视图',()=>setMode('native'),mode==='native'),btn('Archify 视图',()=>setMode('archify'),mode==='archify')),
     graph&&h('span',{className:'dd-net-cache'},'AI 生成 · 缓存于 '+(latest.savedAt?stamp(latest.savedAt):'本次会话')),
