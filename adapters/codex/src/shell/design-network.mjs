@@ -268,7 +268,8 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
       h('h3',null,'还没有'+label+'缓存'),
       h('p',null,'点击「生成'+label+'」会把当前工程、设计文档、逻辑结构参考和已解析机制交给 AI；AI 写回后缓存在本工程，直到下一次重新生成。'),
       box('dd-net-emptyActions',btn('刷新结果',()=>refreshAI?.(),false,busy),btn('生成'+label,generate,true,busy)),
-      hint('缓存保存在工程的 AI 结果记录里，刷新页面或重开工程仍会显示；设计或代码变化不会自动清除，需要手动重新生成。')))
+      hint('缓存保存在工程的 AI 结果记录里，刷新页面或重开工程仍会显示；设计或代码变化不会自动清除，需要手动重新生成。'),
+      hint('Archify 视图只渲染已经生成的网络数据，不会直接扫描 C# 工程；先生成网络，Archify 会自动展示。')))
   if(mode==='archify')return box('dd-network',header,h(ArchifyView,{ctx,kind,source:graph,title:label}))
   return box('dd-network',header,
     box('dd-net-body',

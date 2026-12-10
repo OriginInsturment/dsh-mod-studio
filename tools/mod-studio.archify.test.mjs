@@ -35,12 +35,12 @@ const logic = {
 }
 const network = {
   title: '回合数据流', summary: '从触发到结算',
-  lanes: ['回合开始', '打出卡牌', '结算', '回合结束'],
+  lanes: ['回合开始', '打出卡牌', '结算', '反馈', '回合结束'],
   nodes: [
     { id: 'turn', label: '回合开始', kind: 'event', lane: '回合开始' },
     { id: 'play', label: '打出手牌', kind: 'event', lane: '打出卡牌' },
     { id: 'mana', label: 'ManaService', kind: 'service', lane: '结算' },
-    { id: 'damage', label: '伤害结算', kind: 'service', lane: '结算' },
+    { id: 'damage', label: '伤害结算', kind: 'service', lane: '反馈' },
     { id: 'end', label: '回合结束', kind: 'event', lane: '回合结束' },
   ],
   edges: [
@@ -50,12 +50,20 @@ const network = {
     { from: 'damage', to: 'end', label: '结束' },
   ],
 }
+const fallbackNetwork = {
+  title: '大型网络', summary: '同阶段调用',
+  lanes: ['触发', '结算'],
+  nodes: Array.from({ length: 6 }, (_, index) => ({ id: 'node-' + index, label: '节点 ' + index, kind: 'service', lane: '触发' })),
+  edges: [{ from: 'node-0', to: 'node-1', label: '同阶段' }],
+}
 const logicCandidate = model.logicArchitecture(logic)
 check('logic candidate is architecture', logicCandidate?.diagram_type === 'architecture' && logicCandidate.components.length === 4 && logicCandidate.boundaries.length === 3)
 check('logic candidate has connections', logicCandidate.connections.length >= 2, logicCandidate.connections)
 const dataflow = model.networkDataflow(network)
-check('dataflow candidate stages/nodes', dataflow?.diagram_type === 'dataflow' && dataflow.stages.length === 4 && dataflow.nodes.length === 5 && dataflow.flows.length === 4)
+check('dataflow candidate stages/nodes', dataflow?.diagram_type === 'dataflow' && dataflow.stages.length === 5 && dataflow.nodes.length === 5 && dataflow.flows.length === 4)
 check('dataflow labels are offset', dataflow.flows.every(flow => flow.labelDy === 26))
+const fallback = model.networkDataflow(fallbackNetwork)
+check('dense/same-stage network falls back to architecture', fallback?.diagram_type === 'architecture' && fallback.cards.some(card => card.title === '布局说明') && fallback.connections.every(edge => edge.label === undefined), fallback && { type: fallback.diagram_type, cards: fallback.cards?.length })
 const hierarchy = model.hierarchyArchitecture({
   title: '代码分层', layers: [{ id: 'ui', label: '表现层' }, { id: 'core', label: '核心层' }],
   nodes: [

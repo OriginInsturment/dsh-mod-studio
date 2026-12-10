@@ -12,6 +12,10 @@ const idPattern = /^[A-Za-z][A-Za-z0-9_-]*$/
 function text(value, max = 240) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
 }
+function short(value, max = 24) {
+  const plain = text(value, max + 1)
+  return plain.length > max ? plain.slice(0, max - 1) + '…' : plain
+}
 function componentType(kind) {
   return COMPONENT_TYPES.has(TYPE_MAP[String(kind || '').toLowerCase()]) ? TYPE_MAP[String(kind || '').toLowerCase()] : 'backend'
 }
@@ -22,9 +26,10 @@ function idFactory() {
     const key = String(value ?? '')
     if (map.has(key)) return map.get(key)
     const base = key.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
-    let id = base && /^[A-Za-z]/.test(base) ? base : 'node'
+    const root = base && /^[A-Za-z]/.test(base) ? base : 'node'
+    let id = root
     let index = 2
-    while (used.has(id)) id = `${base || 'node'}-${index++}`
+    while (used.has(id)) id = `${root}-${index++}`
     used.add(id)
     map.set(key, id)
     return id
@@ -90,7 +95,7 @@ function architecture(code, { title, subtitle, layers, components, edges }) {
     const key = `${a}\u0000${b}\u0000${label}`
     if (seen.has(key)) return
     seen.add(key)
-    connections.push({ from: a, to: b, label: text(label, 120) || '关系', variant: variant || 'default' })
+    connections.push({ from: a, to: b, label: short(label, 22) || '关系', variant: variant || 'default' })
   }
   for (const component of normalized) for (const dependency of component.dependencies) push(component.name, dependency, '依赖', 'dashed')
   for (const edge of edges || []) push(text(edge.from, 120), text(edge.to, 120), edge.label, edge.variant)
@@ -102,8 +107,8 @@ function architecture(code, { title, subtitle, layers, components, edges }) {
     id: componentIds.get(component.name),
     type: componentType(component.kind),
     label: component.name,
-    ...(component.role ? { sublabel: text(component.role, 80) } : {}),
-    ...(component.layer ? { tag: component.layer } : {}),
+    ...(component.role ? { sublabel: short(component.role) } : {}),
+    ...(component.layer ? { tag: short(component.layer, 30) } : {}),
     ...(component.role ? { explanation: text(component.role, 1200) } : {}),
   }))
   const decoratedConnections = connections.map(edge => ({
@@ -178,9 +183,59 @@ export function hierarchyArchitecture(graph, options = {}) {
   })
 }
 
+/** Network that cannot use dataflow's 5x5 routing → a layered architecture view. */
+export function networkArchitecture(graph, options = {}) {
+  const lanes = (graph?.lanes || []).map(lane => text(lane, 80)).filter(Boolean)
+  const layerNames = lanes.length ? lanes : ['网络结构']
+  const labelOf = id => (graph?.nodes || []).find(node => node.id === id)?.label || id
+  const components = (graph?.nodes || []).map(node => ({
+    name: text(node.label || node.id, 120),
+    kind: node.kind,
+    layer: layerNames.includes(text(node.lane, 80)) ? text(node.lane, 80) : layerNames[0],
+    role: node.description,
+    dependencies: [],
+  }))
+  const candidate = architecture('network', {
+    title: options.title || graph?.title || '网络结构',
+    subtitle: options.subtitle || graph?.summary || '按阶段分层的网络视图',
+    layers: layerNames.map(name => ({ name })),
+    components,
+    edges: (graph?.edges || []).map(edge => ({
+      from: labelOf(edge.from),
+      to: labelOf(edge.to),
+      label: edge.label || '流转',
+      variant: edge.kind === 'event' ? 'dashed' : 'default',
+    })),
+  })
+  if (!candidate) return null
+  // Dense fallback: edge labels are the main source of overlap in auto layout.
+  candidate.connections = (candidate.connections || []).map(({ label, ...edge }) => edge)
+  candidate.cards = [...(candidate.cards || []), {
+    dot: 'amber',
+    title: '布局说明',
+    items: ['该网络节点较多，或存在同阶段/回环关系，数据流布局无法容纳；已改用分层架构布局展示，节点与关系仍然保留。'],
+  }]
+  return candidate
+}
+
 /** Data-flow network → Archify dataflow diagram. */
 export function networkDataflow(graph, options = {}) {
   const sourceNodes = (graph?.nodes || []).filter(node => node && node.label)
+  const laneList = (graph.lanes || []).map(lane => text(lane, 80)).filter(Boolean)
+  if (laneList.length > 5) return networkArchitecture(graph, options)
+  const laneAt = new Map(laneList.map((lane, index) => [lane, index]))
+  const stageOf = node => laneList.includes(text(node.lane, 80)) ? laneAt.get(text(node.lane, 80)) : 0
+  const counts = new Map()
+  for (const node of sourceNodes) counts.set(stageOf(node), (counts.get(stageOf(node)) || 0) + 1)
+  const forward = (graph.edges || []).every(edge => {
+    const from = (graph.nodes || []).find(node => node.id === edge.from)
+    const to = (graph.nodes || []).find(node => node.id === edge.to)
+    return !from || !to || stageOf(from) < stageOf(to)
+  })
+  if (sourceNodes.length > 25 || [...counts.values()].some(count => count > 5) || !forward) {
+    return networkArchitecture(graph, options)
+  }
+
   if (sourceNodes.length < 2) return null
   let stages = (graph.lanes || []).map(lane => text(lane, 80)).filter(Boolean).slice(0, 5)
   if (stages.length < 2) stages = ['输入 / 触发', '结算', '输出 / 反馈']
@@ -208,7 +263,7 @@ export function networkDataflow(graph, options = {}) {
   for (const edge of graph.edges || []) {
     const from = ids.get(edge.from), to = ids.get(edge.to)
     if (!from || !to || from === to) continue
-    const label = text(edge.label, 120) || '流转'
+    const label = short(edge.label, 22) || '流转'
     const key = `${from}\u0000${to}\u0000${label}`
     if (seen.has(key)) continue
     seen.add(key)

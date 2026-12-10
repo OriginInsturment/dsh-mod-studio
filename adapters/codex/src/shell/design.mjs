@@ -7,7 +7,7 @@ import {insertTemplate,ruleTemplates,aiTemplates} from './design-templates.mjs'
 import {Code,Entities} from './design-code.mjs'
 import {Analysis} from './design-analysis.mjs'
 import {MechanismDialog} from './design-mechanism.mjs'
-import {ArchifyView} from './design-archify.mjs'
+
 
 function differences(list){
   if(list.length<2)return null
@@ -104,7 +104,6 @@ export function LogicBrief({ctx,concept,textOpen,textState,onText}){
     if(bucket)bucket.push(component)
   }
   const meta=[concept?.sourceFormat?String(concept.sourceFormat).toUpperCase():'',concept?.revision?'第 '+concept.revision+' 版':'',concept?.textLength!=null?concept.textLength+' 字':'',concept?.updatedAt?'更新 '+stamp(concept.updatedAt):''].filter(Boolean)
-  const [view,setView]=useState('archify')
   const sections=[
     brief.summary&&conceptSection('结构摘要',h('p',null,brief.summary)),
     layers.length>0&&conceptSection('分层与组件',h('div',{className:'dd-logic-layers'},...layers.map(layer=>h('div',{key:layer.id,className:'dd-logic-layer'},
@@ -134,13 +133,7 @@ export function LogicBrief({ctx,concept,textOpen,textState,onText}){
     concept?.sourcePath&&hint('来源：'+concept.sourcePath),
     concept?.sourceMissing&&hint('来源文件已移动或删除；下面是上次解析的结果。'),
     concept?.stale&&hint('来源文档已修改；点「刷新参考」重新解析。'),
-    h('div',{className:'dd-logic-viewbar'},
-      btn('解析视图',()=>setView('brief'),view==='brief'),
-      btn('Archify 视图',()=>setView('archify'),view==='archify'),
-      space(),hint('Archify 是正式视图；未安装 @tt-a1i/archify-dsh 时会给出安装提示，解析视图始终可用。')),
-    view==='archify'
-      ?h(ArchifyView,{ctx,kind:'logic',source:brief,title:concept?.title||brief.title||'逻辑结构图'})
-      :h(Fragment,null,...sections),
+    ...sections,
     h('div',{className:'dd-concept-actions'},btn(textOpen?'收起原文':'查看解析原文',onText),hint('原文按纯文本显示，是上面分层与依赖的依据。')),
     textOpen&&box('dd-concept-text',textState?.error?h('p',{className:'cs-alert'},textState.error):textState?.text==null?hint('正在读取原文…'):h('pre',null,textState.text)),
     h('details',{className:'dd-concept-json'},h('summary',null,'查看解析数据（JSON）'),h('pre',null,JSON.stringify(brief,null,2))))
@@ -503,10 +496,9 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
     }catch(e){notify(e.message)}finally{lock(false)}
   }
   return h(Fragment,null,
-    box('tabs3',tab('设计文档',()=>show(false),!concept),tab('概念与逻辑结构',()=>show(true),concept),space(),tools,!concept&&btn('新建文档',()=>add('设计'),true),!concept&&btn('引用外部文档',()=>openExternal(true))),
-    !concept&&el('switch',...['目录','正文','识别'].map(t=>btn(t,()=>{view(t);expand(false)},panel===t,false,{key:t}))),
+    box('tabs3',tab('文档',()=>show(false),!concept),tab('概念参考',()=>show(true),concept),space(),tools),
     concept?h(Concept,{ctx,doc,notify}):box('dl dd-docs mode-'+panel+(wide?' wide':''),
-      box('lst dd-panel list',box('lh',h('b',null,'文档目录')),
+      box('lst dd-panel list',box('lh',h('b',null,'文档'),space(),btn('＋ 新建',()=>add('设计'),'tiny'),btn('引用',()=>openExternal(true),'tiny')),
         ...categories.map(c=>{const list=w.docs.filter(d=>d.category===c);return h(Fragment,{key:c},
           box('fold',c+' · '+(c==='设计'?list.length:'不提取')),
           ...list.map(d=>h('div',{key:d.id,className:'di'+(c==='设计'?'':' x')+(doc===d?' on':''),...clickable(()=>choose(d.id))},
@@ -596,10 +588,10 @@ function DesignSession({ctx}){
   const editor=ctx.tab==='design',analysis=ctx.tab==='analysis',code=ctx.tab==='code'
   useEffect(()=>{setBatch(null);notify('')},[ctx.tab])
   const title={design:'设计文档',analysis:'AI 分析',code:'代码结构',ancients:'先古',monsters:'怪物',orbs:'充能球'}[ctx.tab]
-  const subtitle=analysis?'在游戏里实测时遇到问题，在这里记下来，创作台把相关内容、代码和记录一起交给 AI 分析。':editor?'勾选设计文档后可提取条目。参考和废案不参与提取。':kindsText(ctx.tab)
+  const subtitle=analysis?'在游戏里实测时遇到问题，在这里记下来，创作台把相关内容、代码和记录一起交给 AI 分析。':editor?'在这里写设计：AI 从中提取机制和预设，你复核后导入。':kindsText(ctx.tab)
   const tools=box('dd-tools',hint(status),status==='保存失败'&&btn('重试保存',()=>save(pending.current)),history.length>1&&select('AI 结果批次',result?.id||'',history.map(r=>r.id),id=>{offer(history.find(r=>r.id===id));setBatch(null)},(_,index)=>batchLabel(history[index],index)),btn('刷新 AI 结果',()=>refresh()))
   return h(ProtoPage,{page:editor||batch?'doc':code?'code':analysis?'ai':'list',wrap:!code||!!batch,className:'dd-page dd-work'},
-    (!code||batch)&&(!editor||batch)&&h('section',{className:'hero studio-heading'},h('h2',null,batch?'设计文档':title),!batch&&h('p',null,subtitle),ctx.tab==='design'&&w&&box('studio-heroTags',h('span',null,w.docs.length+' 个文档'),h('span',null,'设计参考'))),
+    (!code||batch)&&(!editor||batch)&&h('section',{className:'hero studio-heading'},h('h2',null,batch?'设计文档':title),!batch&&h('p',null,subtitle)),
     (!code||batch)&&(!editor||batch)&&tools,
     message&&h('div',{role:'status',className:'dd-message'},message),
     !w?!message&&hint('正在读取工程记录…'):h(Fragment,null,
