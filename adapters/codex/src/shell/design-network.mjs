@@ -4,12 +4,13 @@ import {ArchifyView} from './design-archify.mjs'
 import {studioElement as h} from '../client-bridge.mjs'
 import {currentDesign,designDigest,extractable} from './design-model.mjs'
 
-const NODE_COLORS={event:'#7aa2ff',resource:'#9b8cff',state:'#5fd0c0',service:'#f2b84b',command:'#ff8a5c',ui:'#ff7aa8',data:'#6f8cff',class:'#7aa2ff',interface:'#5fd0c0',enum:'#b78ce8',record:'#9b8cff',component:'#8a93a8',other:'#8a93a8'}
-const NODE_LABELS={event:'事件',resource:'资源',state:'状态',service:'服务',command:'命令',ui:'界面',data:'数据',class:'类',interface:'接口',enum:'枚举',record:'记录',component:'组件',other:'节点'}
-const colorOf=kind=>NODE_COLORS[String(kind||'').toLowerCase()]||NODE_COLORS.other
-const kindOf=kind=>String(kind||'').toLowerCase()||'other'
+const NODE_COLORS={event:'#7aa2ff',resource:'#9b8cff',state:'#5fd0c0',service:'#f2b84b',command:'#ff8a5c',ui:'#ff7aa8',data:'#6f8cff',class:'#7aa2ff',interface:'#5fd0c0',enum:'#b78ce8',record:'#9b8cff',component:'#8a93a8',external:'#c9a06a',other:'#8a93a8'}
+const NODE_LABELS={event:'事件',resource:'资源',state:'状态',service:'服务',command:'命令',ui:'界面',data:'数据',class:'类',interface:'接口',enum:'枚举',record:'记录',component:'组件',external:'文中提及',other:'节点'}
+export const colorOf=kind=>NODE_COLORS[String(kind||'').toLowerCase()]||NODE_COLORS.other
+export const kindOf=kind=>String(kind||'').toLowerCase()||'other'
+export const kindLabel=kind=>NODE_LABELS[kindOf(kind)]||kindOf(kind)
 
-function sanitizeGraph(graph,kind){
+export function sanitizeGraph(graph,kind){
   if(!graph||typeof graph!=='object')return null
   const nodes=(Array.isArray(graph.nodes)?graph.nodes:[]).filter(node=>node&&typeof node.id==='string'&&typeof node.label==='string').slice(0,200)
   const ids=new Set(nodes.map(node=>node.id))
@@ -23,8 +24,8 @@ function sanitizeGraph(graph,kind){
   }
 }
 
-function graphLayout(graph,kind){
-  if(kind==='hierarchy')return hierarchyLayout(graph)
+function graphLayout(graph,kind,options={}){
+  if(kind==='hierarchy')return hierarchyLayout(graph,options)
   return dataflowLayout(graph)
 }
 
@@ -80,14 +81,30 @@ function dataflowLayout(graph){
   return {width,height,nodes:[...position.values()],edges,lanes,top,left,nodeWidth,nodeHeight,kind:'dataflow'}
 }
 
-function hierarchyLayout(graph){
+// Connects two boxes through the facing sides: horizontal neighbours use their
+// left/right edges, everything else leaves from the bottom/top.
+function boxPath(a,b){
+  const ax=a.x+a.w/2,ay=a.y+a.h/2,bx=b.x+b.w/2,by=b.y+b.h/2
+  if(Math.abs(by-ay)<a.h){
+    const right=bx>=ax
+    const x1=right?a.x+a.w:a.x,x2=right?b.x:b.x+b.w
+    const bend=Math.max(24,Math.abs(x2-x1)*.4)*(right?1:-1)
+    return {x1,y1:ay,x2,y2:by,d:`M${x1},${ay} C${x1+bend},${ay} ${x2-bend},${by} ${x2},${by}`}
+  }
+  const down=by>ay
+  const y1=down?a.y+a.h:a.y,y2=down?b.y:b.y+b.h
+  const bend=Math.max(26,Math.abs(y2-y1)*.45)*(down?1:-1)
+  return {x1:ax,y1,x2:bx,y2,d:`M${ax},${y1} C${ax},${y1+bend} ${bx},${y2-bend} ${bx},${y2}`}
+}
+
+function hierarchyLayout(graph,{perRow:columns}={}){
   const layers=graph.layers.slice()
   const grouped=new Map(layers.map(layer=>[layer.id,[]]))
   for(const node of graph.nodes){
     const bucket=grouped.get(node.layer)||grouped.get(layers[0]?.id)
     if(bucket)bucket.push(node)
   }
-  const perRow=3,nodeWidth=208,nodeHeight=56,gapX=34,gapY=26,left=56,right=56,top=44
+  const perRow=Math.max(2,Math.min(6,columns||3)),nodeWidth=208,nodeHeight=56,gapX=34,gapY=26,left=56,right=56,top=44
   let y=top
   const bands=[],position=new Map()
   for(const layer of layers){
@@ -106,21 +123,15 @@ function hierarchyLayout(graph){
   const edges=graph.edges.map(edge=>{
     const a=position.get(edge.from),b=position.get(edge.to)
     if(!a||!b)return null
-    if(a.layer===b.layer){
-      const x1=a.x+a.w,y1=a.y+a.h/2,x2=b.x+b.w,y2=b.y+b.h/2
-      const bend=52
-      return {...edge,x1,y1,x2,y2,d:`M${x1},${y1} C${x1+bend},${y1} ${x2+bend},${y2} ${x2},${y2}`}
-    }
-    const x1=a.x+a.w/2,y1=a.y+a.h,x2=b.x+b.w/2,y2=b.y
-    const bend=Math.max(30,(y2-y1)*0.45)
-    return {...edge,x1,y1,x2,y2,d:`M${x1},${y1} C${x1},${y1+bend} ${x2},${y2-bend} ${x2},${y2}`}
+    return {...edge,...boxPath(a,b)}
   }).filter(Boolean)
   return {width,height,nodes:[...position.values()],edges,layers,bands,nodeWidth,nodeHeight,kind:'hierarchy'}
 }
 
 function GraphSvg({layout,selected,onSelect}){
   const {width,height,nodes,edges,kind}=layout
-  return h('svg',{className:'dd-net-svg',width,height,viewBox:`0 0 ${width} ${height}`,role:'img','aria-label':kind==='hierarchy'?'代码结构分层网络':'数据流网络'},
+  const related=new Set(selected?[selected,...edges.filter(edge=>edge.from===selected||edge.to===selected).flatMap(edge=>[edge.from,edge.to])]:[])
+  return h('svg',{className:'dd-net-svg'+(selected?' focus':''),width,height,viewBox:`0 0 ${width} ${height}`,role:'img','aria-label':layout.label||(kind==='hierarchy'?'代码结构分层网络':'数据流网络')},
     h('defs',null,
       h('pattern',{id:'dd-net-grid',width:28,height:28,patternUnits:'userSpaceOnUse'},h('path',{d:'M28 0H0V28',fill:'none',stroke:'currentColor',strokeOpacity:.06})),
       h('marker',{id:'dd-net-arrow',markerWidth:8,markerHeight:8,refX:6.4,refY:3,orient:'auto'},h('path',{d:'M0,0 L7,3 L0,6 Z',fill:'currentColor'})),
@@ -129,13 +140,13 @@ function GraphSvg({layout,selected,onSelect}){
     kind==='hierarchy'?layout.bands.map(band=>h('g',{key:band.id,className:'dd-net-band'},
       h('rect',{x:22,y:band.y,width:width-44,height:band.height,rx:16,className:'dd-net-bandRect'}),
       h('text',{x:40,y:band.y+24,className:'dd-net-bandLabel'},band.label),
-      h('text',{x:width-40,y:band.y+24,textAnchor:'end',className:'dd-net-bandCount'},band.count+' 个组件'))):
+      h('text',{x:width-40,y:band.y+24,textAnchor:'end',className:'dd-net-bandCount'},band.count+' 个'+(band.unit||'组件')))):
       layout.lanes.map((lane,index)=>h('g',{key:lane,className:'dd-net-lane'},
         h('rect',{x:layout.left+index*(layout.nodeWidth+88)-24,y:28,width:layout.nodeWidth+48,height:height-70,rx:18,className:'dd-net-laneRect'}),
         h('text',{x:layout.left+index*(layout.nodeWidth+88)-8,y:56,className:'dd-net-laneLabel'},lane))),
-    ...edges.map((edge,index)=>h('path',{key:'e'+index,className:'dd-net-edge '+(selected&&(edge.from===selected||edge.to===selected)?'hot':''),d:edge.d,markerEnd:'url(#dd-net-arrow)'})),
+    ...edges.map((edge,index)=>h('path',{key:'e'+index,className:'dd-net-edge'+(edge.variant==='dashed'?' dashed':'')+(selected&&(edge.from===selected||edge.to===selected)?' hot':''),d:edge.d,markerEnd:'url(#dd-net-arrow)'})),
     ...edges.map((edge,index)=>{
-      if(!edge.label)return null
+      if(!edge.label||(selected&&edge.from!==selected&&edge.to!==selected))return null
       const point=edgeLabelPoint(edge)
       const label=String(edge.label)
       const width=Math.min(180,label.length*11+16)
@@ -143,7 +154,7 @@ function GraphSvg({layout,selected,onSelect}){
         h('rect',{x:-width/2,y:-10,width,height:20,rx:10}),
         h('text',{textAnchor:'middle',dy:4},label.length>16?label.slice(0,16)+'…':label))
     }),
-    ...nodes.map(node=>h('g',{key:node.id,transform:`translate(${node.x},${node.y})`,className:'dd-net-node'+(selected===node.id?' on':''),'data-kind':kindOf(node.kind),
+    ...nodes.map(node=>h('g',{key:node.id,transform:`translate(${node.x},${node.y})`,className:'dd-net-node'+(selected===node.id?' on':'')+(selected&&!related.has(node.id)?' dim':''),'data-kind':kindOf(node.kind),
       onClick:event=>{event.stopPropagation();onSelect(node.id)},role:'button',tabIndex:0,'aria-label':node.label,
       onKeyDown:event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect(node.id)}}},
       h('rect',{width:node.w,height:node.h,rx:13,className:'dd-net-nodeRect'}),
@@ -154,15 +165,17 @@ function GraphSvg({layout,selected,onSelect}){
   )
 }
 
-function NetworkCanvas({layout,onSelect,selected}){
+function NetworkCanvas({layout,onSelect,selected,fit:fitMode}){
   const viewport=useRef(null),drag=useRef(null)
   const [view,setView]=useState({x:0,y:0,scale:1})
   const fit=()=>{
     const element=viewport.current
     if(!element)return
     const rect=element.getBoundingClientRect()
-    const scale=Math.max(.35,Math.min(1.15,Math.min(rect.width/(layout.width+40),rect.height/(layout.height+40))))
-    setView({x:(rect.width-layout.width*scale)/2,y:(rect.height-layout.height*scale)/2,scale})
+    // Width fit keeps tall layered maps readable: the top band shows first and the rest is a drag away.
+    const byWidth=fitMode==='width'&&layout.height*rect.width/(layout.width+40)>rect.height+40
+    const scale=Math.max(.35,Math.min(1.15,byWidth?rect.width/(layout.width+40):Math.min(rect.width/(layout.width+40),rect.height/(layout.height+40))))
+    setView({x:(rect.width-layout.width*scale)/2,y:byWidth?12:(rect.height-layout.height*scale)/2,scale})
   }
   useLayoutEffect(()=>{fit()},[layout.width,layout.height])
   useEffect(()=>{
@@ -215,17 +228,50 @@ function nodeDetail(layout,selected){
   return {node,incoming,outgoing}
 }
 
+/** Canvas, legend and node detail for one sanitized graph. */
+export function GraphExplorer({graph,kind='hierarchy',perRow,label,hint:help,fit}){
+  const [selected,setSelected]=useState(null)
+  const layout=useMemo(()=>{
+    const value=graph?graphLayout(graph,kind==='hierarchy'?'hierarchy':'dataflow',{perRow}):null
+    return value&&label?{...value,label}:value
+  },[graph,kind,perRow,label])
+  useEffect(()=>{setSelected(null)},[graph])
+  if(!layout)return null
+  const detail=nodeDetail(layout,selected)
+  const relation=(edge,id)=>{
+    const target=layout.nodes.find(node=>node.id===id)
+    return h('button',{key:edge.from+'>'+edge.to+(edge.label||''),type:'button',className:'dd-net-rel',onClick:()=>setSelected(id)},
+      h('i',{style:{background:colorOf(target?.kind)}}),h('span',null,target?.label||id),edge.label&&h('small',null,edge.label))
+  }
+  return box('dd-net-body',
+    box('dd-net-main',
+      graph.title&&box('dd-net-title',h('b',null,graph.title),graph.summary&&h('small',null,graph.summary)),
+      h(NetworkCanvas,{layout,selected,onSelect:setSelected,fit}),
+      box('dd-net-legend',...[...new Set(graph.nodes.map(node=>kindOf(node.kind)))].map(kindName=>
+        h('span',{key:kindName,className:'dd-net-legendItem'},h('i',{style:{background:colorOf(kindName)}}),kindLabel(kindName),
+          h('small',null,graph.nodes.filter(node=>kindOf(node.kind)===kindName).length))))),
+    detail
+      ?h('aside',{className:'dd-net-side'},
+        box('dd-net-sideHead',h('i',{style:{background:colorOf(detail.node.kind)}}),h('b',null,detail.node.label),h('small',null,kindLabel(detail.node.kind)),space(),
+          h('button',{type:'button',className:'dd-net-close','aria-label':'取消选中',onClick:()=>setSelected(null)},'×')),
+        detail.node.description?h('p',null,detail.node.description):h('p',{className:'dd-net-muted'},'文档没有写明职责。'),
+        detail.node.layer&&hint('层级：'+((layout.layers||[]).find(layer=>layer.id===detail.node.layer)?.label||detail.node.layer)),
+        detail.node.lane&&hint('通道/阶段：'+detail.node.lane),
+        detail.node.line&&hint('原文第 '+detail.node.line+' 行'),
+        detail.incoming.length>0&&h('section',null,h('h5',null,'上游（'+detail.incoming.length+'）'),...detail.incoming.slice(0,12).map(edge=>relation(edge,edge.from))),
+        detail.outgoing.length>0&&h('section',null,h('h5',null,'下游（'+detail.outgoing.length+'）'),...detail.outgoing.slice(0,12).map(edge=>relation(edge,edge.to))),
+        !detail.incoming.length&&!detail.outgoing.length&&hint('没有与其他节点相连的关系。'))
+      :box('dd-net-hint',hint(help||'点节点看职责与上下游；滚轮缩放，拖动移动，右下角「适应」复位。')))
+}
+
 export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
   const label=kind==='hierarchy'?'代码结构分层网络':'数据流网络'
   const cacheKey=kind==='hierarchy'?'hierarchy':'dataflow'
   const latest=(history||[]).find(batch=>batch&&batch[cacheKey])
-  const [selected,setSelected]=useState(null)
   const [mode,setMode]=useState('archify')
   const [busy,lock]=useState(false)
   const graph=useMemo(()=>sanitizeGraph(latest?.[cacheKey],kind),[latest?.[cacheKey],kind])
-  useEffect(()=>{setSelected(null)},[latest?.id,kind])
-  const layout=useMemo(()=>graph?graphLayout(graph,kind==='hierarchy'?'hierarchy':'dataflow'):null,[graph,kind])
-  const detail=layout?nodeDetail(layout,selected):null
+  const empty=!graph||!graph.nodes.length
   async function generate(){
     if(busy)return
     lock(true)
@@ -262,7 +308,7 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
     graph&&h('span',{className:'dd-net-cache'},'AI 生成 · 缓存于 '+(latest.savedAt?stamp(latest.savedAt):'本次会话')),
     btn('刷新结果',()=>refreshAI?.(),false,busy),
     btn(graph?'重新生成':'生成'+label,generate,true,busy))
-  if(!graph||!layout||!layout.nodes.length)return box('dd-network',header,
+  if(empty)return box('dd-network',header,
     box('dd-net-empty',
       box('dd-net-emptyArt',h('i'),h('i'),h('i'),h('i')),
       h('h3',null,'还没有'+label+'缓存'),
@@ -271,26 +317,5 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
       hint('缓存保存在工程的 AI 结果记录里，刷新页面或重开工程仍会显示；设计或代码变化不会自动清除，需要手动重新生成。'),
       hint('Archify 视图只渲染已经生成的网络数据，不会直接扫描 C# 工程；先生成网络，Archify 会自动展示。')))
   if(mode==='archify')return box('dd-network',header,h(ArchifyView,{ctx,kind,source:graph,title:label}))
-  return box('dd-network',header,
-    box('dd-net-body',
-      box('dd-net-main',
-        graph.title&&box('dd-net-title',h('b',null,graph.title),graph.summary&&h('small',null,graph.summary)),
-        h(NetworkCanvas,{layout,selected,onSelect:setSelected}),
-        box('dd-net-legend',...[...new Set(graph.nodes.map(node=>kindOf(node.kind)))].map(kindName=>
-          h('span',{key:kindName,className:'dd-net-legendItem'},h('i',{style:{background:colorOf(kindName)}}),NODE_LABELS[kindName]||kindName)))),
-      detail
-        ?h('aside',{className:'dd-net-side'},
-          box('dd-net-sideHead',h('i',{style:{background:colorOf(detail.node.kind)}}),h('b',null,detail.node.label),h('small',null,NODE_LABELS[kindOf(detail.node.kind)]||kindOf(detail.node.kind))),
-          detail.node.description&&h('p',null,detail.node.description),
-          detail.node.layer&&hint('层级：'+((layout.layers||[]).find(layer=>layer.id===detail.node.layer)?.label||detail.node.layer)),
-          detail.node.lane&&hint('通道/阶段：'+detail.node.lane),
-          detail.incoming.length>0&&h('section',null,h('h5',null,'上游（'+detail.incoming.length+'）'),...detail.incoming.slice(0,12).map((edge,index)=>{
-            const from=layout.nodes.find(node=>node.id===edge.from)
-            return h('button',{key:index,type:'button',className:'dd-net-rel',onClick:()=>setSelected(edge.from)},h('span',null,from?.label||edge.from),edge.label&&h('small',null,edge.label))
-          })),
-          detail.outgoing.length>0&&h('section',null,h('h5',null,'下游（'+detail.outgoing.length+'）'),...detail.outgoing.slice(0,12).map((edge,index)=>{
-            const to=layout.nodes.find(node=>node.id===edge.to)
-            return h('button',{key:index,type:'button',className:'dd-net-rel',onClick:()=>setSelected(edge.to)},h('span',null,to?.label||edge.to),edge.label&&h('small',null,edge.label))
-          })))
-        :box('dd-net-hint',hint('点节点看职责与上下游；滚轮缩放，拖动移动，右下角「适应」复位。'))))
+  return box('dd-network',header,h(GraphExplorer,{graph,kind:kind==='hierarchy'?'hierarchy':'dataflow',label}))
 }
