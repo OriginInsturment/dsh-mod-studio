@@ -63,19 +63,28 @@ export function Review({ctx,w,save,batch,close,notify}) {
 
 function Concept({ctx,doc,notify}) {
   const [concept,set]=useState(null)
-  const [path,setPath]=useState(''),[title,setTitle]=useState(''),[busy,lock]=useState(false)
+  const [path,setPath]=useState(''),[title,setTitle]=useState(''),[busy,lock]=useState(false),[picking,setPicking]=useState(false)
   async function call(action,path,title){
     try{set((await ctx.api(action,{projectRoot:ctx.state.root,path,title})).concept||null)}catch(e){notify(e.message)}
   }
   useEffect(()=>{call('concept')},[])
+  async function saveExternal(fields){
+    try{
+      await ctx.api('save-concept',{projectRoot:ctx.state.root,title:title.trim()||undefined,external:true,...fields})
+      await call('concept')
+      setPicking(false)
+      notify('已引用外部概念文档。')
+    }catch(e){notify(e.message)}
+  }
   async function referenceExternal(){
     if(!path.trim()||busy)return
     lock(true)
-    try{
-      await ctx.api('save-concept',{projectRoot:ctx.state.root,path:path.trim(),title:title.trim()||undefined,external:true})
-      await call('concept')
-      notify('已引用外部概念文档。')
-    }catch(e){notify(e.message)}finally{lock(false)}
+    try{await saveExternal({path:path.trim()})}finally{lock(false)}
+  }
+  function acceptExternal(item){
+    if(!item)return
+    if(item.result)saveExternal({text:item.result.text,title:title.trim()||item.result.name})
+    else saveExternal({path:item.path})
   }
   return el('panel',h('h3',null,concept?.title||'概念参考'),hint('仅作设计参考，不阻止生成。'),
     concept&&h('pre',null,JSON.stringify(concept.brief,null,2)),row(
@@ -84,9 +93,12 @@ function Concept({ctx,doc,notify}) {
       concept&&btn('清除参考',()=>call('clear-concept'))),
     h('h3',null,'引用外部概念文档'),
     hint('概念/概要设计可引用本机任意位置的 Markdown、文本或 DOCX（PDF 请先转换）。'),
-    row(h('input',{className:'ms2-input',value:path,placeholder:'外部文档绝对路径，例如 D:\\\\设计\\\\概要设计.docx',onChange:e=>setPath(e.target.value)}),
-      h('input',{className:'ms2-input',value:title,placeholder:'标题（可选）',onChange:e=>setTitle(e.target.value)}),
-      btn(busy?'正在读取…':'引用外部文档',referenceExternal,busy||!path.trim(),true)))
+    row(btn('选择文件或拖入',()=>setPicking(true),false,busy),
+      h('input',{className:'ms2-input',value:title,placeholder:'标题（可选）',onChange:e=>setTitle(e.target.value)})),
+    h('details',null,h('summary',null,'直接填写绝对路径'),
+      row(h('input',{className:'ms2-input',value:path,placeholder:'例如 D:\\\\设计\\\\概要设计.docx',onChange:e=>setPath(e.target.value)}),
+        btn(busy?'正在读取…':'引用',referenceExternal,busy||!path.trim(),true))),
+    picking&&h(ConceptPicker,{ctx,onPick:acceptExternal,onClose:()=>setPicking(false)}))
 }
 
 const EXTERNAL_FORMATS=/\.(md|markdown|txt|docx|pdf)$/i
@@ -188,6 +200,55 @@ function ExternalDocDialog({ctx,onCreate,onClose}){
         h('div',{className:'cs-row'},h('input',{className:'ms2-input',value:manual,placeholder:'例如 D:\\\\设计\\\\概要设计.docx',onChange:e=>setManual(e.target.value)}),
           h('button',{type:'button',className:'btn',disabled:busy||!manual.trim(),onClick:manualSubmit},'引用'))),
       h('p',{className:'ms2-hint'},'Markdown、文本、DOCX 会读取正文并参与提取；PDF 只登记为来源引用。拖入的文件按内容快照保存，文件夹选择的文件保留来源路径，可刷新。'),
+      error&&h('p',{role:'alert',className:'cs-alert'},error),
+      h('div',{className:'cs-row'},h('button',{type:'button',className:'btn',disabled:busy,onClick:()=>{if(!busy)onClose()}},'取消'))))
+}
+
+function ConceptPicker({ctx,onPick,onClose}){
+  const [dir,setDir]=useState(''),[entries,setEntries]=useState([]),[crumbs,setCrumbs]=useState([])
+  const [busy,lock]=useState(false),[error,fail]=useState(''),[dragging,setDragging]=useState(false)
+  async function list(path){
+    lock(true);fail('')
+    try{
+      const data=await ctx.api('external-list',{path})
+      setDir(data.path||path);setEntries(data.entries||[]);setCrumbs(data.crumbs||[])
+    }catch(e){fail(e.message)}finally{lock(false)}
+  }
+  async function chooseFolder(){
+    if(busy)return
+    try{
+      const picked=await ctx.pickDirectory()
+      if(picked)await list(picked)
+    }catch(e){fail(e.message)}
+  }
+  async function pickPath(pathname){
+    if(busy)return
+    lock(true);fail('')
+    try{onPick({path:pathname})}catch(e){fail(e.message)}finally{lock(false)}
+  }
+  async function drop(fileList){
+    const file=[...(fileList||[])][0]
+    if(!file||busy)return
+    if(!EXTERNAL_FORMATS.test(file.name)){fail('请拖入 Markdown、文本、DOCX 或 PDF 文件。');return}
+    lock(true);fail('')
+    try{
+      if(typeof file.path==='string'&&file.path){onPick({path:file.path});return}
+      const result=await ctx.api('import-external-buffer',{name:file.name,dataBase64:bytesToBase64(await file.arrayBuffer())})
+      if(result.unsupported)throw Error('PDF 概念文档请先转为 DOCX 或 Markdown。')
+      onPick({result})
+    }catch(e){fail(e.message)}finally{lock(false)}
+  }
+  return h(ctx.Modal,{title:'选择概念文档',onClose:()=>{if(!busy)onClose()}},
+    h('div',{className:'dd-external',onDragOver:e=>{e.preventDefault();if(!busy)setDragging(true)},onDragLeave:e=>{if(e.currentTarget===e.target)setDragging(false)},onDrop:e=>{e.preventDefault();setDragging(false);if(!busy)drop(e.dataTransfer?.files)}},
+      h('div',{className:'dd-drop'+(dragging?' on':''),onClick:chooseFolder,role:'button',tabIndex:0,onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseFolder()}}},
+        h('b',null,'拖入文件到这里'),h('small',null,'或点击选择文件夹，然后点选一个文档')),
+      dir&&h('div',{className:'dd-picker'},
+        h('div',{className:'dd-crumbs'},...crumbs.map((crumb,index)=>h(Fragment,{key:crumb.path},
+          index>0&&h('span',null,'/'),h('button',{type:'button',className:'btn tiny',disabled:busy,onClick:()=>list(crumb.path)},crumb.name)))),
+        entries.length===0&&h('p',{className:'ms2-hint'},'这个文件夹里没有可引用的文档。'),
+        h('div',{className:'dd-files'},...entries.map(entry=>entry.kind==='dir'
+          ?h('button',{key:entry.path,type:'button',className:'dd-dir',disabled:busy,onClick:()=>list(entry.path)},h(PI,{name:'folder',size:14}),entry.name)
+          :h('button',{key:entry.path,type:'button',className:'dd-dir',disabled:busy,onClick:()=>pickPath(entry.path)},h(PI,{name:'file',size:14}),entry.name,h('small',null,String(entry.format||'').toUpperCase()))))),
       error&&h('p',{role:'alert',className:'cs-alert'},error),
       h('div',{className:'cs-row'},h('button',{type:'button',className:'btn',disabled:busy,onClick:()=>{if(!busy)onClose()}},'取消'))))
 }
