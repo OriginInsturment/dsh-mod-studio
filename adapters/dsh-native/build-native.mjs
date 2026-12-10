@@ -92,8 +92,9 @@ const ui = await build({
   logLevel: 'warning',
 })
 let uiText = ui.outputFiles[0].text
-  .replaceAll('v1.0.25-codex-t14', 'v1.1.1')
-  .replaceAll('v1.1.0', 'v1.1.1')
+  .replaceAll('v1.0.25-codex-t14', 'v1.1.2')
+  .replaceAll('v1.1.0', 'v1.1.2')
+  .replaceAll('v1.1.1', 'v1.1.2')
 if (uiText.includes('codex-t')) throw new Error('Codex-only version badge remained in the panel bundle')
 if (!uiText.includes('已发送到宿主聊天。')) throw new Error('AI transfer status string missing')
 uiText = uiText.replaceAll('已发送到宿主聊天。', '已放入新对话草稿，请在对话里确认发送。')
@@ -108,10 +109,10 @@ await cp(path.join(here, 'src', 'entry.mjs'), path.join(out, 'index.js'))
 // 7. Manifest, patch, display metadata.
 await writeFile(path.join(out, 'package.json'), json({
   name: 'dsh-mod-studio',
-  version: '1.1.1',
+  version: '1.1.2',
   private: true,
   type: 'module',
-  description: '杀戮尖塔2创作台 1.1.1：真实工程、只读源码、预览写入、编译、编辑器、AI 上下文与 Git/发布。',
+  description: '杀戮尖塔2创作台 1.1.2：真实工程、只读源码、预览写入、编译、编辑器、AI 上下文与 Git/发布。',
   license: 'MIT',
   exports: { '.': './index.js', './client': './client.js', './icon': './icon.svg', './locale/*.json': './locale/*.json' },
   engines: { dsh: '>=0.2.1', node: '>=22' },
@@ -133,7 +134,7 @@ await mkdir(path.join(out, 'docs'), { recursive: true })
 await cp(path.join(here, 'docs', 'DETAIL.md'), path.join(out, 'docs', 'DETAIL.md'))
 for (const optional of ['README.md', 'session.mjs']) await rm(path.join(out, optional), { force: true })
 
-const archive = path.join(outRoot, 'dsh-mod-studio-1.1.1.tgz')
+const archive = path.join(outRoot, 'dsh-mod-studio-1.1.2.tgz')
 execFileSync('tar', ['-czf', archive, '-C', outRoot, 'package'])
 console.log(JSON.stringify({ out, archive, pageBytes: page.length, clientBytes: client.length, hostBytes: hostBuild.outputFiles[0].text.length }, null, 2))
 
