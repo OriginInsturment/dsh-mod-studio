@@ -11,6 +11,8 @@ const input=(label,value,set,placeholder='',maxLength=200)=>h('label',{className
   h('input',{className:'ms2-input',value:value??'',placeholder,maxLength,onChange:e=>set(e.target.value)}))
 const select=(label,value,options,set)=>h('label',{className:'rel-field'},hint(label),
   h('select',{className:'ms2-select',value,onChange:e=>set(e.target.value)},options.map(item=>h('option',{key:item,value:item},item))))
+const pick=(label,value,options,set)=>h('label',{className:'rel-field'},hint(label),
+  h('select',{className:'ms2-select',value,onChange:e=>set(e.target.value)},options.map(([optionValue,text])=>h('option',{key:optionValue,value:optionValue},text))))
 const check=(label,value,set)=>h('label',{className:'rel-check'},h('input',{type:'checkbox',checked:!!value,onChange:e=>set(e.target.checked)}),label)
 const when=at=>at?new Date(at).toLocaleString('zh-CN',{hour12:false}):'—'
 const table=(columns,rows)=>h('div',{className:'rel-table ms2-scroll'},h('table',{className:columns[0]==='变化'?'cm3':'tb'},
@@ -28,6 +30,101 @@ function publishRecords(ctx,key,clean='idle'){
 
 export function remoteState(oid,branch,refs){
   return oid&&branch&&refs?.['refs/heads/'+branch]===oid?'已推送':'未核对'
+}
+const visibilityOptions=[['public','公开'],['friends','仅好友'],['private','私有'],['unlisted','不公开']]
+const workshopDefaults=info=>({
+  title:info?.modName||info?.modId||'',
+  description:'',
+  visibility:'public',
+  contentDir:info?.contentFolder||info?.contentCandidates?.[0]?.path||'',
+  previewFile:info?.previewCandidates?.[0]?.path||'',
+  publishedFileId:info?.publishedFileId||'',
+  account:info?.account||'',
+})
+function Workshop({ctx,root}){
+  const [info,setInfo]=useState(null),[form,setForm]=useState(null),[prepared,setPrepared]=useState(null),[result,setResult]=useState(null)
+  const [error,fail]=useState(''),[notice,inform]=useState('')
+  const [loading,wait]=useState(true),[busy,setBusy]=useState(false),[publishing,setPublishing]=useState(false),[armed,arm]=useState(false)
+  const seq=useRef(0)
+  async function refresh(){
+    const ticket=++seq.current
+    wait(true);fail('')
+    try{
+      const data=await ctx.api('studio-workshop-info',{projectRoot:root})
+      if(seq.current!==ticket)return
+      setInfo({root,...data})
+      setForm(previous=>previous||workshopDefaults(data))
+    }catch(e){if(seq.current===ticket){fail(e.message);setInfo({root,error:e.message})}}
+    finally{if(seq.current===ticket)wait(false)}
+  }
+  useEffect(()=>{refresh();return()=>{seq.current++}},[])
+  const update=fields=>setForm(previous=>({...previous,...fields}))
+  const candidates=info?.contentCandidates||[],previews=info?.previewCandidates||[]
+  const canPrepare=!!form&&!busy&&!publishing&&!ctx.busy&&!ctx.compiling
+  const publishBlocked=!prepared?'请先生成上传文件。':!info?.steamcmd?'未检测到 steamcmd.exe，请安装 SteamCMD 或用 README.txt 中的命令手动上传。':!form?.account.trim()?'请填写 Steam 账号名（不需要密码）。':''
+  async function prepare(){
+    if(!canPrepare||!ctx.isCurrentProject())return
+    setBusy(true);fail('');inform('');arm(false)
+    try{
+      const data=await ctx.api('studio-workshop-prepare',{
+        projectRoot:root,title:form.title,description:form.description,visibility:form.visibility,
+        contentDir:form.contentDir.trim(),previewFile:form.previewFile.trim(),
+        publishedFileId:form.publishedFileId.trim(),account:form.account.trim()})
+      if(!ctx.isCurrentProject())return
+      setPrepared({root,...data})
+      inform('已生成上传文件：'+data.vdf)
+      const latest=await ctx.api('studio-workshop-info',{projectRoot:root}).catch(()=>null)
+      if(latest&&ctx.isCurrentProject())setInfo({root,...latest})
+    }catch(e){fail(e.message)}
+    finally{setBusy(false)}
+  }
+  async function publish(){
+    if(!prepared||publishing||!ctx.isCurrentProject())return
+    if(!armed){arm(true);inform('再次点击「确认发布到创意工坊」才会调用 steamcmd 上传。');return}
+    arm(false);setPublishing(true);fail('');inform('')
+    try{
+      const data=await ctx.api('studio-workshop-publish',{projectRoot:root,confirm:true,account:form.account.trim(),vdf:prepared.vdf})
+      if(!ctx.isCurrentProject())return
+      setResult({root,...data})
+      inform(data.status==='published'?'发布完成。':data.notice||(data.status==='prepared'?'已生成上传文件，但本机条件不足，未上传。':'发布未完成，请查看输出尾部。'))
+      const latest=await ctx.api('studio-workshop-info',{projectRoot:root}).catch(()=>null)
+      if(latest&&ctx.isCurrentProject())setInfo({root,...latest})
+    }catch(e){fail(e.message)}
+    finally{setPublishing(false)}
+  }
+  const command=prepared?.command||result?.command||info?.lastResult?.command||''
+  const tail=result?.tail||info?.lastResult?.tail||''
+  const published=result?.publishedFileId||info?.publishedFileId||''
+  return h(Fragment,null,
+    h('h3',null,'Steam 创意工坊'),
+    h('div',{className:'panel workshop-panel'},
+      error&&h('div',{className:'cs-alert',role:'alert'},error),
+      notice&&h('div',{role:'status',className:result?.status==='published'?'rel-success':'cs-alert'},notice),
+      h('div',{className:'cards4 workshop-metrics'},
+        metric('App ID',info?.appId||'2868840','创意工坊应用','folder'),
+        metric('steamcmd',loading?'检测中…':info?.steamcmd?'已检测到':'未检测到',loading?'正在搜索本机':(info?.steamcmd||'可用 README.txt 中的命令手动上传'),'check'),
+        metric('已发布 ID',published||'—',result?.status==='published'?'本次已上传':(info?.prepared?'已生成上传文件':'更新已有物品时填写'),'link'),
+        metric('上传文件',prepared||info?.prepared?'已生成':'未生成',prepared?.vdf||'先生成 item.vdf 再发布','file')),
+      h('div',{className:'cs-row'},input('标题',form?.title,value=>update({title:value}),info?.modName||'创意工坊标题',200),
+        pick('可见性',form?.visibility||'public',visibilityOptions,value=>update({visibility:value}))),
+      h('label',{className:'rel-field'},hint('描述'),h('textarea',{className:'ms2-input',rows:5,maxLength:8000,value:form?.description??'',onChange:e=>update({description:e.target.value})})),
+      h('div',{className:'cs-row'},input('内容目录',form?.contentDir,value=>update({contentDir:value}),'游戏 mods 目录或工程构建输出目录',500)),
+      candidates.length>0&&h('div',{className:'cs-row workshop-hints'},hint('候选：'),...candidates.slice(0,6).map(item=>h(Fragment,{key:item.path},button(item.label,()=>update({contentDir:item.path}),publishing||busy,false)))),
+      h('div',{className:'cs-row'},input('预览图',form?.previewFile,value=>update({previewFile:value}),'PNG/JPG 预览图路径',500)),
+      previews.length>0&&h('div',{className:'cs-row workshop-hints'},hint('候选：'),...previews.slice(0,8).map(item=>h(Fragment,{key:item.path},button(item.label,()=>update({previewFile:item.path}),publishing||busy,false)))),
+      h('div',{className:'cs-row'},input('Steam 账号名',form?.account,value=>update({account:value}),'仅账号名，不保存密码',64),
+        input('已发布 ID',form?.publishedFileId,value=>update({publishedFileId:value}),'更新已有物品时填写',20)),
+      hint('账号名只用于 steamcmd 登录缓存；创作台不保存密码。首次登录请在命令行执行 steamcmd +login <账号>。'),
+      h('div',{className:'cs-row'},button(loading?'正在检测…':'重新检测',refresh,loading||busy||publishing),
+        button(busy?'正在生成…':'生成上传文件',prepare,!canPrepare),
+        button(publishing?'正在发布…':armed?'确认发布到创意工坊':'一键发布',publish,!prepared||!form?.account.trim()||!info?.steamcmd||busy||publishing||!!ctx.busy||!!ctx.compiling,true),
+        armed&&!publishing&&button('取消',()=>{arm(false);inform('')})),
+      publishBlocked&&!result&&hint(publishBlocked),
+      prepared&&h('div',{className:'cs-row workshop-files'},hint('上传文件：'),h('code',null,prepared.vdf)),
+      command&&h('div',{className:'cs-row'},h('pre',{className:'workshop-pre','aria-label':'steamcmd 命令'},command)),
+      tail&&h('div',{className:'cs-row'},h('details',{className:'workshop-details',open:true},h('summary',null,'最近一次发布输出 · 末尾 40 行'),h('pre',{className:'workshop-pre'},tail))),
+      info?.lastResult&&hint('最近发布：'+(info.lastResult.ok?'成功':'未完成')+' · '+when(info.lastResult.at)+(info.lastResult.durationMs!=null?' · '+(info.lastResult.durationMs/1000).toFixed(1)+' 秒':'')),
+      hint('发布可能更新线上物品；steamcmd 使用本机缓存的登录凭据。创作台只写入 .modstudio/workshop。')))
 }
 export function ReleasePage(ctx) {
   return h(Page,{...ctx,key:ctx.tab+'|'+ctx.state.root})
@@ -88,6 +185,7 @@ function Page(ctx) {
     error&&h('div',{role:'alert',className:'cs-alert'},error),
     notice&&h('div',{role:'status',className:'rel-success'},notice),
     state&&h('fieldset',{disabled:locked},h(git?Repository:Records,{key:state.revision,s:state,ctx,ask,refs,parent})),
+    !git&&state&&h(Workshop,{key:'workshop-'+root,ctx,root}),
     pending&&h(ctx.Modal,{title:pending.title,onClose:()=>ask(null)},
       h('div',{className:'cs-dialog rel-confirm'},hint(root),h('pre',null,pending.detail),
         row(button('取消',()=>ask(null)),button('确认执行',execute,locked,true)))))

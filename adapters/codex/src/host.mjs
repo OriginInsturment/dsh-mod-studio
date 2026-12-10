@@ -1,6 +1,8 @@
 import {createEditBufferStore} from './edit-buffer-store.mjs'
 import {editorState} from './editors.mjs'
 import {releaseAction} from './release-host.mjs'
+import {checkDependencyRepos, checkVersions} from './version-check.mjs'
+import {workshopInfo, workshopPrepare, workshopPublish} from './workshop.mjs'
 import { issueRevision, openFile, receiveAI, saveDesign, settings } from './workspace-actions.mjs'
 import { projectReads, pendingWriteCounts } from './project-reads.mjs'
 import { appendRecord, readRecord } from './project-data.mjs'
@@ -258,8 +260,8 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       return { status: 200, body: { ok: true, recent: await availability(entries) } }
     }
     let buildInfo={}
-    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','delete-character', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation'])
-    if (scopedActions.has(action) || action.startsWith('studio-git-') || action.startsWith('studio-release-')) {
+    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','delete-character', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
+    if (scopedActions.has(action) || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
         status: 409, body: { ok: false, error: { code: 'mod-studio/project-changed', message: 'The selected project changed. Reload the studio before retrying.' } },
@@ -270,7 +272,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       try {
         if(action==='translate-localization'&&args.confirmOnline!==true)throw Error('请先确认将中文本地化内容发送给在线翻译服务。')
         if (action === 'compile-record') return success({record:await local.compile.get(root)})
-        if (action.startsWith('studio-') || ['translate-localization','edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','project-design-save','project-file-open','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','compile-project','project-settings'].includes(action)) {
+        if (action.startsWith('studio-') || ['translate-localization','edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','project-design-save','project-file-open','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','compile-project','project-settings','adapt-check','adapt-deps'].includes(action)) {
           if (await projectPath(root) !== root) throw Error('工程实际路径已改变，请重新打开。')
         }
         if(action==='edit-buffer-read')return success({records:await buffers.read(root)})
@@ -295,6 +297,14 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
           if (!within(root,manifest) || !within(root,await realpath(manifest))) throw Error('工程清单路径已改变。')
         }
         if (action === 'compile-project') buildInfo={library:current.project.library,modVersion:current.project.version}
+        if (action === 'adapt-check') return success(await checkVersions({root,project:current.project,state:current}))
+        if (action === 'adapt-deps') return success(await checkDependencyRepos({root,contentPath}))
+        if (action.startsWith('studio-workshop-')) {
+          if (action === 'studio-workshop-info') return success(await workshopInfo({state:current}))
+          if (action === 'studio-workshop-prepare') return success(await workshopPrepare({root,state:current,contentPath,args}))
+          if (action === 'studio-workshop-publish') return success(await workshopPublish({root,state:current,args}))
+          throw Error('未知的创意工坊操作。')
+        }
         if (action.startsWith('studio-git-')||action.startsWith('studio-release-')){
           return success(await releaseAction(root,action,args,{...current,compile:await local.compile.get(root)}))
         }

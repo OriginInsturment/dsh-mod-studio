@@ -7,15 +7,20 @@ import {VerifyPage} from './verify.mjs'
 import {Preview} from './workflows.mjs'
 export {Transfer} from './workflows.mjs'
 
+const designCountCache=new Map()
 export function useDesignCounts(api,state,tab){
   const root=state?.root
   const [data,set]=useState(null)
   useEffect(()=>{
     let live=true
-    if(root)api('project-record-read',{projectRoot:root,kind:'design',name:'workspace'}).then(
-      r=>{if(live)set({root,value:r.value})},()=>{if(live)set(null)})
+    if(!root)return
+    // Show the last known counts immediately; refresh in the background.
+    if(designCountCache.has(root))set({root,value:designCountCache.get(root)})
+    api('project-record-read',{projectRoot:root,kind:'design',name:'workspace'}).then(
+      r=>{designCountCache.set(root,r.value);if(live)set({root,value:r.value})},
+      ()=>{if(live&&!designCountCache.has(root))set(null)})
     return ()=>{live=false}
-  },[root,tab])
+  },[root])
   const workspace=data?.root===root?data?.value:null
   try{return {...designCounts(state,workspace),docs:shellDocs(workspace)}}catch{return {...designCounts(state,null),docs:[]}}
 }

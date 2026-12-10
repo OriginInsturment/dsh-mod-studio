@@ -43,3 +43,22 @@
  .rel-page .cs-metrics .cs-tile strong{font-size:16px}
  .rel-page .rel-table td,.rel-page .rel-table th{padding:9px}
 }
+
+/* 版本适配（验证页顶部卡片） */
+.adapt-card .ph{flex-wrap:wrap}
+.adapt-body{display:flex;flex-direction:column;gap:14px;padding:16px 20px;min-width:0}
+.adapt-body .cards4{gap:12px}
+.adapt-table{overflow:auto;max-width:100%}
+.adapt-table table{min-width:520px}
+.adapt-table th{white-space:nowrap}
+.adapt-notes{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:var(--dsw-alias-label-secondary);font-size:13px}
+.adapt-body>small{color:var(--dsw-alias-label-secondary)}
+
+/* Steam 创意工坊（发布页） */
+.rel-page .panel>.workshop-metrics{margin:12px 18px;max-width:calc(100% - 36px)}
+.workshop-pre{flex:1 1 100%;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:10px 12px;max-height:220px;overflow:auto}
+.workshop-details{flex:1 1 100%;min-width:0}
+.workshop-files code{overflow-wrap:anywhere;font-size:12px;color:var(--dsw-alias-label-secondary)}
+.workshop-hints{font-size:12px}
+.workshop-hints .btn{padding:3px 10px;font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workshop-panel textarea{min-height:110px}

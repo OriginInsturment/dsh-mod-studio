@@ -80,3 +80,10 @@ html[data-theme=light] .ct-page[data-proto] :is(.tl,.gc,.pg .ph3,.kt th,.kt tr.g
 html[data-theme=light] .ct-page[data-proto] :is(.evl .er.on,.kt tr.on td,.kt tr.r:hover td,.seg2 b.on,.chips3 b.on){background:#eeebff;color:#33277c}
 html[data-theme=light] .ct-page[data-proto] :is(.tl .ic,.bigic){background:color-mix(in srgb,var(--c) 15%,white);color:color-mix(in srgb,var(--c) 66%,black)}
 html[data-theme=light] .ct-page[data-proto] .dsec h5{color:var(--mu)}
+
+/* Large libraries: defer offscreen tile work and keep lazy card slots stable. */
+.ct-page[data-proto] .ct-tile{content-visibility:auto;contain-intrinsic-size:220px 300px}
+.ct-cardSlot{display:flex;align-items:center;justify-content:center;width:100%;min-height:0}
+.ct-cardSkeleton{width:100%;aspect-ratio:5/7;border-radius:12px;background:linear-gradient(110deg,var(--panel2) 8%,var(--panel) 18%,var(--panel2) 33%);background-size:200% 100%;animation:ctSheen 1.2s linear infinite}
+@keyframes ctSheen{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.ct-cardSkeleton{animation:none}}

@@ -12,12 +12,41 @@ export function compileView({root,attempt,compiling,record}){
   return {status:cancelled?'已取消编译':record.passed?'编译通过':'编译失败',record}
 }
 const button=(label,onClick,disabled,primary=false)=>h('button',{className:'btn sm'+(primary?' ac':''),onClick,disabled},label)
-const metric=(label,value,caption)=>h('div',{className:'sc'},h('div',{className:'top'},h('span',{className:'ico'},h(PI,{name:({错误:'warn',警告:'pencil',耗时:'clock',记录:'check'})[label]})),label),h('b',null,value),h('small',null,caption))
+const metric=(label,value,caption)=>h('div',{className:'sc'},h('div',{className:'top'},h('span',{className:'ico'},h(PI,{name:({错误:'warn',警告:'pencil',耗时:'clock',记录:'check','本机游戏版本':'check','工程目标版本':'link','基础库':'folder','RitsuLib 兼容版本':'cards'})[label]})),label),h('b',null,value),h('small',null,caption))
 const filesFor=items=>new Set((items||[]).map(item=>item.file).filter(Boolean)).size+' 个文件'
+const versionTone=status=>status==='match'?'rel':status==='update-available'?'old':''
+const versionLabel=status=>status==='match'?'版本一致':status==='update-available'?'需要适配':'信息不足'
+const dependencyStateLabel=state=>({ok:'满足','update-required':'需更新',missing:'未检测到',unknown:'未知',failed:'检查失败'})[state]||state||'未知'
+const versionRows=(version,dependencies)=>{
+  if(dependencies)return (dependencies.dependencies||[]).map(item=>({id:item.id,minVersion:item.required||'',installedVersion:'',state:item.status,repo:item.repo,latest:item.latest}))
+  return version?.dependencies||[]
+}
 export function VerifyPage(ctx){
   const {api,compiling,state:{root,manifest,project}}=ctx
   const attempt=ctx.lastAttempt.current
   const [result,set]=useState(null),[error,fail]=useState(''),[cancelling,wait]=useState(false)
+  const [adapt,setAdapt]=useState(null),[adaptError,setAdaptError]=useState(''),[adaptBusy,setAdaptBusy]=useState(false)
+  const [deps,setDeps]=useState(null),[depsBusy,setDepsBusy]=useState(false)
+  useEffect(()=>{
+    let live=true
+    setAdapt(null);setAdaptError('')
+    api('adapt-check',{projectRoot:root}).then(data=>{if(live)setAdapt({root,...data})},e=>{if(live)setAdaptError(e.message)})
+    return ()=>{live=false}
+  },[root])
+  async function runAdaptCheck(){
+    if(adaptBusy)return
+    setAdaptBusy(true);setAdaptError('')
+    try{const data=await api('adapt-check',{projectRoot:root});setAdapt({root,...data})}
+    catch(e){setAdaptError(e.message)}
+    finally{setAdaptBusy(false)}
+  }
+  async function runDependencyCheck(){
+    if(depsBusy)return
+    setDepsBusy(true);setAdaptError('')
+    try{const data=await api('adapt-deps',{projectRoot:root});setDeps({root,...data})}
+    catch(e){setAdaptError(e.message)}
+    finally{setDepsBusy(false)}
+  }
   useEffect(()=>{
     let live=true
     set(null);fail('');wait(false)
@@ -56,7 +85,34 @@ export function VerifyPage(ctx){
     target.scrollIntoView({block:'center'})
   }
   const tail=(Array.isArray(record?.tail)?record.tail.join('\n'):String(record?.tail||'')).trimEnd().split(/\r?\n/).slice(-40).join('\n')
+  const version=adapt?.root===root?adapt:null
+  const dependencyData=deps?.root===root?deps:null
+  const dependencyRows=versionRows(version,dependencyData)
+  const game=version?.game,target=version?.target,libs=version?.libs
+  const versionCard=h('section',{className:'panel adapt-card'},
+    h('div',{className:'ph'},h(PI,{name:'check'}),h('b',null,'版本适配'),h('span',null,'本机游戏、工程目标与依赖仓库'),h('span',{className:'sp'}),
+      h('span',{className:'pill2 '+(version?versionTone(version.status):''),role:'status'},version?versionLabel(version.status):'未检查')),
+    h('div',{className:'adapt-body'},
+      adaptError&&h('div',{className:'cs-alert',role:'alert'},adaptError),
+      h('div',{className:'cards4'},
+        metric('本机游戏版本',version?game?.installedVersion||'未检测到':'—',version?(game?.installedVersion?[game?.channel==='beta'?'beta 分支':'稳定分支',game?.install].filter(Boolean).join(' · '):'未检测到游戏安装目录'):'正在读取本机版本…'),
+        metric('工程目标版本',version?target?.gameVersion||'未声明':'—',version?({csproj:'来自 csproj',manifest:'来自清单',project:'来自工程设置'}[target?.source]||'来自 csproj / 清单'):''),
+        metric('基础库',version?target?.libraryLabel||'—':'—',version?(target?.library==='base'?(libs?.baseLibVersion?'BaseLib '+libs.baseLibVersion:'未检测到 BaseLib'):target?.library==='ritsu'?(libs?.ritsuVersion?'RitsuLib '+libs.ritsuVersion:'未检测到 RitsuLib'):'工程未使用基础库'):''),
+        metric('RitsuLib 兼容版本',version?(libs?.ritsuVersions?.length?libs.ritsuVersions.join(' / '):'未检测到'):'—',version?(libs?.ritsuVersion?'安装版本 '+libs.ritsuVersion:'来自 RitsuLib compat 目录'):'')),
+      dependencyRows.length>0&&h('div',{className:'adapt-table'},h('table',{className:'tb'},
+        h('thead',null,h('tr',null,...(dependencyData?['依赖','最低版本','最新标签','状态','仓库']:['依赖','最低版本','本机版本','状态']).map(label=>h('th',{key:label},label)))),
+        h('tbody',null,dependencyRows.map(item=>h('tr',{key:item.id},
+          h('td',null,item.id),h('td',null,item.minVersion||'—'),
+          dependencyData?h('td',null,item.latest||'—'):h('td',null,item.installedVersion||'—'),
+          h('td',null,dependencyStateLabel(item.state)),
+          dependencyData&&h('td',null,item.repo||'—')))))),
+      dependencyData&&h('small',null,[dependencyData.configured?'.modstudio/dependencies.json':'尚未配置 .modstudio/dependencies.json（依赖 ID → 仓库地址）',dependencyData.checkedAt&&('检查于 '+new Date(dependencyData.checkedAt).toLocaleString('zh-CN'))].filter(Boolean).join(' · ')),
+      version?.notes?.length>0&&h('ul',{className:'adapt-notes'},...version.notes.map((note,index)=>h('li',{key:index},note))),
+      h('div',{className:'cs-row'},button(adaptBusy?'正在检查…':'检查版本',runAdaptCheck,adaptBusy||compiling,true),
+        button(depsBusy?'正在检查依赖…':'检查依赖仓库',runDependencyCheck,depsBusy||compiling)),
+      h('small',null,'只读取版本信息，不会自动改写代码；代码结构问题请用本页「编译」按钮确认。')))
   return h(ProtoPage,{page:'verify',className:'cs-verify'},
+    versionCard,
     h('section',{className:'hero'},h('h2',null,'验证'),h('p',null,'编译检查 · '+(project.modName||project.modId))),
     h('div',{id:'out'},h('div',{className:'big '+(compiling?'run':!record||record.error?.code==='mod-studio/compile-cancelled'?'idle':record.passed?'ok':'no'),'data-status':display},h('span',{className:'ico'},h(PI,{name:record?(record.passed?'check':'warn'):'clock'})),
       h('div',{role:'status'},h('h2',null,display),h('p',null,record?.at?new Date(record.at).toLocaleString('zh-CN'):compiling?'正在运行编译，请稍候。':'编译结果会保存在本机。')),

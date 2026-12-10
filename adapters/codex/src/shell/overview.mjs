@@ -11,6 +11,17 @@ export function ProjectPage(ctx) {
   const {state,drafts,t,api,pending}=ctx
   const {project,root}=state
   const library=project.library || 'none'
+  const character=(project.characters||[]).find(item=>item.className===project.characterClass)
+    || (project.characters||[]).find(item=>item.background)
+    || (project.characters||[])[0]
+  const background=character?.background ? ctx.contentTools?.assetUrl?.(character.background) : ''
+  const heroStyle=background?{
+    backgroundImage:`linear-gradient(180deg,rgba(8,10,18,.28) 0%,rgba(8,10,18,.55) 55%,rgba(8,10,18,.86) 100%),url("${background}")`,
+    backgroundSize:'cover',
+    backgroundPosition:'center 30%',
+    backgroundRepeat:'no-repeat',
+  }:undefined
+  const heroText=background?{color:'#fff',textShadow:'0 2px 12px rgba(0,0,0,.65)'}:undefined
   const [next,setNext]=useState(null), [record,setRecord]=useState(true)
   const [saving,setSaving]=useState(false)
   const impact=libraryImpact(state), counts=overviewCounts(state,drafts,ctx.designStats)
@@ -47,11 +58,11 @@ export function ProjectPage(ctx) {
   const go=(label,onClick)=>h('button',{type:'button',className:'pt-link',onClick},label)
   return h(ProtoPage,{page:'overview',className:'cs-overview'},
     h('div',{id:empty?'new':'keep'},
-    h('section',{className:'hero cs-hero'},
+    h('section',{className:'hero cs-hero'+(background?' has-character-bg':''),style:heroStyle},
       h('label',{className:'lib'},'基础库',h('select',{'aria-label':'基础库',disabled:saving||ctx.busy||ctx.compiling,value:library,onChange:e=>select(e.target.value)},
         Object.entries(libName).map(([value,name])=>h('option',{key:value,value},name)))),
-      h('h2',null,project.modName||project.modId),
-      h('p',null,libName[library]+' · '+(state.scan?.filesScanned||0)+' 个文件'+(empty?'':' · 上次写入 '+time(state.lastSync?.at)))),
+      h('h2',{style:heroText},project.modName||project.modId),
+      h('p',{style:heroText},libName[library]+' · '+(state.scan?.filesScanned||0)+' 个文件'+(empty?'':' · 上次写入 '+time(state.lastSync?.at)))),
     empty ? h('section',null,h('h3',null,t('shell.start')),
       h('div',{className:'list'},h('ol',{className:'steps'},
         h('li',{className:'cs-step'},'确认基础库与依赖',h('span',{className:'go'},go('工程设置',()=>ctx.navigate('settings',{section:'dependencies'})))),

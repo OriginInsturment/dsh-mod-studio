@@ -44,7 +44,7 @@ window.__ModuleLoader__.load({
   return {inject:['slots','locale'],apply(ctx){
    clientCtx=ctx
    const t=ctx.locale.bind(ns)
-   ctx.effect(()=>ctx.locale.register(ns,{zh:{'panel.label':'杀戮尖塔2mod创作台 1.1'},en:{'panel.label':'Creation Studio 1.1'}}),'mod-studio: dictionaries')
+   ctx.effect(()=>ctx.locale.register(ns,{zh:{'panel.label':'杀戮尖塔2创作台'},en:{'panel.label':'Slay the Spire 2 Creation Studio'}}),'mod-studio: dictionaries')
    ctx.effect(()=>ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id,locale:ns,inject:()=>({})},Panel)),'mod-studio: main')
    ctx.effect(()=>ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id,order:17,locale:ns,label:()=>t('panel.label')},Icon)),'mod-studio: sidebar')
    ctx.effect(()=>ctx.on('theme/change',()=>syncTheme()),'mod-studio: theme')

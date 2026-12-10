@@ -49,7 +49,7 @@ await writeFile(vendorIndexPath, vendorIndex)
 
 // 2. Host bridge: the Codex adapter host without Codex-only globals or preview restrictions.
 const hostSourcePath = path.join(adapter, 'src', 'host.mjs')
-const hostSource = await read(hostSourcePath)
+const hostSource = (await read(hostSourcePath)).replace(/\r\n/g, '\n')
 let hostPatched = hostSource.replace('  process.env.DSH_HOME = dataRoot\n', '')
 if (hostPatched === hostSource) throw new Error('Host patch did not apply')
 // The agent `defaults` action must advertise the studio workspace the guards actually accept.
@@ -92,7 +92,8 @@ const ui = await build({
   logLevel: 'warning',
 })
 let uiText = ui.outputFiles[0].text
-  .replaceAll('v1.0.25-codex-t14', 'v1.1.0')
+  .replaceAll('v1.0.25-codex-t14', 'v1.1.1')
+  .replaceAll('v1.1.0', 'v1.1.1')
 if (uiText.includes('codex-t')) throw new Error('Codex-only version badge remained in the panel bundle')
 if (!uiText.includes('已发送到宿主聊天。')) throw new Error('AI transfer status string missing')
 uiText = uiText.replaceAll('已发送到宿主聊天。', '已放入新对话草稿，请在对话里确认发送。')
@@ -107,10 +108,10 @@ await cp(path.join(here, 'src', 'entry.mjs'), path.join(out, 'index.js'))
 // 7. Manifest, patch, display metadata.
 await writeFile(path.join(out, 'package.json'), json({
   name: 'dsh-mod-studio',
-  version: '1.1.0',
+  version: '1.1.1',
   private: true,
   type: 'module',
-  description: '杀戮尖塔2创作台 1.1.0：真实工程、只读源码、预览写入、编译、编辑器、AI 上下文与 Git/发布。',
+  description: '杀戮尖塔2创作台 1.1.1：真实工程、只读源码、预览写入、编译、编辑器、AI 上下文与 Git/发布。',
   license: 'MIT',
   exports: { '.': './index.js', './client': './client.js', './icon': './icon.svg', './locale/*.json': './locale/*.json' },
   engines: { dsh: '>=0.2.1', node: '>=22' },
@@ -119,8 +120,8 @@ await writeFile(path.join(out, 'package.json'), json({
 }))
 await writeFile(path.join(out, 'cordis.patch.yml'), "- insert:\n    - id: mod-studio\n      name: dsh-mod-studio\n")
 await mkdir(path.join(out, 'locale'), { recursive: true })
-await writeFile(path.join(out, 'locale', 'zh.json'), json({ meta: { title: '杀戮尖塔2mod创作台 1.1', description: '在 DSH 中打开真实 Godot 模组工程：编辑预设、预览并写入 C# 与本地化，挂载只读源码、编译与打开编辑器。' } }))
-await writeFile(path.join(out, 'locale', 'en.json'), json({ meta: { title: 'Slay the Spire 2 Mod Creation Studio 1.1', description: 'Work on real Godot mod projects inside DSH: edit presets, preview and write C# and localization, mount read-only game source, compile and open editors.' } }))
+await writeFile(path.join(out, 'locale', 'zh.json'), json({ meta: { title: '杀戮尖塔2创作台', description: '在 DSH 中打开真实 Godot 模组工程：编辑预设、预览并写入 C# 与本地化，挂载只读源码、编译与打开编辑器。' } }))
+await writeFile(path.join(out, 'locale', 'en.json'), json({ meta: { title: 'Slay the Spire 2 Creation Studio', description: 'Work on real Godot mod projects inside DSH: edit presets, preview and write C# and localization, mount read-only game source, compile and open editors.' } }))
 await cp(path.join(here, 'docs'), path.join(out, 'docs'), { recursive: true }).catch(() => {})
 for (const name of ['LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.txt', 'icon.svg']) {
   await cp(path.join(base, name), path.join(out, name)).catch(() => {})
@@ -132,6 +133,7 @@ await mkdir(path.join(out, 'docs'), { recursive: true })
 await cp(path.join(here, 'docs', 'DETAIL.md'), path.join(out, 'docs', 'DETAIL.md'))
 for (const optional of ['README.md', 'session.mjs']) await rm(path.join(out, optional), { force: true })
 
-const archive = path.join(outRoot, 'dsh-mod-studio-1.1.0.tgz')
+const archive = path.join(outRoot, 'dsh-mod-studio-1.1.1.tgz')
 execFileSync('tar', ['-czf', archive, '-C', outRoot, 'package'])
 console.log(JSON.stringify({ out, archive, pageBytes: page.length, clientBytes: client.length, hostBytes: hostBuild.outputFiles[0].text.length }, null, 2))
+
