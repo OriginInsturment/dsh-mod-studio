@@ -10,10 +10,38 @@ import { createLocalData } from './local-data.mjs'
 import { writeFile, rename, readFile, lstat, realpath, readdir, stat, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
+import { extractDocxText } from '../../../docx.js'
 
 const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'])
 const frameNames = new Set(['attack', 'skill', 'power', 'ancient', 'quest', 'default', 'banner', 'ancient-banner', 'card-default', 'power-default','border-attack','border-skill','border-power','plaque','energy'])
 const MAX_IMAGE = 8 * 1024 * 1024
+const EXTERNAL_DOC_LIMIT = 20 * 1024 * 1024
+
+function externalDocumentPath(value) {
+  if (typeof value !== 'string' || !path.isAbsolute(value)) throw new Error('请输入外部文档的绝对路径。')
+  const absolute = path.resolve(value)
+  if (!/\.(md|markdown|txt|docx|pdf)$/i.test(absolute)) throw new Error('仅支持 Markdown、文本、DOCX 与 PDF。')
+  return absolute
+}
+
+// External references are explicit, user-picked local files: Design docs absorb
+// Markdown/text/DOCX bodies, PDFs only register a source reference.
+async function readExternalDocument(input) {
+  const absolute = externalDocumentPath(input?.path)
+  const info = await stat(absolute).catch(() => null)
+  if (!info?.isFile()) throw new Error('文件不存在或不是普通文件：' + absolute)
+  if (info.size > EXTERNAL_DOC_LIMIT) throw new Error('文档超过 20 MiB。')
+  const format = path.extname(absolute).slice(1).toLowerCase()
+  const name = path.basename(absolute)
+  if (format === 'pdf') return { ok: true, text: '', unsupported: true, format, name, path: absolute, size: info.size }
+  if (format === 'docx') {
+    const text = String(extractDocxText(await readFile(absolute)) || '')
+    if (!text.trim()) throw new Error('DOCX 正文为空。')
+    return { ok: true, text: text.slice(0, 200000), format, name, path: absolute, size: info.size }
+  }
+  const text = await readFile(absolute, 'utf8')
+  return { ok: true, text: text.slice(0, 200000), format, name, path: absolute, size: info.size }
+}
 
 function within(root, candidate) {
   const relative = path.relative(root, candidate)
@@ -254,6 +282,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (typeof action !== 'string' || !payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid studio action or payload.')
     const args = { ...payload, action }
     await guardStudioStorage()
+    if (action === 'read-external-doc') return { status: 200, body: await readExternalDocument(args) }
     if (action === 'startup-issue') return { status: 200, body: { ok: true, issue: startupIssue } }
     if (action === 'recent-list' || action === 'recent-forget') {
       const entries = action === 'recent-list' ? await local.recent.list() : await local.recent.forget(args.root)
@@ -358,7 +387,16 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (action === 'set-project') args.root = await projectPath(args.root)
     if (action === 'create-project') await guardCreate(args)
     if (action === 'source-configure') args.path = args.path ? await sourcePath(args.path) : ''
-    if (['read-doc', 'read-external-doc', 'parse-design', 'parse-concept', 'save-concept'].includes(action) && args.path) {
+    const externalConcept = ['parse-concept', 'save-concept'].includes(action) && args.external === true && !!args.path
+    if (externalConcept) {
+      const absolute = externalDocumentPath(args.path)
+      if (/\.pdf$/i.test(absolute)) throw new Error('PDF 概念文档请先转为 DOCX 或 Markdown。')
+      const info = await stat(absolute).catch(() => null)
+      if (!info?.isFile()) throw new Error('文件不存在或不是普通文件：' + absolute)
+      if (info.size > EXTERNAL_DOC_LIMIT) throw new Error('文档超过 20 MiB。')
+      args.path = absolute
+    }
+    if (['read-doc', 'parse-design', 'parse-concept', 'save-concept'].includes(action) && args.path && !externalConcept) {
       const checked = await guardDocument(args.path)
       if (action === 'read-doc') {
         const current = await state()

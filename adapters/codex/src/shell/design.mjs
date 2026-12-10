@@ -63,15 +63,61 @@ export function Review({ctx,w,save,batch,close,notify}) {
 
 function Concept({ctx,doc,notify}) {
   const [concept,set]=useState(null)
+  const [path,setPath]=useState(''),[title,setTitle]=useState(''),[busy,lock]=useState(false)
   async function call(action,path,title){
     try{set((await ctx.api(action,{projectRoot:ctx.state.root,path,title})).concept||null)}catch(e){notify(e.message)}
   }
   useEffect(()=>{call('concept')},[])
+  async function referenceExternal(){
+    if(!path.trim()||busy)return
+    lock(true)
+    try{
+      await ctx.api('save-concept',{projectRoot:ctx.state.root,path:path.trim(),title:title.trim()||undefined,external:true})
+      await call('concept')
+      notify('已引用外部概念文档。')
+    }catch(e){notify(e.message)}finally{lock(false)}
+  }
   return el('panel',h('h3',null,concept?.title||'概念参考'),hint('仅作设计参考，不阻止生成。'),
     concept&&h('pre',null,JSON.stringify(concept.brief,null,2)),row(
       doc?.sourcePath&&btn('设为概念参考',()=>call('save-concept',doc.sourcePath,doc.title)),
       concept?.sourcePath&&btn('刷新参考',()=>call('save-concept',concept.sourcePath,concept.title)),
-      concept&&btn('清除参考',()=>call('clear-concept'))))
+      concept&&btn('清除参考',()=>call('clear-concept'))),
+    h('h3',null,'引用外部概念文档'),
+    hint('概念/概要设计可引用本机任意位置的 Markdown、文本或 DOCX（PDF 请先转换）。'),
+    row(h('input',{className:'ms2-input',value:path,placeholder:'外部文档绝对路径，例如 D:\\\\设计\\\\概要设计.docx',onChange:e=>setPath(e.target.value)}),
+      h('input',{className:'ms2-input',value:title,placeholder:'标题（可选）',onChange:e=>setTitle(e.target.value)}),
+      btn(busy?'正在读取…':'引用外部文档',referenceExternal,busy||!path.trim(),true)))
+}
+
+function ExternalDocDialog({ctx,onCreate,onClose}){
+  const [file,setFile]=useState(''),[title,setTitle]=useState(''),[category,setCategory]=useState('设计')
+  const [busy,lock]=useState(false),[error,fail]=useState('')
+  async function submit(){
+    if(!file.trim()||busy)return
+    lock(true);fail('')
+    try{
+      const result=await ctx.api('read-external-doc',{path:file.trim()})
+      const base=String(result.name||'外部文档').replace(/\.[^.]+$/,'')
+      const reference=!!result.unsupported
+      onCreate({
+        title:title.trim()||base,
+        category:reference?'参考':category,
+        content:reference
+          ?`> ${String(result.format||'文件').toUpperCase()} 只登记为来源引用；完整内容请在外部打开。\n\n来源：${result.path}`
+          :result.text,
+        sourcePath:result.path,external:true,format:result.format,size:result.size,referenceOnly:reference,
+      })
+    }catch(e){fail(e.message)}finally{lock(false)}
+  }
+  return h(ctx.Modal,{title:'引用外部文档',onClose:()=>{if(!busy)onClose()}},
+    h('div',{className:'dd-external'},
+      h('p',{className:'ms2-hint'},'选择本机任意位置的 Markdown、文本、DOCX 或 PDF。MD/文本/DOCX 会读取正文并参与提取；PDF 只登记为来源引用。'),
+      h('label',null,'文件路径',h('input',{className:'ms2-input',value:file,placeholder:'例如 D:\\\\设计\\\\概要设计.docx',onChange:e=>{setFile(e.target.value);fail('')}})),
+      h('label',null,'标题（可选）',h('input',{className:'ms2-input',value:title,placeholder:'默认使用文件名',onChange:e=>setTitle(e.target.value)})),
+      h('label',null,'分类',h('select',{className:'ms2-select',value:category,onChange:e=>setCategory(e.target.value)},...categories.map(c=>h('option',{key:c,value:c},c)))),
+      error&&h('p',{role:'alert',className:'cs-alert'},error),
+      h('div',{className:'cs-row'},h('button',{type:'button',className:'btn',disabled:busy,onClick:()=>{if(!busy)onClose()}},'取消'),
+        h('button',{type:'button',className:'btn ac',disabled:busy||!file.trim(),onClick:submit},busy?'正在读取…':'引用'))))
 }
 
 // Measure rendered text rather than counting hard breaks; never scroll the host.
@@ -112,7 +158,7 @@ function WritingBody({ctx,doc,preview,changed,update,area,positions}){
 
 export function Editor({ctx,w,save,notify,setBatch,tools}){
   const [id,pick]=useState(ctx.focus?.id||ctx.view?.id||''),[preview,toggle]=useState(false),[wide,expand]=useState(false),[concept,show]=useState(false)
-  const [busy,lock]=useState(false),[remove,confirm]=useState(false)
+  const [busy,lock]=useState(false),[remove,confirm]=useState(false),[externalOpen,openExternal]=useState(false)
   const ref=useRef(null)
   const positions=useRef(ctx.view?.positions||new Map()).current
   const doc=w.docs.find(d=>d.id===id)||w.docs[0]
@@ -153,6 +199,25 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
     choose(id)
   }
   const update=patch=>save({...w,docs:w.docs.map(d=>d===doc?{...d,...patch,updatedAt:new Date().toISOString()}:d)})
+  function addExternal(fields){
+    const id=uid()
+    const d={...fields,id,uid:id,status:'草稿',updatedAt:new Date().toISOString()}
+    delete d.extracted
+    save({...w,docs:[d,...w.docs]})
+    openExternal(false)
+    choose(id)
+    notify('已引用外部文档：'+d.title)
+  }
+  async function refreshReference(){
+    if(!doc?.sourcePath||busy)return
+    lock(true)
+    try{
+      const result=await ctx.api('read-external-doc',{path:doc.sourcePath})
+      if(result.unsupported)update({format:result.format,size:result.size,referenceOnly:true})
+      else update({content:result.text,format:result.format,size:result.size,referenceOnly:false})
+      notify(result.unsupported?'已刷新引用信息；该格式只登记为来源引用。':'已从源文件刷新正文。')
+    }catch(e){notify(e.message)}finally{lock(false)}
+  }
   function jump(start,end){
     toggle(false)
     requestAnimationFrame(()=>{
@@ -187,7 +252,7 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
     }catch(e){notify(e.message)}finally{lock(false)}
   }
   return h(Fragment,null,
-    box('tabs3',tab('设计文档',()=>show(false),!concept),tab('概念参考',()=>show(true),concept),space(),tools,!concept&&btn('新建文档',()=>add('设计'),true)),
+    box('tabs3',tab('设计文档',()=>show(false),!concept),tab('概念参考',()=>show(true),concept),space(),tools,!concept&&btn('新建文档',()=>add('设计'),true),!concept&&btn('引用外部文档',()=>openExternal(true))),
     !concept&&el('switch',...['目录','正文','识别'].map(t=>btn(t,()=>{view(t);expand(false)},panel===t,false,{key:t}))),
     concept?h(Concept,{ctx,doc,notify}):box('dl dd-docs mode-'+panel+(wide?' wide':''),
       box('lst dd-panel list',box('lh',h('b',null,'文档目录')),
@@ -207,13 +272,13 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
             h('option',{value:'',disabled:true},'＋ 插入模板'),
             ...[['规则解析 / AI 提取',ruleTemplates],['仅 AI 提取',aiTemplates]].map(([label,kinds])=>h('optgroup',{key:label,label},kinds.map(k=>h('option',{key:k,value:k},k))))),tab(wide?'⇔ 展开识别栏':'⇔ 收起识别栏',()=>expand(!wide))),
         h(WritingBody,{key:doc.id+':'+preview,ctx,doc,preview,changed,update,area:ref,positions}),
-        box('edf',hint(doc.content.length+' 字'),space(),hint(doc.category==='设计'?'在 ### 后填写名称，空白字段可删':'此分类不参与提取'),btn('复制文档',()=>add(doc.category,true)),btn(remove?'确认删除':'删除',()=>{if(!remove)return confirm(true);save({...w,docs:w.docs.filter(d=>d!==doc)});choose('')}),remove&&btn('取消',()=>confirm(false)))),
+        box('edf',hint(doc.content.length+' 字'),doc.sourcePath&&hint('外部引用：'+doc.sourcePath),doc.referenceOnly&&hint('仅来源引用，不参与提取'),doc.external&&btn('刷新引用',refreshReference,false,busy),space(),hint(doc.category==='设计'?'在 ### 后填写名称，空白字段可删':'此分类不参与提取'),btn('复制文档',()=>add(doc.category,true)),btn(remove?'确认删除':'删除',()=>{if(!remove)return confirm(true);save({...w,docs:w.docs.filter(d=>d!==doc)});choose('')}),remove&&btn('取消',()=>confirm(false)))),
       box('ol dd-panel outline',box('lh',h('b',null,'AI 识别'),space(),w.extractedAt&&hint('上次提取 '+stamp(w.extractedAt))),
         !wide&&h(Fragment,null,!entries.length&&!pending.length&&hint('尚无识别条目'),
           sourceWarnings(w,pending,()=>{view('正文');toggle(false);notify('已打开来源文档，摘录无法唯一定位，请核对原文。')}),
           changed&&box('stale','本文档在提取后改过，重新提取后才会更新。',btn('定位修改 · 第 '+changed.line+' 行',()=>jump(changed.start,changed.end))),
           ...entries.map(i=>h('div',{className:'oi',key:i.id,...clickable(()=>locate(i))},i.name,h('small',{className:'sp2 '+(canImport(i)?'gen':'man')},names[i.kind]))),
-          entries.length>0&&hint('点击条目跳到正文对应段落。')))))
+          entries.length>0&&hint('点击条目跳到正文对应段落。')))),externalOpen&&h(ExternalDocDialog,{ctx,onCreate:addExternal,onClose:()=>openExternal(false)}))
 }
 
 export function DesignPage(ctx){
@@ -293,3 +358,5 @@ function DesignSession({ctx}){
 function kindsText(tab){
   return {monsters:'分为两部分：适用于所有怪物的规则，和具体的怪物设计。',ancients:'游戏里的先古之民：出现条件、选项池、对话。',orbs:'被动、激发和数值。'}[tab]+'由手写代码实现，这里不提供预设表单。'
 }
+
+
