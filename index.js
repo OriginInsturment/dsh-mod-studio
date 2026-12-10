@@ -4513,10 +4513,10 @@ async function readConceptDocument(root, drafts, input = {}) {
   if (format === 'pdf') {
     throw new StudioError('mod-studio/bad-request', 'PDF concept documents are not parsed directly; convert the document to DOCX or Markdown first.')
   }
-  if (!/^(md|markdown|txt)$/.test(format)) {
-    throw new StudioError('mod-studio/bad-request', 'Concept references support Markdown, text and DOCX documents.')
+  if (!/^(md|markdown|txt|text|rst|adoc|cs|gd|py|js|ts|lua|java|cpp|h|json|yaml|yml|toml|ini|cfg|sh|ps1|xml|csv)$/.test(format)) {
+    throw new StudioError('mod-studio/bad-request', 'Concept references support Markdown, text, DOCX, and code/pseudocode text files.')
   }
-  const text = await fs.readFile(absolute, 'utf8')
+  const text = decodeText(await fs.readFile(absolute))
   return { text: text.slice(0, 400000), path: absolute, name, format }
 }
 
@@ -5095,6 +5095,21 @@ export function createStore() {
     return { ...rest, textLength: text.length, stale, sourceMissing, guidance: { ...CONCEPT_GUIDANCE } }
   }
 
+  // The stored source text is large; the panel fetches it only when asked so
+  // opening the concept page does not move the whole document through the route.
+  async function conceptText() {
+    if (!concept) return null
+    const text = String(concept.text || '')
+    return {
+      title: concept.title,
+      sourcePath: concept.sourcePath || '',
+      sourceFormat: concept.sourceFormat || '',
+      text,
+      textLength: text.length,
+      updatedAt: concept.updatedAt,
+    }
+  }
+
   async function parseConcept(input = {}) {
     if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
     const document = await readConceptDocument(root, drafts, input)
@@ -5128,6 +5143,7 @@ export function createStore() {
       version: 1,
       projectRoot: root,
       title: String(input.title || brief.title || previous?.title || '概念设计').trim(),
+      external: input.external === true,
       sourcePath: document.path || '',
       sourceFormat: document.format || '',
       text: document.text,
@@ -5194,7 +5210,7 @@ export function createStore() {
     return { ...result, opened: true, ...summary({ snapshot }) }
   }
 
-  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, parseConcept, saveConcept, clearConcept, deleteCharacter, deleteCard, parseMechanismDesign, mechanismPlan, writeMechanism, listPools, createPool, deletePool, compileProject }
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, conceptText, parseConcept, saveConcept, clearConcept, deleteCharacter, deleteCard, parseMechanismDesign, mechanismPlan, writeMechanism, listPools, createPool, deletePool, compileProject }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -5952,7 +5968,7 @@ export function apply(ctx) {
   const projectActions = new Set([
     'clear-project', 'save-drafts', 'scan', 'sync', 'assets', 'read-doc', 'localize',
     'translate-localization', 'create-enum', 'project-settings', 'parse-design', 'import-presets', 'preview-generation',
-    'concept', 'parse-concept', 'save-concept', 'clear-concept',
+    'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept',
     'delete-card', 'parse-mechanisms', 'mechanism-plan', 'mechanism-write',
   ])
 
@@ -6098,6 +6114,9 @@ export function apply(ctx) {
               const value = await store.conceptSnapshot()
               return json(200, { ok: true, concept: value, reference: value ? conceptReferenceMarkdown(value.brief) : '' })
             }
+            if (action === 'concept-text') {
+              return json(200, { ok: true, conceptText: await store.conceptText() })
+            }
             if (action === 'parse-concept') {
               const result = await store.parseConcept({
                 text: body.text,
@@ -6113,6 +6132,7 @@ export function apply(ctx) {
                 path: body.path,
                 docUid: body.docUid,
                 title: body.title,
+                external: body.external,
               })
               return json(200, { ok: true, concept: value })
             }

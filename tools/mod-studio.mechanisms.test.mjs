@@ -134,5 +134,15 @@ check('mechanism skeleton never overwrites', !!overwrite, overwrite?.message)
 const external = await store.parseMechanismDesign({ text: mechanismDocument, title: '外部的光环设计' })
 check('parseMechanismDesign returns candidates', external.mechanisms.length === parsed.mechanisms.length, external.stats)
 
+// Concept reference: a code/pseudocode document outside the project becomes a
+// readable parsed brief, and its source text is fetched on demand (not as JSON).
+const conceptFile = path.join(tempRoot, '外部概念设计.cs')
+await fs.writeFile(conceptFile, mechanismDocument, 'utf8')
+const savedConcept = await store.saveConcept({ path: conceptFile, external: true, title: '外部光环概念' })
+check('external concept saved', savedConcept?.title === '外部光环概念' && savedConcept.external === true && savedConcept.textLength > 0)
+check('external concept brief is readable', /光环/.test(savedConcept?.brief?.philosophy?.summary || '') || savedConcept?.brief?.vocabulary?.samples?.length > 0, savedConcept?.brief?.philosophy)
+const conceptText = await store.conceptText()
+check('concept text is readable on demand', conceptText?.text.includes('AuraState') && conceptText.text.includes('FUNCTION TickAuras'), conceptText?.textLength)
+
 console.log(failed ? `\n${failed} FAILED` : '\nALL PASS')
 process.exitCode = failed ? 1 : 0

@@ -62,19 +62,62 @@ export function Review({ctx,w,save,batch,close,notify}) {
       btn('保存 '+selected.length+' 条设计 · 其中 '+selected.filter(canImport).length+' 条可导入预设',apply,true,busy||undecided||!selection.length)))
 }
 
+function conceptSection(title,...children){
+  return h('section',{className:'dd-concept-section',key:title},h('h5',null,title),...children)
+}
+export function ConceptBrief({concept,textOpen,textState,onText}){
+  const brief=concept?.brief||{}
+  const philosophy=brief.philosophy||{}
+  const meta=[concept?.sourceFormat?String(concept.sourceFormat).toUpperCase():'',concept?.revision?'第 '+concept.revision+' 版':'',concept?.textLength!=null?concept.textLength+' 字':'',concept?.updatedAt?'更新 '+stamp(concept.updatedAt):''].filter(Boolean)
+  return box('dd-concept',
+    h('div',{className:'dd-concept-head'},h('b',null,concept?.title||brief.title||'概念参考'),h('span',{className:'dd-concept-meta'},meta.join(' · '))),
+    concept?.sourcePath&&hint('来源：'+concept.sourcePath),
+    concept?.sourceMissing&&hint('来源文件已移动或删除；下面是上次解析的结果。'),
+    concept?.stale&&hint('来源文档已修改；点「刷新参考」重新解析。'),
+    philosophy.summary&&conceptSection('设计理念 · '+(philosophy.mode==='stated'?'原文陈述':'由结构推断'),h('p',null,philosophy.summary)),
+    (philosophy.pillars||[]).length>0&&conceptSection('体系支柱',...(philosophy.pillars||[]).map((pillar,index)=>h('div',{key:index,className:'dd-concept-item'},
+      h('b',null,pillar.name||('支柱 '+(index+1))),h('span',null,pillar.statement),pillar.basis==='derived'&&hint('由文档结构推断')))),
+    (brief.coreLoop||[]).length>0&&conceptSection('核心循环',h('ol',null,...brief.coreLoop.map((step,index)=>h('li',{key:index},step)))),
+    (brief.resources||[]).length>0&&conceptSection('资源层',h('div',{className:'dd-concept-tags'},...brief.resources.map(resource=>h('code',{key:resource.name},resource.name)))),
+    (brief.systems||[]).length>0&&conceptSection('体系与词条',...brief.systems.map(system=>h('div',{key:system.name,className:'dd-concept-item'},
+      h('b',null,system.name),(system.mechanics||[]).length>0&&h('small',null,system.mechanics.map(entry=>entry.term).join('、'))))),
+    (philosophy.principles||[]).length>0&&conceptSection('设计原则',...philosophy.principles.map((principle,index)=>h('div',{key:index,className:'dd-concept-line'},
+      h('span',null,principle.statement),principle.basis==='derived'&&hint('由文档结构推断')))),
+    (philosophy.nonGoals||[]).length>0&&conceptSection('非目标',...philosophy.nonGoals.map((goal,index)=>h('div',{key:index,className:'dd-concept-line'},goal))),
+    brief.vocabulary?.samples?.length>0&&conceptSection('机制词条（'+(brief.vocabulary.total||brief.vocabulary.samples.length)+' 条）',
+      ...brief.vocabulary.samples.map(entry=>h('div',{key:entry.term,className:'dd-concept-item'},h('b',null,entry.term),h('small',null,entry.definition)))),
+    (brief.phases||[]).length>0&&conceptSection('实施阶段',...brief.phases.map((phase,index)=>h('div',{key:index,className:'dd-concept-line'},phase))),
+    (brief.openQuestions||[]).length>0&&conceptSection('待定方向',...brief.openQuestions.map((question,index)=>h('div',{key:index,className:'dd-concept-line'},question))),
+    (brief.warnings||[]).length>0&&conceptSection('解析提示',...brief.warnings.map((warning,index)=>hint(warning))),
+    h('div',{className:'dd-concept-actions'},btn(textOpen?'收起原文':'查看解析原文',onText),hint('原文按纯文本显示，是上面归纳的依据。')),
+    textOpen&&box('dd-concept-text',textState?.error?h('p',{className:'cs-alert'},textState.error):textState?.text==null?hint('正在读取原文…'):h('pre',null,textState.text)),
+    h('details',{className:'dd-concept-json'},h('summary',null,'查看解析数据（JSON）'),h('pre',null,JSON.stringify(brief,null,2))))
+}
 function Concept({ctx,doc,notify}) {
   const [concept,set]=useState(null)
   const [path,setPath]=useState(''),[title,setTitle]=useState(''),[busy,lock]=useState(false),[picking,setPicking]=useState(false)
-  async function call(action,path,title){
-    try{set((await ctx.api(action,{projectRoot:ctx.state.root,path,title})).concept||null)}catch(e){notify(e.message)}
+  const [textOpen,setTextOpen]=useState(false),[textState,setTextState]=useState(null)
+  async function call(action,path,title,external){
+    try{
+      set((await ctx.api(action,{projectRoot:ctx.state.root,path,title,external})).concept||null)
+      setTextState(null);setTextOpen(false)
+    }catch(e){notify(e.message)}
   }
   useEffect(()=>{call('concept')},[])
+  async function loadText(){
+    if(textState?.text!=null){setTextOpen(!textOpen);return}
+    setTextOpen(true);setTextState({loading:true})
+    try{
+      const payload=await ctx.api('concept-text',{projectRoot:ctx.state.root})
+      setTextState({text:payload?.conceptText?.text||'',sourceFormat:payload?.conceptText?.sourceFormat})
+    }catch(e){setTextState({error:e.message})}
+  }
   async function saveExternal(fields){
     try{
       await ctx.api('save-concept',{projectRoot:ctx.state.root,title:title.trim()||undefined,external:true,...fields})
       await call('concept')
       setPicking(false)
-      notify('已引用外部概念文档。')
+      notify('已解析并引用外部概念文档。')
     }catch(e){notify(e.message)}
   }
   async function referenceExternal(){
@@ -87,10 +130,11 @@ function Concept({ctx,doc,notify}) {
     if(item.result)saveExternal({text:item.result.text,title:title.trim()||item.result.name})
     else saveExternal({path:item.path})
   }
-  return el('panel',h('h3',null,concept?.title||'概念参考'),hint('仅作设计参考，不阻止生成。'),
-    concept&&h('pre',null,JSON.stringify(concept.brief,null,2)),row(
-      doc?.sourcePath&&btn('设为概念参考',()=>call('save-concept',doc.sourcePath,doc.title)),
-      concept?.sourcePath&&btn('刷新参考',()=>call('save-concept',concept.sourcePath,concept.title)),
+  return el('panel',h('h3',null,'概念参考'),hint('概念参考只用于设计参考，不是验收标准，也不会阻止生成。'),
+    concept?h(ConceptBrief,{concept,textOpen,textState,onText:loadText}):hint('还没有概念参考：可以从下面的外部文档引用，或在左侧设计文档点「设为概念参考」。'),
+    row(
+      doc?.sourcePath&&btn('设为概念参考',()=>call('save-concept',doc.sourcePath,doc.title,!!doc.external)),
+      concept?.sourcePath&&btn('刷新参考',()=>call('save-concept',concept.sourcePath,concept.title,concept.external===true)),
       concept&&btn('清除参考',()=>call('clear-concept'))),
     h('h3',null,'引用外部概念文档'),
     hint('概念/概要设计可以引用本机任意位置的 Markdown、纯文本、DOCX，或含代码/伪代码的文本文件（PDF 只登记为来源引用）。'),
