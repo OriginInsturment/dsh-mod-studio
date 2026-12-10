@@ -29,11 +29,13 @@ import {
   DESIGN_KINDS,
   applyDesignCandidates,
   conceptReferenceMarkdown,
+  generateMechanismSkeleton,
   parseConceptDesign,
   parseDesignText,
+  parseMechanisms,
   summarizeCandidates,
 } from './design.js'
-import { extractDocxText } from './docx.js'
+import { decodeText, extractDocxText } from './docx.js'
 import {
   ProjectScaffoldError,
   createGodotProject,
@@ -60,10 +62,23 @@ const GENERATED_DIRS = Object.freeze({
   hoverTips: 'Scripts/HoverTips',
   enums: 'Scripts/Enums',
   pools: 'Scripts/Pools',
+  mechanisms: 'Scripts/Mechanisms',
 })
 
 function generatedPath(kind, ...segments) {
   return [GENERATED_DIRS[kind], ...segments].join('/')
+}
+
+// Mechanism skeletons are written as new project files, so the target stays a
+// plain project-relative directory: no absolute path, no hidden folder, no
+// ownership metadata directory.
+function mechanismDirectory(value) {
+  const raw = String(value ?? GENERATED_DIRS.mechanisms).trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+  const parts = raw ? raw.split('/') : []
+  if (!raw || raw.length > 160 || parts.some((part) => !part || part === '.' || part === '..' || /^\./.test(part) || /[<>:"|?*\u0000]/.test(part)) || parts[0].toLowerCase() === MANIFEST_DIR.toLowerCase()) {
+    throw new StudioError('mod-studio/bad-request', '目标目录无效：请填写工程内的相对目录，例如 Scripts/Mechanisms。')
+  }
+  return parts.join('/')
 }
 
 // A file is studio-owned when it lives under the retired ModStudio/Generated
@@ -4422,11 +4437,19 @@ export async function readDesignDocument(root, drafts, input) {
     : await safeProjectPath(root, raw)
   const stat = await fs.stat(absolute).catch(() => null)
   if (!stat?.isFile()) throw new StudioError('mod-studio/not-found', `Design document not found: ${absolute}`)
-  if (!/\.(md|markdown|txt)$/i.test(absolute)) {
-    throw new StudioError('mod-studio/bad-request', 'Design parsing supports Markdown and text documents; DOCX/PDF must be absorbed or summarized manually.')
+  const name = path.basename(absolute)
+  if (/\.docx$/i.test(name)) {
+    const text = extractDocxText(await fs.readFile(absolute)).slice(0, 400000)
+    return { text, path: absolute, name }
   }
-  const text = await fs.readFile(absolute, 'utf8')
-  return { text: text.slice(0, 400000), path: absolute, name: path.basename(absolute) }
+  if (/\.pdf$/i.test(name)) {
+    throw new StudioError('mod-studio/bad-request', 'PDF 只登记为来源引用；请先转成 DOCX、Markdown 或文本后再解析。')
+  }
+  if (!/\.(md|markdown|txt|text|rst|adoc|cs|gd|py|js|ts|lua|java|cpp|h|json|yaml|yml|toml|ini|cfg|sh|ps1|xml|csv)$/i.test(name)) {
+    throw new StudioError('mod-studio/bad-request', '设计解析支持 Markdown、纯文本、DOCX，以及含代码或伪代码的文本文件。')
+  }
+  const text = decodeText(await fs.readFile(absolute))
+  return { text: text.slice(0, 400000), path: absolute, name }
 }
 
 function conceptRecordPath(root) {
@@ -4757,6 +4780,146 @@ export function createStore() {
     return { report, removed, references, drafts: next }
   }
 
+  // Deleting a card retires the preset, the generated code, or both. Drafts
+  // remain the source of truth: with both selected the normal sync retires the
+  // owned files and localization; deleting only the preset releases ownership so
+  // a later sync keeps the code the author chose to keep.
+  async function deleteCard(input = {}) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const className = String(input.className ?? '').trim()
+    if (!/^[A-Za-z_]\w*$/.test(className)) throw new StudioError('mod-studio/bad-request', 'Card class name is invalid.')
+    const removePreset = input.preset !== false
+    const removeCode = input.code !== false
+    if (!removePreset && !removeCode) throw new StudioError('mod-studio/bad-request', 'Select the preset, the code, or both.')
+    const next = normalizeDrafts(input.drafts ?? drafts)
+    const preset = (next.cards || []).find((card) => card.className === className) || null
+    if (removePreset && !preset) throw new StudioError('mod-studio/not-found', `No card preset named ${className}.`)
+    const codeFiles = [...new Set((scan?.items || [])
+      .filter((item) => item.className === className && (item.kind === 'cards' || item.kind === 'card'))
+      .map((item) => String(item.file || '').replace(/\\/g, '/'))
+      .filter(Boolean))]
+    const current = await readManifest(root)
+    const owned = new Set()
+    for (const file of codeFiles) {
+      if (Object.hasOwn(current.files, file)) { owned.add(file); continue }
+      const text = await fs.readFile(await safeProjectPath(root, file), 'utf8').catch(() => '')
+      if (isGeneratedSource(file, text)) owned.add(file)
+    }
+    if (removeCode && codeFiles.length > 0 && owned.size === 0) {
+      throw new StudioError('mod-studio/not-owned', '这张牌的代码不是创作台生成的；请在编辑器里手工删除。')
+    }
+    const removed = { preset: false, files: [], localization: [] }
+    if (removePreset) {
+      next.cards = (next.cards || []).filter((card) => card.className !== className)
+      await saveDrafts(next)
+      removed.preset = true
+    }
+    let report = null
+    if (removePreset && removeCode) {
+      report = await sync(next)
+      removed.files = [...report.removed]
+    } else if (removeCode) {
+      // Code only: remove the generated files and their ownership now, keep the
+      // preset. A later sync will regenerate the code from the preset.
+      const nextManifest = await readManifest(root)
+      for (const file of owned) {
+        await fs.rm(await safeProjectPath(root, file), { force: true })
+        delete nextManifest.files[file]
+        await pruneEmptyDirectories(root, file)
+        removed.files.push(file)
+      }
+      if (removed.files.length) {
+        await writeJsonFile(path.join(root, MANIFEST_DIR, MANIFEST_FILE), nextManifest)
+        await refreshManifest()
+        scan = await scanProject(root, project?.modId)
+        project = await enrichProject(project, scan)
+      }
+    } else {
+      // Preset only: the code stays, so release the studio's ownership of the
+      // files and localization keys instead of letting the next sync delete them.
+      const nextManifest = await readManifest(root)
+      for (const file of owned) delete nextManifest.files[file]
+      const key = localizedKey(project, 'CARD', className)
+      for (const [file, entries] of Object.entries(nextManifest.localization)) {
+        if (Array.isArray(entries)) continue
+        for (const localizationKey of Object.keys(entries)) {
+          if (localizationKey === key || localizationKey.startsWith(`${key}.`)) {
+            delete entries[localizationKey]
+            removed.localization.push(localizationKey)
+          }
+        }
+        if (!Object.keys(entries).length) delete nextManifest.localization[file]
+      }
+      if (owned.size || removed.localization.length) {
+        await writeJsonFile(path.join(root, MANIFEST_DIR, MANIFEST_FILE), nextManifest)
+        await refreshManifest()
+        scan = await scanProject(root, project?.modId)
+        project = await enrichProject(project, scan)
+      }
+    }
+    const references = []
+    for (const entry of await findCharacterReferences(root, [className])) {
+      if (codeFiles.includes(entry.file)) continue
+      const survives = await fs.stat(path.join(root, entry.file)).catch(() => null)
+      if (survives?.isFile()) references.push(entry)
+    }
+    return { report, removed, references, drafts: next }
+  }
+
+  async function parseMechanismDesign(input = {}) {
+    if (!root) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const document = await readDesignDocument(root, drafts, input)
+    const parsed = parseMechanisms(document.text, {
+      path: document.path,
+      title: String(input.title || document.name || '').trim(),
+    })
+    return { ...parsed, document: { name: document.name, path: document.path } }
+  }
+
+  async function mechanismPlan(input = {}) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const mechanism = input.mechanism
+    if (!mechanism || typeof mechanism !== 'object' || Array.isArray(mechanism)) throw new StudioError('mod-studio/bad-request', '机制内容无效。')
+    if (JSON.stringify(mechanism).length > 400000) throw new StudioError('mod-studio/bad-request', '机制内容过大。')
+    const className = String(input.className || mechanism.className || '').trim()
+    if (!/^[A-Za-z_]\w{0,79}$/.test(className)) throw new StudioError('mod-studio/bad-request', '类名必须是合法 C# 标识符。')
+    if ((scan?.items || []).some((item) => item.className === className)) {
+      throw new StudioError('mod-studio/exists', `工程里已有 ${className}；请换一个类名，避免重复类型。`)
+    }
+    const namespace = String(input.namespace || project.namespace || project.modId || 'ModStudio.Mechanisms').trim()
+    const directory = mechanismDirectory(input.directory)
+    const skeleton = generateMechanismSkeleton({ ...mechanism, className }, { namespace, className })
+    const relative = `${directory}/${skeleton.className}.cs`
+    const absolute = await safeProjectPath(root, relative)
+    const existing = await fs.readFile(absolute, 'utf8').catch(() => null)
+    return {
+      path: relative,
+      className: skeleton.className,
+      namespace: skeleton.namespace,
+      content: skeleton.content,
+      exists: existing !== null,
+      identical: existing !== null && existing === skeleton.content,
+      warnings: skeleton.warnings,
+    }
+  }
+
+  async function writeMechanism(input = {}) {
+    const plan = await mechanismPlan(input)
+    if (input.confirm !== true) throw new StudioError('mod-studio/bad-request', '请先预览骨架，再确认写入。')
+    if (plan.exists) throw new StudioError('mod-studio/exists', `${plan.path} 已存在；请换一个类名或目录，创作台不会覆盖已有文件。`)
+    await writeQuickFile(root, plan.path, plan.content)
+    await refreshManifest()
+    scan = await scanProject(root, project?.modId)
+    project = await enrichProject(project, scan)
+    return {
+      path: plan.path,
+      className: plan.className,
+      namespace: plan.namespace,
+      warnings: plan.warnings,
+      files: [{ path: plan.path, bytes: Buffer.byteLength(plan.content, 'utf8') }],
+    }
+  }
+
   async function listPools(kind) {
     if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
     const key = kind === 'relics' ? 'relicPools' : kind === 'potions' ? 'potionPools' : 'cardPools'
@@ -5031,7 +5194,7 @@ export function createStore() {
     return { ...result, opened: true, ...summary({ snapshot }) }
   }
 
-  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, parseConcept, saveConcept, clearConcept, deleteCharacter, listPools, createPool, deletePool, compileProject }
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, parseConcept, saveConcept, clearConcept, deleteCharacter, deleteCard, parseMechanismDesign, mechanismPlan, writeMechanism, listPools, createPool, deletePool, compileProject }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -5790,6 +5953,7 @@ export function apply(ctx) {
     'clear-project', 'save-drafts', 'scan', 'sync', 'assets', 'read-doc', 'localize',
     'translate-localization', 'create-enum', 'project-settings', 'parse-design', 'import-presets', 'preview-generation',
     'concept', 'parse-concept', 'save-concept', 'clear-concept',
+    'delete-card', 'parse-mechanisms', 'mechanism-plan', 'mechanism-write',
   ])
 
   ctx.inject(['tools'], (scoped) => {
@@ -5889,6 +6053,30 @@ export function apply(ctx) {
               // it, and a response without `project` would look like the project
               // was unloaded.
               return json(200, { ok: true, ...result, ...summary(store) })
+            }
+            if (action === 'delete-card') {
+              const result = await store.deleteCard({
+                className: body.className,
+                preset: body.preset,
+                code: body.code,
+                drafts: body.drafts,
+              })
+              return json(200, { ok: true, ...result, ...summary(store) })
+            }
+            if (action === 'parse-mechanisms') {
+              const result = await store.parseMechanismDesign({
+                text: body.text,
+                path: body.path,
+                docUid: body.docUid,
+                title: body.title,
+              })
+              return json(200, { ok: true, ...result })
+            }
+            if (action === 'mechanism-plan' || action === 'mechanism-write') {
+              const result = action === 'mechanism-plan'
+                ? await store.mechanismPlan(body)
+                : await store.writeMechanism(body)
+              return json(200, action === 'mechanism-write' ? { ok: true, ...result, ...summary(store) } : { ok: true, ...result })
             }
             if (action === 'pools') {
               const pools = await store.listPools(body.kind)

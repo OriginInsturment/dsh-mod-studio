@@ -6,6 +6,7 @@ import {h,el,box,space,tab,clickable,row,hint,btn,input,select,stamp,record,desi
 import {insertTemplate,ruleTemplates,aiTemplates} from './design-templates.mjs'
 import {Code,Entities} from './design-code.mjs'
 import {Analysis} from './design-analysis.mjs'
+import {MechanismDialog} from './design-mechanism.mjs'
 
 function differences(list){
   if(list.length<2)return null
@@ -92,7 +93,7 @@ function Concept({ctx,doc,notify}) {
       concept?.sourcePath&&btn('刷新参考',()=>call('save-concept',concept.sourcePath,concept.title)),
       concept&&btn('清除参考',()=>call('clear-concept'))),
     h('h3',null,'引用外部概念文档'),
-    hint('概念/概要设计可引用本机任意位置的 Markdown、文本或 DOCX（PDF 请先转换）。'),
+    hint('概念/概要设计可以引用本机任意位置的 Markdown、纯文本、DOCX，或含代码/伪代码的文本文件（PDF 只登记为来源引用）。'),
     row(btn('选择文件或拖入',()=>setPicking(true),false,busy),
       h('input',{className:'ms2-input',value:title,placeholder:'标题（可选）',onChange:e=>setTitle(e.target.value)})),
     h('details',null,h('summary',null,'直接填写绝对路径'),
@@ -101,7 +102,8 @@ function Concept({ctx,doc,notify}) {
     picking&&h(ConceptPicker,{ctx,onPick:acceptExternal,onClose:()=>setPicking(false)}))
 }
 
-const EXTERNAL_FORMATS=/\.(md|markdown|txt|docx|pdf)$/i
+const EXTERNAL_FORMATS=/\.(md|markdown|txt|text|rst|adoc|docx|pdf|cs|gd|py|js|ts|lua|java|cpp|h|json|yaml|yml|toml|ini|cfg|sh|ps1|xml|csv)$/i
+const FORMAT_HINT='支持 Markdown、纯文本、DOCX、PDF，以及含代码/伪代码的文本文件（.cs/.gd/.py/.json 等）'
 function bytesToBase64(buffer){
   const bytes=new Uint8Array(buffer)
   let binary=''
@@ -140,6 +142,15 @@ function ExternalDocDialog({ctx,onCreate,onClose}){
       if(picked)await list(picked)
     }catch(e){fail(e.message)}
   }
+  // DSH 原生目录窗口：由 DSH 客户端打开系统目录选择器，选中后再列出文件。
+  async function chooseDSHFolder(){
+    if(busy)return
+    try{
+      if(typeof ctx.pickDSHDirectory!=='function')throw Error('DSH 目录窗口不可用，请使用面板内浏览。')
+      const picked=await ctx.pickDSHDirectory()
+      if(picked)await list(picked)
+    }catch(e){fail(e.message)}
+  }
   const files=entries.filter(entry=>entry.kind==='file')
   const toggle=pathname=>setSelected(list=>list.includes(pathname)?list.filter(x=>x!==pathname):[...list,pathname])
   async function referenceSelected(){
@@ -156,7 +167,7 @@ function ExternalDocDialog({ctx,onCreate,onClose}){
   }
   async function dropFiles(fileList){
     const list=[...(fileList||[])].filter(file=>EXTERNAL_FORMATS.test(file.name))
-    if(!list.length){fail('请拖入 Markdown、文本、DOCX 或 PDF 文件。');return}
+    if(!list.length){fail(FORMAT_HINT+'。');return}
     lock(true);fail('')
     try{
       const docs=[]
@@ -183,7 +194,8 @@ function ExternalDocDialog({ctx,onCreate,onClose}){
   return h(ctx.Modal,{title:'引用外部文档',onClose:()=>{if(!busy)onClose()}},
     h('div',{className:'dd-external',onDragOver:e=>{e.preventDefault();if(!busy)setDragging(true)},onDragLeave:e=>{if(e.currentTarget===e.target)setDragging(false)},onDrop:e=>{e.preventDefault();setDragging(false);if(!busy)dropFiles(e.dataTransfer?.files)}},
       h('div',{className:'dd-drop'+(dragging?' on':''),onClick:chooseFolder,role:'button',tabIndex:0,onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseFolder()}}},
-        h('b',null,'拖入文件到这里'),h('small',null,'或点击选择文件夹（可多选 Markdown / 文本 / DOCX / PDF）')),
+        h('b',null,'拖入文件到这里'),h('small',null,'或点击选择文件夹（可多选设计文档、DOCX 与代码/伪代码文本）')),
+      row(btn('用 DSH 目录窗口选择',chooseDSHFolder,false,busy),hint('打开 DSH 内置的目录选择窗口；选中文件夹后可在这里多选文件，也可以直接把文件拖进上方区域。')),
       dir&&h('div',{className:'dd-picker'},
         h('div',{className:'dd-crumbs'},...crumbs.map((crumb,index)=>h(Fragment,{key:crumb.path},
           index>0&&h('span',null,'/'),h('button',{type:'button',className:'btn tiny',disabled:busy,onClick:()=>list(crumb.path)},crumb.name)))),
@@ -199,7 +211,7 @@ function ExternalDocDialog({ctx,onCreate,onClose}){
       h('details',{className:'dd-manual'},h('summary',null,'直接填写绝对路径'),
         h('div',{className:'cs-row'},h('input',{className:'ms2-input',value:manual,placeholder:'例如 D:\\\\设计\\\\概要设计.docx',onChange:e=>setManual(e.target.value)}),
           h('button',{type:'button',className:'btn',disabled:busy||!manual.trim(),onClick:manualSubmit},'引用'))),
-      h('p',{className:'ms2-hint'},'Markdown、文本、DOCX 会读取正文并参与提取；PDF 只登记为来源引用。拖入的文件按内容快照保存，文件夹选择的文件保留来源路径，可刷新。'),
+      h('p',{className:'ms2-hint'},'Markdown、纯文本、DOCX 与代码/伪代码文本会读取正文并参与提取；PDF 只登记为来源引用。拖入的文件按内容快照保存；通过文件夹选择或 DSH 目录窗口选择的文件保留来源路径，可刷新。'),
       error&&h('p',{role:'alert',className:'cs-alert'},error),
       h('div',{className:'cs-row'},h('button',{type:'button',className:'btn',disabled:busy,onClick:()=>{if(!busy)onClose()}},'取消'))))
 }
@@ -221,6 +233,14 @@ function ConceptPicker({ctx,onPick,onClose}){
       if(picked)await list(picked)
     }catch(e){fail(e.message)}
   }
+  async function chooseDSHFolder(){
+    if(busy)return
+    try{
+      if(typeof ctx.pickDSHDirectory!=='function')throw Error('DSH 目录窗口不可用，请使用面板内浏览。')
+      const picked=await ctx.pickDSHDirectory()
+      if(picked)await list(picked)
+    }catch(e){fail(e.message)}
+  }
   async function pickPath(pathname){
     if(busy)return
     lock(true);fail('')
@@ -229,7 +249,7 @@ function ConceptPicker({ctx,onPick,onClose}){
   async function drop(fileList){
     const file=[...(fileList||[])][0]
     if(!file||busy)return
-    if(!EXTERNAL_FORMATS.test(file.name)){fail('请拖入 Markdown、文本、DOCX 或 PDF 文件。');return}
+    if(!EXTERNAL_FORMATS.test(file.name)){fail(FORMAT_HINT+'。');return}
     lock(true);fail('')
     try{
       if(typeof file.path==='string'&&file.path){onPick({path:file.path});return}
@@ -242,6 +262,7 @@ function ConceptPicker({ctx,onPick,onClose}){
     h('div',{className:'dd-external',onDragOver:e=>{e.preventDefault();if(!busy)setDragging(true)},onDragLeave:e=>{if(e.currentTarget===e.target)setDragging(false)},onDrop:e=>{e.preventDefault();setDragging(false);if(!busy)drop(e.dataTransfer?.files)}},
       h('div',{className:'dd-drop'+(dragging?' on':''),onClick:chooseFolder,role:'button',tabIndex:0,onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseFolder()}}},
         h('b',null,'拖入文件到这里'),h('small',null,'或点击选择文件夹，然后点选一个文档')),
+      row(btn('用 DSH 目录窗口选择',chooseDSHFolder,false,busy),hint('打开 DSH 内置的目录选择窗口，再点选一个概念文档。')),
       dir&&h('div',{className:'dd-picker'},
         h('div',{className:'dd-crumbs'},...crumbs.map((crumb,index)=>h(Fragment,{key:crumb.path},
           index>0&&h('span',null,'/'),h('button',{type:'button',className:'btn tiny',disabled:busy,onClick:()=>list(crumb.path)},crumb.name)))),
@@ -291,7 +312,7 @@ function WritingBody({ctx,doc,preview,changed,update,area,positions}){
 
 export function Editor({ctx,w,save,notify,setBatch,tools}){
   const [id,pick]=useState(ctx.focus?.id||ctx.view?.id||''),[preview,toggle]=useState(false),[wide,expand]=useState(false),[concept,show]=useState(false)
-  const [busy,lock]=useState(false),[remove,confirm]=useState(false),[externalOpen,openExternal]=useState(false)
+  const [busy,lock]=useState(false),[remove,confirm]=useState(false),[externalOpen,openExternal]=useState(false),[mechanismOpen,openMechanism]=useState(false)
   const ref=useRef(null)
   const positions=useRef(ctx.view?.positions||new Map()).current
   const doc=w.docs.find(d=>d.id===id)||w.docs[0]
@@ -395,7 +416,7 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
             c==='设计'&&h('input',{type:'checkbox','aria-label':'提取 '+d.title,checked:!excluded.includes(d.id),onClick:e=>e.stopPropagation(),onChange:e=>exclude(e.target.checked?excluded.filter(x=>x!==d.id):[...excluded,d.id])}),
             d.title,c!=='设计'&&h('small',null,c))))}),
         inactive.length>0&&h('details',null,h('summary',null,'失效来源 · '+inactive.length),...inactive.map(i=>h('section',{key:i.id},h('strong',null,i.name),hint(sourceStatus(w,i)),...(i.files||[]).map(path=>btn(path,()=>ctx.navigate('code',{file:path}),false,!ctx.state.designFiles?.some(f=>f.path===path),{key:path}))))),
-        box('bar2',!docs.length&&hint(extractable(w).length?'请勾选要提取的设计文档。':'请先在设计分类下写入正文，才能提取条目。'),btn('AI 提取',()=>designRequest(ctx,w,'提取设计，返回 items 数组，每项含 id、docId、line、name、kind、excerpt、status。名称须能在原文摘录中定位，简称须提供原文中的确切别名 aliases，禁止借用其他条目的摘录。机制注明 subtype，生成牌 generated=true，预设候选使用 candidate 字段，注明 files、mechanisms、rules。kind 可取 '+Object.keys(names).join('、'),docs.map(({id,title,content})=>({id,title,content}))),true,!docs.length||busy),btn('规则解析',parse,false,!docs.length||busy))),
+        box('bar2',!docs.length&&hint(extractable(w).length?'请勾选要提取的设计文档。':'请先在设计分类下写入正文，才能提取条目。'),btn('AI 提取',()=>designRequest(ctx,w,'提取设计，返回 items 数组，每项含 id、docId、line、name、kind、excerpt、status。名称须能在原文摘录中定位，简称须提供原文中的确切别名 aliases，禁止借用其他条目的摘录。机制注明 subtype，生成牌 generated=true，预设候选使用 candidate 字段，注明 files、mechanisms、rules。kind 可取 '+Object.keys(names).join('、'),docs.map(({id,title,content})=>({id,title,content}))),true,!docs.length||busy),btn('规则解析',parse,false,!docs.length||busy),btn('机制解析',()=>openMechanism(true),false,!docs.length||busy))),
       !doc?box('pv dd-panel paper dd-blank',h('h3',null,'在这里写设计'),hint('新建文档后可以自由书写，也可以在同一篇里插入多种模板。')):
       box('pv dd-panel paper',box('edh',input('文档标题',doc.title,title=>update({title}),{className:'ttl dd-title'}),
         select('分类',doc.category,categories,category=>update({category})),select('状态',doc.status,['草稿','定稿'],status=>update({status})),space(),doc.updatedAt&&hint(stamp(doc.updatedAt)+' 修改'),btn(preview?'编辑':'预览',()=>toggle(!preview))),
@@ -411,7 +432,7 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
           sourceWarnings(w,pending,()=>{view('正文');toggle(false);notify('已打开来源文档，摘录无法唯一定位，请核对原文。')}),
           changed&&box('stale','本文档在提取后改过，重新提取后才会更新。',btn('定位修改 · 第 '+changed.line+' 行',()=>jump(changed.start,changed.end))),
           ...entries.map(i=>h('div',{className:'oi',key:i.id,...clickable(()=>locate(i))},i.name,h('small',{className:'sp2 '+(canImport(i)?'gen':'man')},names[i.kind]))),
-          entries.length>0&&hint('点击条目跳到正文对应段落。')))),externalOpen&&h(ExternalDocDialog,{ctx,onCreate:addExternal,onClose:()=>openExternal(false)}))
+          entries.length>0&&hint('点击条目跳到正文对应段落。')))),externalOpen&&h(ExternalDocDialog,{ctx,onCreate:addExternal,onClose:()=>openExternal(false)}),mechanismOpen&&h(MechanismDialog,{ctx,docs,items:w.items,onSave:next=>save({...w,items:next.items}),onClose:()=>openMechanism(false),notify}))
 }
 
 export function DesignPage(ctx){

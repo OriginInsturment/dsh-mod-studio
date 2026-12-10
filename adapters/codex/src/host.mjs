@@ -10,17 +10,21 @@ import { createLocalData } from './local-data.mjs'
 import { writeFile, rename, readFile, lstat, realpath, readdir, stat, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
-import { extractDocxText } from '../../../docx.js'
+import { extractDocxText, decodeText } from '../../../docx.js'
 
 const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'])
 const frameNames = new Set(['attack', 'skill', 'power', 'ancient', 'quest', 'default', 'banner', 'ancient-banner', 'card-default', 'power-default','border-attack','border-skill','border-power','plaque','energy'])
 const MAX_IMAGE = 8 * 1024 * 1024
 const EXTERNAL_DOC_LIMIT = 20 * 1024 * 1024
+// Design documents are not only Markdown: Word files, plain text and text files
+// that carry C#/pseudocode describe the same mechanism layer.
+const DOC_FORMATS = new Set(['md', 'markdown', 'txt', 'text', 'rst', 'adoc', 'docx', 'pdf', 'cs', 'gd', 'py', 'js', 'ts', 'lua', 'java', 'cpp', 'h', 'json', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'sh', 'ps1', 'xml', 'csv'])
+const DOC_PATTERN = /\.(?:md|markdown|txt|text|rst|adoc|docx|pdf|cs|gd|py|js|ts|lua|java|cpp|h|json|yaml|yml|toml|ini|cfg|sh|ps1|xml|csv)$/i
 
 function externalDocumentPath(value) {
   if (typeof value !== 'string' || !path.isAbsolute(value)) throw new Error('请输入外部文档的绝对路径。')
   const absolute = path.resolve(value)
-  if (!/\.(md|markdown|txt|docx|pdf)$/i.test(absolute)) throw new Error('仅支持 Markdown、文本、DOCX 与 PDF。')
+  if (!DOC_PATTERN.test(absolute)) throw new Error('仅支持 Markdown、文本、DOCX、PDF，以及含代码或伪代码的文本文件。')
   return absolute
 }
 
@@ -39,13 +43,13 @@ async function readExternalDocument(input) {
     if (!text.trim()) throw new Error('DOCX 正文为空。')
     return { ok: true, text: text.slice(0, 200000), format, name, path: absolute, size: info.size }
   }
-  const text = await readFile(absolute, 'utf8')
+  const text = decodeText(await readFile(absolute))
   return { ok: true, text: text.slice(0, 200000), format, name, path: absolute, size: info.size }
 }
 
 function externalFormat(name) {
   const format = path.extname(String(name || '')).slice(1).toLowerCase()
-  if (!['md', 'markdown', 'txt', 'docx', 'pdf'].includes(format)) throw new Error('仅支持 Markdown、文本、DOCX 与 PDF。')
+  if (!DOC_FORMATS.has(format)) throw new Error('仅支持 Markdown、文本、DOCX、PDF，以及含代码或伪代码的文本文件。')
   return format
 }
 
@@ -64,7 +68,7 @@ async function readExternalBuffer(input) {
     if (!text.trim()) throw new Error('DOCX 正文为空。')
     return { ok: true, text: text.slice(0, 200000), format, name, size: buffer.length }
   }
-  return { ok: true, text: buffer.toString('utf8').slice(0, 200000), format, name, size: buffer.length }
+  return { ok: true, text: decodeText(buffer).slice(0, 200000), format, name, size: buffer.length }
 }
 
 function within(root, candidate) {
@@ -278,7 +282,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     for (const entry of await readdir(folder, { withFileTypes: true })) {
       const target = path.join(folder, entry.name)
       if (entry.isDirectory()) { entries.push({ name: entry.name, path: target, kind: 'dir' }); continue }
-      if (!entry.isFile() || !/\.(md|markdown|txt|docx|pdf)$/i.test(entry.name)) continue
+      if (!entry.isFile() || !DOC_PATTERN.test(entry.name)) continue
       const info = await stat(target).catch(() => null)
       if (!info) continue
       entries.push({ name: entry.name, path: target, kind: 'file', format: path.extname(entry.name).slice(1).toLowerCase(), size: info.size })
@@ -336,7 +340,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       return { status: 200, body: { ok: true, recent: await availability(entries) } }
     }
     let buildInfo={}
-    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','delete-character', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
+    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','delete-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
     if (scopedActions.has(action) || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
@@ -443,7 +447,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       if (info.size > EXTERNAL_DOC_LIMIT) throw new Error('文档超过 20 MiB。')
       args.path = absolute
     }
-    if (['read-doc', 'parse-design', 'parse-concept', 'save-concept'].includes(action) && args.path && !externalConcept) {
+    if (['read-doc', 'parse-design', 'parse-concept', 'save-concept', 'parse-mechanisms'].includes(action) && args.path && !externalConcept) {
       const checked = await guardDocument(args.path)
       if (action === 'read-doc') {
         const current = await state()

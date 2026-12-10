@@ -1231,3 +1231,499 @@ export function conceptReferenceMarkdown(brief) {
 
 export { KIND_LABELS, CARD_TYPES, CARD_RARITIES, RELIC_RARITIES, CARD_TARGETS, parseAmount, cleanPowerName, POWER_ALIASES, titleCase }
 
+// ---------------------------------------------------------------------------
+// Mechanism documents
+//
+// A mechanism design is not a preset list: it describes layers, types, methods
+// and pseudocode steps that later have to exist in C#. `parseMechanisms` reads
+// such a document without inventing gameplay, and `generateMechanismSkeleton`
+// turns one parsed section into compilable placeholders with TODO markers.
+// ---------------------------------------------------------------------------
+
+export const MECHANISM_SUBTYPES = Object.freeze({
+  system: '系统 / 体系',
+  resource: '资源',
+  pipeline: '结算管线',
+  contract: '接口契约',
+  rule: '判定规则',
+  flow: '流程 / 状态机',
+  type: '类型',
+  section: '设计段落',
+})
+
+const MECHANISM_TITLE = /(?:机制|体系|系统|资源|结算|通道|接口|流程|状态机|数据流|架构|分层|扩展点|缓存|分类|转换|构造|损毁|维持|法力|器具|伤害)/
+const NARRATIVE_TITLE = /^(?:目录|附录|版本记录|风险|待验证|里程碑|验收|阅读指引|前言|概述|摘要|背景|目标|非目标|变更|记录|参考|引用)/
+const CS_TYPES = new Set(['void', 'int', 'long', 'short', 'byte', 'sbyte', 'uint', 'ulong', 'ushort', 'float', 'double', 'decimal', 'bool', 'string', 'char', 'object', 'Guid', 'DateTime'])
+const CS_STOP = new Set(['if', 'for', 'while', 'switch', 'catch', 'using', 'lock', 'foreach', 'return', 'new', 'throw', 'await', 'yield', 'else', 'do', 'try', 'finally', 'get', 'set', 'init', 'base', 'this', 'var', 'where', 'when'])
+const COMMON_TYPES = new Set(['System', 'Godot', 'Task', 'Action', 'Func', 'List', 'Dictionary', 'IEnumerable', 'IReadOnlyList', 'CancellationToken', 'String', 'Int32', 'Boolean', 'Math', 'Console', 'Exception', 'NotImplementedException', 'RitsuLib', 'STS2RitsuLib', 'Sts2', 'STS2', 'Abstract', 'Override', 'Public', 'Private'])
+
+const TYPE_DECL = /^(?:\[[^\]]*\]\s*)?(?:(?:public|private|protected|internal|static|sealed|abstract|partial|readonly|ref|unsafe|file|new)\s+)*(class|interface|struct|record(?:\s+(?:class|struct))?|enum)\s+([A-Za-z_]\w*)/
+const METHOD_DECL = /^(?:\[[^\]]*\]\s*)?(?:(?:public|private|protected|internal|static|async|override|virtual|abstract|sealed|extern|unsafe|partial|new|readonly)\s+)*(?!if\b|for\b|while\b|switch\b|catch\b|using\b|lock\b|foreach\b|return\b|new\b|throw\b|await\b|yield\b|else\b|do\b|try\b)([A-Za-z_][\w<>\[\],.? ]*?)\s+([A-Za-z_]\w*)\s*(?:<[^>{};()]*>)?\s*\(([^;{}]*)\)\s*(?:where\s[^;{]*)?(?:=>|\{|;|$)/
+const MEMBER_DECL = /^(?:\[[^\]]*\]\s*)?(?:(?:public|private|protected|internal|static|readonly|required|new|virtual|override|sealed|abstract)\s+)+([A-Za-z_][\w<>.\[\],? ]*?)\s+([A-Za-z_]\w*)\s*(=>|\{|=(?!=)|;)/
+const EVENT_DECL = /\bevent\s+(?:[A-Za-z_][\w<>.?]*)\s+([A-Za-z_]\w*)/
+const PSEUDO_DECL = /^(?:function|func|fn|def|method|procedure|proc)\s+([A-Za-z_]\w*)\s*\(([^)]*)\)/i
+
+function mechanismLines(text) {
+  return String(text ?? '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((value, index) => ({ text: value, line: index + 1 }))
+}
+
+function stripMechanismNumber(value) {
+  return normalizeHeading(String(value ?? '')
+    .replace(/^\s*\d+(?:\.\d+){0,3}\s*[、.．)]?\s*/, '')
+    .replace(/^[一二三四五六七八九十]+\s*[、.．)]\s*/, ''))
+}
+
+function mechanismHeadings(lines) {
+  const headings = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const entry = lines[index]
+    const text = entry.text.trim()
+    if (!text) continue
+    const markdown = /^(#{1,6})\s+(.+)$/.exec(text)
+    if (markdown) {
+      headings.push({ level: markdown[1].length, title: normalizeHeading(markdown[2]), line: entry.line, md: true, number: '' })
+      continue
+    }
+    if (text.includes('|') || /^[>+\-*`]/.test(text)) continue
+    const numbered = /^(\d+(?:\.\d+){0,3})\s+(\S.*)$/.exec(text)
+    if (!numbered) continue
+    const title = text.replace(/^\d+(?:\.\d+){0,3}\s*[、.．)]?\s*/, '')
+    if (!title || title.length > 60 || /[。；;]$/.test(title)) continue
+    headings.push({ level: numbered[1].split('.').length, title: stripMechanismNumber(title), line: entry.line, md: false, number: numbered[1] })
+  }
+  return headings
+}
+
+function sectionEnd(headings, index, lineCount) {
+  const head = headings[index]
+  for (let cursor = index + 1; cursor < headings.length; cursor += 1) {
+    const next = headings[cursor]
+    if (head.md || next.md) {
+      if (next.level <= head.level) return next.line - 1
+      continue
+    }
+    if (head.number && next.number.startsWith(`${head.number}.`)) continue
+    if (next.level <= head.level) return next.line - 1
+  }
+  return lineCount
+}
+
+function codeFacts(source) {
+  const facts = { types: [], methods: [], properties: [], fields: [], events: [], pseudocode: [], dependencies: [], codeLines: 0, controls: 0 }
+  const seen = { type: new Set(), method: new Set(), member: new Set(), event: new Set(), pseudo: new Set(), dependency: new Set() }
+  const declared = new Set()
+  for (const raw of String(source ?? '').split('\n')) {
+    const line = raw.trim()
+    if (!line || /^(```|~~~)/.test(line)) continue
+    const type = TYPE_DECL.exec(line)
+    if (type) {
+      const kind = type[1].replace(/\s+/g, ' ')
+      if (!seen.type.has(type[2])) {
+        seen.type.add(type[2])
+        facts.types.push({ kind, name: type[2] })
+        declared.add(type[2])
+      }
+      facts.codeLines += 1
+      continue
+    }
+    const pseudo = PSEUDO_DECL.exec(line)
+    if (pseudo) {
+      facts.codeLines += 1
+      if (!seen.pseudo.has(pseudo[1])) {
+        seen.pseudo.add(pseudo[1])
+        facts.pseudocode.push({ name: pseudo[1], parameters: pseudo[2].trim() })
+      }
+      continue
+    }
+    const eventMatch = EVENT_DECL.exec(line)
+    if (eventMatch && !seen.event.has(eventMatch[1])) {
+      seen.event.add(eventMatch[1])
+      facts.events.push(eventMatch[1])
+    }
+    const method = METHOD_DECL.exec(line)
+    if (method) {
+      const name = method[2]
+      if (!CS_STOP.has(name.toLowerCase()) && method[1].trim() && !seen.method.has(name)) {
+        seen.method.add(name)
+        facts.methods.push({ name, returnType: method[1].trim().replace(/\s+/g, ' '), parameters: method[3].trim() })
+      }
+      facts.codeLines += 1
+    }
+    const member = MEMBER_DECL.exec(line)
+    if (member) {
+      const name = member[2]
+      if (!CS_STOP.has(name.toLowerCase()) && !seen.member.has(name) && !seen.method.has(name) && !seen.event.has(name)) {
+        seen.member.add(name)
+        const entry = { name, type: member[1].trim().replace(/\s+/g, ' ') }
+        if (member[3] === '{' || member[3] === '=>') facts.properties.push(entry)
+        else facts.fields.push(entry)
+      }
+      facts.codeLines += 1
+    }
+    if (/[{}=>;]/.test(line) || /^(?:\/\/|\/\*)/.test(line)) facts.codeLines += 1
+    if (/\b(if|else|for|foreach|while|switch|case)\b/.test(line)) facts.controls += 1
+  }
+  const codeText = String(source ?? '')
+  const localNames = new Set([...declared, ...facts.methods.map((entry) => entry.name), ...facts.properties.map((entry) => entry.name), ...facts.fields.map((entry) => entry.name), ...facts.events, ...facts.pseudocode.map((entry) => entry.name)])
+  for (const match of codeText.matchAll(/\b([A-Z][A-Za-z0-9_]{2,})\b/g)) {
+    const name = match[1]
+    if (localNames.has(name) || COMMON_TYPES.has(name) || seen.dependency.has(name)) continue
+    // Pseudocode keywords (FUNCTION/THEN/RETURN) are all caps and never types.
+    if (/^[A-Z][A-Z0-9_]+$/.test(name)) continue
+    seen.dependency.add(name)
+    facts.dependencies.push(name)
+  }
+  facts.dependencies = facts.dependencies.slice(0, 16)
+  return facts
+}
+
+function sectionSteps(source) {
+  const steps = []
+  for (const raw of String(source ?? '').split('\n')) {
+    const line = raw.trim()
+    if (!line || /^(```|~~~)/.test(line)) continue
+    const bullet = /^(?:[-*+]|\d+[.)])\s+(.+)$/.exec(line)
+    const text = bullet ? bullet[1].trim() : ''
+    if (!text || text.length < 4 || text.length > 200) continue
+    if (steps.includes(text)) continue
+    steps.push(text)
+    if (steps.length >= 12) break
+  }
+  return steps
+}
+
+function mechanismSubtype(title, facts) {
+  if (!facts.types.length && !facts.methods.length) {
+    if (/(?:资源|法力|能量|货币)/.test(title)) return 'resource'
+    if (/(?:结算|伤害|乘区|管线)/.test(title)) return 'pipeline'
+    if (/(?:分类|判定|规则|缓存)/.test(title)) return 'rule'
+    if (/(?:流程|状态机|转换|构造|损毁|维持)/.test(title)) return 'flow'
+    if (/(?:接口|契约)/.test(title)) return 'contract'
+    if (/(?:系统|体系|分层|架构|模块|数据流)/.test(title)) return 'system'
+    return 'section'
+  }
+  if (facts.types.some((entry) => entry.kind === 'interface')) return 'contract'
+  if (/(?:资源|法力|能量|货币)/.test(title)) return 'resource'
+  if (/(?:结算|伤害|乘区|管线)/.test(title)) return 'pipeline'
+  if (/(?:流程|状态机|转换)/.test(title)) return 'flow'
+  if (facts.types.length > 1 || /(?:系统|体系|分层|架构|模块)/.test(title)) return 'system'
+  return 'type'
+}
+
+function mechanismSummary(title, source) {
+  const lines = String(source ?? '').split('\n').slice(1)
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (!line || /^(?:```|~~~|\|)/.test(line) || /^[\s{}()[\];,]+$/.test(line)) continue
+    if (/^#{1,6}\s/.test(line) || /^\d+(?:\.\d+){0,3}\s+\S/.test(line)) continue
+    if (/^(?:\/\/|\/\*|\*)/.test(line)) continue
+    if (TYPE_DECL.test(line) || METHOD_DECL.test(line) || MEMBER_DECL.test(line)) continue
+    if (line.length < 6) continue
+    return line.replace(/^[-*+>]\s*/, '').slice(0, 160)
+  }
+  return title
+}
+
+function mechanismExcerpt(lines, startLine, endLine) {
+  const body = lines.slice(startLine - 1, endLine).map((entry) => entry.text)
+  while (body.length && !body[body.length - 1].trim()) body.pop()
+  while (body.length && !body[0].trim()) body.shift()
+  const text = body.join('\n')
+  return text.length > 8000 ? `${text.slice(0, 8000)}\n…（以下省略）` : text
+}
+
+function topLevelTypeBlocks(lines) {
+  const blocks = []
+  let depth = 0
+  let start = -1
+  let name = ''
+  let kind = ''
+  for (let index = 0; index < lines.length; index += 1) {
+    const text = lines[index].text
+    const trimmed = text.trim()
+    const declaration = depth === 0 && TYPE_DECL.exec(trimmed)
+    if (start < 0 && declaration) {
+      start = index
+      name = declaration[2]
+      kind = declaration[1]
+    }
+    const opened = (text.match(/\{/g) || []).length
+    const closed = (text.match(/\}/g) || []).length
+    depth = Math.max(0, depth + opened - closed)
+    if (start >= 0 && (depth === 0 && closed > 0 || trimmed.endsWith(';') && depth === 0) && index > start) {
+      blocks.push({ start, end: index, name, kind })
+      start = -1
+      name = ''
+      kind = ''
+    }
+  }
+  return blocks
+}
+
+function buildMechanism(facts, { title, line, endLine, excerpt, subtype, source, index }) {
+  const primary = facts.types.find((entry) => entry.kind !== 'interface' && entry.kind !== 'enum') || facts.types.find((entry) => entry.kind !== 'interface') || facts.types[0]
+  const name = primary?.name || title || `代码段 ${index + 1}`
+  const className = /^[A-Za-z_]\w*$/.test(primary?.name || '') ? primary.name : csIdentifier(title || name, `Mechanism${index + 1}`)
+  const summary = mechanismSummary(title, source)
+  const warnings = []
+  if (!facts.types.length && !facts.methods.length && !facts.pseudocode.length) warnings.push('这一段只有叙述，没有可参考的类型、方法或伪代码；生成的骨架只能是空壳。')
+  if (excerpt.length >= 8000) warnings.push('这一段较长，只保留了前 8000 个字符作为原文摘录。')
+  return {
+    id: `mech-${index + 1}-${line}`,
+    name,
+    className,
+    title: title || name,
+    subtype,
+    line,
+    endLine,
+    summary,
+    excerpt,
+    symbols: {
+      types: facts.types,
+      methods: facts.methods,
+      properties: facts.properties,
+      fields: facts.fields,
+      events: facts.events,
+      pseudocode: facts.pseudocode,
+      dependencies: facts.dependencies,
+      controls: facts.controls,
+    },
+    resources: [...new Set([...(facts.properties || []), ...(facts.fields || [])]
+      .filter((entry) => /(?:mana|energy|resource|health|hp|weapon|slot|charge|法力|能量|资源|生命|器具)/i.test(`${entry.name} ${entry.type}`))
+      .map((entry) => entry.name))].slice(0, 12),
+    events: [...new Set(facts.events)].slice(0, 16),
+    steps: sectionSteps(source),
+    warnings,
+  }
+}
+
+/**
+ * Parse a mechanism design (Markdown, numbered Word-style text, C#/pseudocode)
+ * into section-level mechanism candidates. Pure: no file system access.
+ *
+ * @param {string} text
+ * @param {{path?: string, title?: string}} [options]
+ */
+export function parseMechanisms(text, options = {}) {
+  const lines = mechanismLines(text)
+  const headings = mechanismHeadings(lines)
+  const outline = headings.slice(0, 240).map((head) => ({ level: head.level, title: head.title, line: head.line }))
+  const mechanisms = []
+  const warnings = []
+  const seen = new Set()
+  const names = new Set()
+  const add = (candidate) => {
+    if (seen.has(`${candidate.name}@${candidate.line}`)) return
+    // One mechanism name per document; a repeated name would make the saved
+    // design items ambiguous, so the section title (or line) disambiguates it.
+    if (names.has(candidate.name)) {
+      candidate.name = names.has(candidate.title) ? `${candidate.name} · 第 ${candidate.line} 行` : candidate.title
+      if (names.has(candidate.name)) candidate.name = `${candidate.name} · 第 ${candidate.line} 行`
+    }
+    seen.add(`${candidate.name}@${candidate.line}`)
+    names.add(candidate.name)
+    mechanisms.push(candidate)
+  }
+  const strongTitle = (value) => MECHANISM_TITLE.test(value)
+  for (let index = 0; index < headings.length && mechanisms.length < 40; index += 1) {
+    const head = headings[index]
+    const end = sectionEnd(headings, index, lines.length)
+    if (end <= head.line + 1) continue
+    // A parent section repeats the code of its children; the deepest section is
+    // the mechanism unit, so only leaf sections become candidates.
+    if (headings.some((other, cursor) => cursor > index && other.line > head.line && other.line < end)) continue
+    const excerpt = mechanismExcerpt(lines, head.line, end)
+    if (!excerpt) continue
+    const facts = codeFacts(excerpt)
+    const codeish = facts.types.length + facts.methods.length + facts.pseudocode.length > 0
+    if (!codeish && !(strongTitle(head.title) && excerpt.length > 80)) continue
+    if (NARRATIVE_TITLE.test(head.title) && !facts.types.length) continue
+    const subtype = mechanismSubtype(head.title, facts)
+    add(buildMechanism(facts, { title: head.title, line: head.line, endLine: end, excerpt, subtype, source: excerpt, index: mechanisms.length }))
+  }
+  // A pure C#/pseudocode document has no design headings; each top-level type is
+  // the mechanism unit.
+  if (!mechanisms.length) {
+    for (const block of topLevelTypeBlocks(lines)) {
+      if (mechanisms.length >= 40) break
+      const excerpt = mechanismExcerpt(lines, block.start + 1, block.end + 1)
+      const facts = codeFacts(excerpt)
+      add(buildMechanism(facts, {
+        title: block.name, line: block.start + 1, endLine: block.end + 1,
+        excerpt, subtype: mechanismSubtype(block.name, facts), source: excerpt, index: mechanisms.length,
+      }))
+    }
+  }
+  if (!mechanisms.length) {
+    const facts = codeFacts(text)
+    if (facts.types.length || facts.pseudocode.length) {
+      const title = String(options.title ?? '').trim() || '全文'
+      add(buildMechanism(facts, { title, line: 1, endLine: lines.length, excerpt: mechanismExcerpt(lines, 1, lines.length), subtype: mechanismSubtype(title, facts), source: text, index: 0 }))
+    }
+  }
+  if (!mechanisms.length) warnings.push('没有识别到机制段落：请用编号标题或 Markdown 标题分段，并在段落里写类、接口、方法、字段或伪代码步骤。')
+  const stats = {
+    lines: lines.filter((entry) => entry.text.trim()).length,
+    sections: headings.length,
+    mechanisms: mechanisms.length,
+    types: mechanisms.reduce((sum, entry) => sum + entry.symbols.types.length, 0),
+    methods: mechanisms.reduce((sum, entry) => sum + entry.symbols.methods.length, 0),
+    codeBlocks: mechanisms.filter((entry) => entry.symbols.types.length || entry.symbols.methods.length).length,
+  }
+  if (mechanisms.length && !stats.codeBlocks) warnings.push('文档主要是叙述，没有类型或方法声明；骨架只能生成占位类。')
+  return {
+    format: 'mod-studio/mechanism-candidates',
+    version: 1,
+    parsedAt: nowIso(),
+    title: String(options.title ?? '').trim() || '机制设计',
+    sourcePath: String(options.path ?? ''),
+    outline,
+    mechanisms,
+    stats,
+    warnings,
+  }
+}
+
+function csIdentifier(value, fallback = 'Mechanism') {
+  const ascii = String(value ?? '').replace(/[^A-Za-z0-9]+/g, ' ').trim()
+  const pascal = ascii
+    ? ascii.split(/\s+/).map((part) => part[0].toUpperCase() + part.slice(1)).join('')
+    : ''
+  const candidate = pascal || fallback
+  return /^[A-Za-z_]/.test(candidate) ? candidate : `M${candidate}`
+}
+
+function csString(value) {
+  return JSON.stringify(String(value ?? ''))
+}
+
+function csSummary(value) {
+  return String(value ?? '').replace(/[<>&]/g, (char) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[char])).replace(/\s+/g, ' ').trim()
+}
+
+function csReturnType(value, known) {
+  const raw = String(value ?? '').replace(/[?\s]+/g, '').trim()
+  if (!raw) return 'void'
+  if (CS_TYPES.has(raw)) return raw
+  if (known.has(raw)) return raw
+  const task = /^(?:Task|ValueTask)(?:<(.+)>)?$/.exec(raw)
+  if (task) {
+    if (!task[1]) return 'Task'
+    const inner = task[1]
+    if (CS_TYPES.has(inner)) return raw
+    if (known.has(inner)) return raw
+    return 'Task'
+  }
+  return 'void'
+}
+
+function csParameter(value, known) {
+  const cleaned = String(value ?? '').replace(/\s*=[^,]*$/, '').trim()
+  const match = /^([A-Za-z_][\w<>.\[\],?]*)\s+([A-Za-z_]\w*)$/.exec(cleaned)
+  if (!match) return null
+  const type = CS_TYPES.has(match[1]) && match[1] !== 'void' ? match[1] : known.has(match[1]) ? match[1] : 'object?'
+  return `${type} ${match[2]}`
+}
+
+/**
+ * Generate a compilable C# skeleton for one parsed mechanism.
+ *
+ * The skeleton never guesses gameplay: unknown types become `object?`, and every
+ * method body throws until the author implements it.
+ *
+ * @param {object} mechanism parsed mechanism entry
+ * @param {{namespace?: string, className?: string}} [options]
+ */
+export function generateMechanismSkeleton(mechanism, options = {}) {
+  const namespace = String(options.namespace || 'ModStudio.Mechanisms').trim()
+  if (!/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(namespace)) throw new Error('命名空间无效：请填写 A.B.C 形式的 C# 命名空间。')
+  const symbols = mechanism?.symbols || {}
+  const types = Array.isArray(symbols.types) ? symbols.types : []
+  const methods = Array.isArray(symbols.methods) ? symbols.methods : []
+  const events = Array.isArray(symbols.events) ? symbols.events : []
+  const properties = Array.isArray(symbols.properties) ? symbols.properties : []
+  const fields = Array.isArray(symbols.fields) ? symbols.fields : []
+  const steps = Array.isArray(mechanism?.steps) ? mechanism.steps : []
+  const warnings = []
+  const declared = types.find((entry) => entry.kind !== 'interface' && entry.kind !== 'enum') || types[0]
+  let className = csIdentifier(options.className || mechanism?.className || declared?.name || mechanism?.name, 'Mechanism')
+  if (!options.className && declared?.kind === 'interface' && /^I[A-Z]/.test(className) && className.length > 2) className = className.slice(1)
+  const summary = csSummary(mechanism?.summary || mechanism?.title || className) || className
+  const title = String(mechanism?.title || mechanism?.name || className)
+  const source = mechanism?.docTitle ? `${mechanism.docTitle} · 第 ${mechanism.line || 1} 行` : ''
+  const members = []
+  const used = new Set([className])
+  const known = new Set(types.map((entry) => entry.name))
+  if (properties.length || fields.length) {
+    members.push('    // 设计里出现的字段 / 属性（类型需按工程实际修改）：')
+    for (const entry of [...fields, ...properties].slice(0, 20)) {
+      const type = String(entry?.type || '').trim() || 'object?'
+      const name = String(entry?.name || '').trim()
+      if (!name) continue
+      members.push(`    // ${type} ${name}`)
+    }
+    members.push('')
+  }
+  for (const event of events) {
+    const name = csIdentifier(event, 'Changed')
+    if (!/^[A-Za-z_]\w*$/.test(name) || used.has(name)) continue
+    used.add(name)
+    members.push(`    /// <summary>设计中的事件：${csSummary(event)}。</summary>`)
+    members.push(`    public event Action? ${name};`)
+    members.push('')
+  }
+  for (const method of methods) {
+    const raw = String(method?.name || '').trim()
+    if (!raw || CS_STOP.has(raw.toLowerCase())) continue
+    const name = csIdentifier(raw, 'Step')
+    if (used.has(name)) continue
+    used.add(name)
+    const returnType = csReturnType(method?.returnType, known)
+    const parameters = String(method?.parameters || '').split(',').map((entry) => csParameter(entry, known)).filter(Boolean).slice(0, 4)
+    members.push(`    /// <summary>设计中的方法：${csSummary(raw)}。</summary>`)
+    const original = [String(method?.returnType || '').trim(), `${raw}(${String(method?.parameters || '').trim()})`].filter(Boolean).join(' ')
+    if (original) members.push(`    // 设计签名：${csSummary(original)}`)
+    members.push(`    public ${returnType} ${name}(${parameters.join(', ')})`)
+    members.push('    {')
+    members.push(`        throw new NotImplementedException(${csString(`TODO: 实现设计文档里的 ${raw}。`)});`)
+    members.push('    }')
+    members.push('')
+  }
+  if (!events.length && !methods.length) {
+    warnings.push('设计里没有可用的方法或事件，骨架只有类占位。请补写方法签名或伪代码步骤。')
+    members.push('    // TODO: 设计文档没有给出方法签名；请先补全方法，再删掉这行占位。')
+    members.push('')
+  }
+  if (steps.length) {
+    members.push('    // 设计文档中的步骤 / 伪代码：')
+    for (const step of steps.slice(0, 10)) members.push(`    // - ${csSummary(step)}`)
+    members.push('')
+  }
+  if ((symbols.dependencies || []).length) {
+    members.push(`    // 设计里引用的类型：${symbols.dependencies.slice(0, 10).join('、')}`)
+    members.push('')
+  }
+  const lines = [
+    '// <auto-generated by Mod Studio. Mechanism skeleton from a design document.',
+    `// ${title}${source ? ` · ${source}` : ''}`,
+    '// 这是骨架：类名、方法签名来自设计原文，方法体抛出 NotImplementedException。',
+    '// 设计没有说明的逻辑不会被凭空补上；补完实现后请删掉本段说明。',
+    '#nullable enable',
+    'using System;',
+    '',
+    `namespace ${namespace};`,
+    '',
+    `/// <summary>${summary}</summary>`,
+    `public sealed class ${className}`,
+    '{',
+    ...members,
+    '}',
+    '',
+  ]
+  return { className, namespace, content: lines.join('\n'), warnings }
+}
+
