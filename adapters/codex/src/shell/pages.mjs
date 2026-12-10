@@ -51,10 +51,11 @@ export function usePending(api,root,scan,sync,dirty,saveState,drafts,library,ins
     // Unsaved edits cannot change the last confirmed preview for this project.
     set(previous=>root&&previous?.root===root?previous:null)
     if (!root || dirty) return
-    const timer=setTimeout(()=>api('pending-summary',{projectRoot:root}).then(
+    // Ask right away: the host answers from its cached inspection when nothing changed.
+    api('pending-summary',{projectRoot:root}).then(
       summary=>{ if(live)set({root,...summary}) },
-      error=>{ if(live)set({root,error:error.message}) }),180)
-    return ()=>{live=false;clearTimeout(timer)}
+      error=>{ if(live)set({root,error:error.message}) })
+    return ()=>{live=false}
   },[api,root,scan,sync,dirty,saveState,drafts,library,inspectionRevision])
   return value?.root===root ? value : null
 }

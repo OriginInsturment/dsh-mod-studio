@@ -48,13 +48,18 @@ test('external project documents and images work without allowing sibling paths 
   await mkdir(outside)
   const sibling = path.join(outside, 'Sibling.md')
   await writeFile(sibling, design)
-  await assert.rejects(host.dispatch('read-external-doc', { path: sibling }), /workspace|selected project/i)
+  // 1.1.2 external references are explicit user picks: an absolute document path
+  // outside the project is readable, while project-relative reads stay confined.
+  const external = await host.dispatch('read-external-doc', { path: sibling })
+  assert.equal(external.body.text, design)
+  await writeFile(path.join(outside, 'binary.exe'), 'not a document')
+  await assert.rejects(host.dispatch('read-external-doc', { path: path.join(outside, 'binary.exe') }), /Markdown|DOCX|文本/)
   await symlink(outside, path.join(project, 'Linked'), process.platform === 'win32' ? 'junction' : 'dir')
   await assert.rejects(host.dispatch('read-doc', { projectRoot: project, path: 'Linked/Sibling.md' }), /workspace|selected project/i)
   await assert.rejects(host.image('asset', '../Outside/Sibling.md', project), /workspace|project/i)
 })
 
-test('external document reading uses the checked project path instead of an excluded cwd', async () => {
+test('external document reading requires an explicit absolute path', async () => {
   const { home, project, config, load } = await workflowFixture('ritsu', true)
   const excluded = path.join(home, 'ExcludedCwd')
   await mkdir(excluded)
@@ -64,8 +69,9 @@ test('external document reading uses the checked project path instead of an excl
   const previousCwd = process.cwd()
   try {
     process.chdir(excluded)
-    const reply = await guarded.dispatch('read-external-doc', { path: 'Design.md' })
+    const reply = await guarded.dispatch('read-external-doc', { path: path.join(project, 'Design.md') })
     assert.equal(reply.body.text, 'Selected project document')
+    await assert.rejects(guarded.dispatch('read-external-doc', { path: 'Design.md' }), /绝对路径/)
   } finally { process.chdir(previousCwd) }
 })
 

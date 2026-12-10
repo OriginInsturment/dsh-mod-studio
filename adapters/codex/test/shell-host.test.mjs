@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, writeFile, readFile, rename, symlink } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, readdir, rename, symlink } from 'node:fs/promises'
 import path from 'node:path'
 import { workflowFixture } from './fixtures.mjs'
 import { createHost } from '../src/host.mjs'
@@ -38,6 +38,19 @@ test('forget removes only the selected recent entry',async()=>{
   assert.equal((await host.dispatch('state')).body.root,project)
 })
 
+test('remembered page is stored per project and rejects foreign tabs',async()=>{
+  const {host,project}=await workflowFixture()
+  assert.equal((await host.dispatch('ui-state',{projectRoot:project,read:true})).body.tab,null)
+  assert.equal((await host.dispatch('ui-state',{projectRoot:project,tab:'cards'})).body.ok,true)
+  assert.equal((await host.dispatch('ui-state',{projectRoot:project,read:true})).body.tab,'cards')
+  // The page also travels with the state so the panel restores before paint.
+  assert.equal((await host.dispatch('state')).body.lastTab,'cards')
+  assert.equal((await host.dispatch('ui-state',{projectRoot:project,tab:'NOT A TAB'})).status,400)
+  assert.equal((await host.dispatch('ui-state',{projectRoot:'stale',read:true})).status,409)
+  const summary=(await host.dispatch('pending-summary',{projectRoot:project})).body
+  assert.equal(summary.ok,true)
+  assert.equal(typeof summary.unwritten,'number')
+})
 test('new project actions reject absent and stale project identities',async()=>{
   const {host}=await workflowFixture()
   for(const action of ['compile-record','project-file-read','project-record-read','project-record-append','pending-summary'])

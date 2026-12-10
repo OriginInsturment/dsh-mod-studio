@@ -87,3 +87,10 @@ html[data-theme=light] .ct-page[data-proto] .dsec h5{color:var(--mu)}
 .ct-cardSkeleton{width:100%;aspect-ratio:5/7;border-radius:12px;background:linear-gradient(110deg,var(--panel2) 8%,var(--panel) 18%,var(--panel2) 33%);background-size:200% 100%;animation:ctSheen 1.2s linear infinite}
 @keyframes ctSheen{to{background-position:-200% 0}}
 @media (prefers-reduced-motion:reduce){.ct-cardSkeleton{animation:none}}
+
+/* Unwritten-change dot for one preset (cards, relics, ...). */
+.ct-dirty-dot{width:8px;height:8px;border-radius:50%;background:#ffca28;box-shadow:0 0 0 1px rgba(0,0,0,.45);pointer-events:none;display:block}
+.ct-page[data-proto] .ct-tile{position:relative}
+.ct-page[data-proto] .ct-dirty-dot{position:absolute;z-index:4;top:6px;left:6px}
+.cs-character .chero h2 .ct-dirty-dot{position:static;display:inline-block;vertical-align:middle;margin-left:6px}
+

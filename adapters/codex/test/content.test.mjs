@@ -348,3 +348,16 @@ test('power appliers and tip scope are actionable, missing results are bounded',
   assert.match(html,/仅可引用/)
   assert.match(html,/状态、药水.*手写/)
 })
+
+test('未写入的条目显示黄点，删除或已写入的不显示',()=>{
+  const ctx=sample('cards')
+  const render=props=>renderToStaticMarkup(h(ContentPage,{...ctx,...props}))
+  ctx.changedItems=[{kind:'cards',className:'Example',type:'create'}]
+  const withDot=render({})
+  assert.match(withDot,/ct-dirty-dot/)
+  assert.equal((withDot.match(/ct-dirty-dot/g)||[]).length,1)
+  ctx.changedItems=[{kind:'cards',className:'Example',type:'remove'}]
+  assert.doesNotMatch(render({}),/ct-dirty-dot/)
+  ctx.changedItems=[{kind:'relics',className:'Example',type:'update'}]
+  assert.doesNotMatch(render({}),/ct-dirty-dot/)
+})

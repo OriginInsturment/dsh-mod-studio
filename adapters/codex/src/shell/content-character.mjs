@@ -55,6 +55,7 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
     h('p',null,'不做角色也可以：给原版角色加内容、做公共卡牌和遗物、只做机制或功能都行。需要时再新建角色。'),create,detect,
     (props.characters||[]).map(c=>action(c.title||c.className,()=>switchTo(c.className),'',{key:c.uid}))))
  const identity={...hero,file:code?.file,localizationKey:code?.localizationKey||hero.localizationKey}
+ const charChanged=(ctx.changedItems||[]).some(entry=>entry.kind==='character'&&entry.type!=='remove'&&String(entry.className).toLowerCase()===String(hero.className).toLowerCase())
  const languages=characterLanguages(identity,project,evidence.languages)
  const linked=characterDesign(identity,evidence.w)
  const files=characterFiles(identity,ctx.state.scan?.items)
@@ -72,7 +73,7 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
    h('div',{className:'sw ct-switch'},...selectors,action('＋ 新建角色',onCreate,'new-hero')),
    h('section',{className:'chero ms2-charHero'},
     h('div',{className:'por ms2-charHeroPortrait'},h(PI,{name:'user'}),code?.image&&h('img',{src:ctx.contentTools.assetUrl(code.image),alt:'',onError:e=>e.currentTarget.hidden=true})),
-    h('div',{className:'cb'},h('h2',null,hero.title||hero.className),h('code',null,hero.className),
+    h('div',{className:'cb'},h('h2',null,hero.title||hero.className,charChanged&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'})),h('code',null,hero.className),
       h('div',{className:'tg3'},h('span',{className:'pill2 rel'},draft&&code?'预设与代码已关联':draft?'仅预设':'仅代码'),
        differences.length>0&&h('span',{className:'pill2 loc'},'预设有 '+differences.length+' 处基础信息差异'))),
     h('div',{className:'stt'},...['最大生命','初始金币','起始牌','初始遗物'].map((k,i)=>h(i<2?'div':'button',{key:k,className:'ms2-charStat',...(i<2?{}:{

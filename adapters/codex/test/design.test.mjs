@@ -120,7 +120,7 @@ test('design UI: templates, read-only source, conflict choices and all six route
   assert.match(review,/同名待选择/)
   assert.match(review,/保存 0 条设计 · 其中 0 条可导入预设/)
   assert.match(review,/差异.*生成牌/s)
-  assert.match(render(h(Code,props)),/去提取机制.*直接浏览文件/s)
+  assert.match(render(h(Code,props)),/去机制解析.*直接浏览文件/s)
   assert.match(review,/不进卡池/)
   assert.match(render(h(Code,props)),/class="bar".*id="code".*class="col dd-panel mechanisms".*class="file on".*Example.cs.*class="col viewer/s)
   assert.match(render(h(Analysis,props)),/class="ag".*class="panel il".*class="fq".*class="drop dd-drop".*class="ctx"/s)

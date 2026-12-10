@@ -225,15 +225,20 @@ function Library(ctx){
         h('div',{className:'libg'},
         h('div',{className:(tab==='events'?'panel evl':'cgrid')+' ct-'+tab},visible.map(row=>{
           const x=row.item
+          // A yellow dot marks a preset that is new or edited but not written yet.
+          const changed=(ctx.changedItems||[]).some(entry=>entry.kind===tab&&entry.type!=='remove'&&String(entry.className).toLowerCase()===String(x.className).toLowerCase())
           const attrs={type:'button',className:'ct-tile '+(cards?'gc '+({Attack:'atk',Skill:'skl',Power:'pow'}[x.type]||'other'):tab==='events'?'er':'tl')+(selected===row?' on':''),key:row.id,'data-id':row.id,'aria-pressed':selected===row,'data-type':x.type,'data-conflict':row.conflict||undefined,onClick:e=>choose(row,e)}
           if(cards)return h('button',{...attrs,'aria-label':[x.title||x.className,meta(ctx,x),source(row)].filter(Boolean).join(' · ')},
             h('span',{className:'ct-cardSource','aria-hidden':true},source(row)),
+            changed&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'}),
             h(LazyGameCard,{tools,t,card:x,up,keywordIndex}))
           const name=x.title||x.className
           if(tab==='events')return h('button',attrs,h(Badge,{ctx,item:x,variant:'ico'}),
             h('div',null,h('b',null,name),h('small',null,meta(ctx,x))),
+            changed&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'}),
             h('span',{className:'pill2'+(row.draft?' rel':''),style:{marginLeft:'auto'}},source(row)))
           return h('button',attrs,h('span',{className:'src3'+(row.conflict?' cf':row.draft?'':' cd')},source(row)),
+            changed&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'}),
             h(Badge,{ctx,item:x,variant:'ic'}),h('b',null,name),h('small',null,meta(ctx,x)))
         })),
       selected&&h(ContentDetail,{key:selected.id,ctx:{...ctx,languages,designWorkspace:workspace},row:selected,edit,keywordIndex,upgraded:up,toggle,detailRef:detail,goBack:()=>last.current?.focus()}))))
