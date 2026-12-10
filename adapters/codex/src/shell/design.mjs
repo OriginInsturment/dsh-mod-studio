@@ -1,5 +1,5 @@
 import {useState,useEffect,useRef,useLayoutEffect} from 'react'
-import {ProtoPage} from './prototype.mjs'
+import {ProtoPage,PI} from './prototype.mjs'
 import {Fragment} from 'react'
 import {currentDesign,sourceRange,sourceStatus,batchLabel,workspace,serialize,extractable,groups,reviewable,changedRange,mergeItems,fromRules,canImport,batches,designDigest,names,categories} from './design-model.mjs'
 import {h,el,box,space,tab,clickable,row,hint,btn,input,select,stamp,record,designRequest,compareSaved,source,sourceWarnings,uid} from './design-ui.mjs'
@@ -89,35 +89,107 @@ function Concept({ctx,doc,notify}) {
       btn(busy?'正在读取…':'引用外部文档',referenceExternal,busy||!path.trim(),true)))
 }
 
+const EXTERNAL_FORMATS=/\.(md|markdown|txt|docx|pdf)$/i
+function bytesToBase64(buffer){
+  const bytes=new Uint8Array(buffer)
+  let binary=''
+  for(let offset=0;offset<bytes.length;offset+=0x8000)
+    binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000))
+  return btoa(binary)
+}
+function externalDoc(result,fallback){
+  const base=String(result?.name||fallback||'外部文档').replace(/\.[^.]+$/,'')
+  const reference=!!result?.unsupported
+  return {
+    title:base,
+    category:reference?'参考':'设计',
+    content:reference
+      ?`> ${String(result?.format||'文件').toUpperCase()} 只登记为来源引用；完整内容请在外部打开。\n\n来源：${result?.path||result?.name||''}`
+      :result?.text||'',
+    sourcePath:result?.path||'',external:true,snapshot:!result?.path,
+    format:result?.format,size:result?.size,referenceOnly:reference,
+  }
+}
 function ExternalDocDialog({ctx,onCreate,onClose}){
-  const [file,setFile]=useState(''),[title,setTitle]=useState(''),[category,setCategory]=useState('设计')
-  const [busy,lock]=useState(false),[error,fail]=useState('')
-  async function submit(){
-    if(!file.trim()||busy)return
+  const [dir,setDir]=useState(''),[entries,setEntries]=useState([]),[crumbs,setCrumbs]=useState([])
+  const [selected,setSelected]=useState([]),[manual,setManual]=useState('')
+  const [busy,lock]=useState(false),[error,fail]=useState(''),[dragging,setDragging]=useState(false)
+  async function list(path){
     lock(true);fail('')
     try{
-      const result=await ctx.api('read-external-doc',{path:file.trim()})
-      const base=String(result.name||'外部文档').replace(/\.[^.]+$/,'')
-      const reference=!!result.unsupported
-      onCreate({
-        title:title.trim()||base,
-        category:reference?'参考':category,
-        content:reference
-          ?`> ${String(result.format||'文件').toUpperCase()} 只登记为来源引用；完整内容请在外部打开。\n\n来源：${result.path}`
-          :result.text,
-        sourcePath:result.path,external:true,format:result.format,size:result.size,referenceOnly:reference,
-      })
+      const data=await ctx.api('external-list',{path})
+      setDir(data.path||path);setEntries(data.entries||[]);setCrumbs(data.crumbs||[]);setSelected([])
     }catch(e){fail(e.message)}finally{lock(false)}
   }
+  async function chooseFolder(){
+    if(busy)return
+    try{
+      const picked=await ctx.pickDirectory()
+      if(picked)await list(picked)
+    }catch(e){fail(e.message)}
+  }
+  const files=entries.filter(entry=>entry.kind==='file')
+  const toggle=pathname=>setSelected(list=>list.includes(pathname)?list.filter(x=>x!==pathname):[...list,pathname])
+  async function referenceSelected(){
+    if(!selected.length||busy)return
+    lock(true);fail('')
+    try{
+      const docs=[]
+      for(const file of selected){
+        const result=await ctx.api('read-external-doc',{path:file})
+        docs.push(externalDoc(result,file))
+      }
+      onCreate(docs)
+    }catch(e){fail(e.message)}finally{lock(false)}
+  }
+  async function dropFiles(fileList){
+    const list=[...(fileList||[])].filter(file=>EXTERNAL_FORMATS.test(file.name))
+    if(!list.length){fail('请拖入 Markdown、文本、DOCX 或 PDF 文件。');return}
+    lock(true);fail('')
+    try{
+      const docs=[]
+      for(const file of list){
+        const filePath=typeof file.path==='string'?file.path:''
+        if(filePath){
+          docs.push(externalDoc(await ctx.api('read-external-doc',{path:filePath}),file.name))
+          continue
+        }
+        const dataBase64=bytesToBase64(await file.arrayBuffer())
+        docs.push(externalDoc(await ctx.api('import-external-buffer',{name:file.name,dataBase64}),file.name))
+      }
+      onCreate(docs)
+    }catch(e){fail(e.message)}finally{lock(false)}
+  }
+  async function manualSubmit(){
+    if(!manual.trim()||busy)return
+    lock(true);fail('')
+    try{
+      onCreate([externalDoc(await ctx.api('read-external-doc',{path:manual.trim()}),manual.trim())])
+    }catch(e){fail(e.message)}finally{lock(false)}
+  }
+  const fileSize=size=>size>=1024*1024?(size/1024/1024).toFixed(1)+' MiB':Math.max(1,Math.round(size/1024))+' KiB'
   return h(ctx.Modal,{title:'引用外部文档',onClose:()=>{if(!busy)onClose()}},
-    h('div',{className:'dd-external'},
-      h('p',{className:'ms2-hint'},'选择本机任意位置的 Markdown、文本、DOCX 或 PDF。MD/文本/DOCX 会读取正文并参与提取；PDF 只登记为来源引用。'),
-      h('label',null,'文件路径',h('input',{className:'ms2-input',value:file,placeholder:'例如 D:\\\\设计\\\\概要设计.docx',onChange:e=>{setFile(e.target.value);fail('')}})),
-      h('label',null,'标题（可选）',h('input',{className:'ms2-input',value:title,placeholder:'默认使用文件名',onChange:e=>setTitle(e.target.value)})),
-      h('label',null,'分类',h('select',{className:'ms2-select',value:category,onChange:e=>setCategory(e.target.value)},...categories.map(c=>h('option',{key:c,value:c},c)))),
+    h('div',{className:'dd-external',onDragOver:e=>{e.preventDefault();if(!busy)setDragging(true)},onDragLeave:e=>{if(e.currentTarget===e.target)setDragging(false)},onDrop:e=>{e.preventDefault();setDragging(false);if(!busy)dropFiles(e.dataTransfer?.files)}},
+      h('div',{className:'dd-drop'+(dragging?' on':''),onClick:chooseFolder,role:'button',tabIndex:0,onKeyDown:e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();chooseFolder()}}},
+        h('b',null,'拖入文件到这里'),h('small',null,'或点击选择文件夹（可多选 Markdown / 文本 / DOCX / PDF）')),
+      dir&&h('div',{className:'dd-picker'},
+        h('div',{className:'dd-crumbs'},...crumbs.map((crumb,index)=>h(Fragment,{key:crumb.path},
+          index>0&&h('span',null,'/'),h('button',{type:'button',className:'btn tiny',disabled:busy,onClick:()=>list(crumb.path)},crumb.name)))),
+        entries.length===0&&h('p',{className:'ms2-hint'},'这个文件夹里没有可引用的文档。'),
+        h('div',{className:'dd-files'},...entries.map(entry=>entry.kind==='dir'
+          ?h('button',{key:entry.path,type:'button',className:'dd-dir',disabled:busy,onClick:()=>list(entry.path)},h(PI,{name:'folder',size:14}),entry.name)
+          :h('label',{key:entry.path,className:'dd-file'+(selected.includes(entry.path)?' on':'')},
+            h('input',{type:'checkbox',checked:selected.includes(entry.path),onChange:()=>toggle(entry.path)}),
+            h('span',null,entry.name),h('small',null,String(entry.format||'').toUpperCase()+' · '+fileSize(entry.size||0))))),
+        h('div',{className:'cs-row'},h('span',{className:'ms2-hint'},files.length+' 个可引用文件'),h('span',{className:'sp'}),
+          h('button',{type:'button',className:'btn',disabled:busy||!selected.length,onClick:()=>setSelected(files.map(entry=>entry.path))},'全选'),
+          h('button',{type:'button',className:'btn ac',disabled:busy||!selected.length,onClick:referenceSelected},busy?'正在读取…':'引用所选（'+selected.length+'）'))),
+      h('details',{className:'dd-manual'},h('summary',null,'直接填写绝对路径'),
+        h('div',{className:'cs-row'},h('input',{className:'ms2-input',value:manual,placeholder:'例如 D:\\\\设计\\\\概要设计.docx',onChange:e=>setManual(e.target.value)}),
+          h('button',{type:'button',className:'btn',disabled:busy||!manual.trim(),onClick:manualSubmit},'引用'))),
+      h('p',{className:'ms2-hint'},'Markdown、文本、DOCX 会读取正文并参与提取；PDF 只登记为来源引用。拖入的文件按内容快照保存，文件夹选择的文件保留来源路径，可刷新。'),
       error&&h('p',{role:'alert',className:'cs-alert'},error),
-      h('div',{className:'cs-row'},h('button',{type:'button',className:'btn',disabled:busy,onClick:()=>{if(!busy)onClose()}},'取消'),
-        h('button',{type:'button',className:'btn ac',disabled:busy||!file.trim(),onClick:submit},busy?'正在读取…':'引用'))))
+      h('div',{className:'cs-row'},h('button',{type:'button',className:'btn',disabled:busy,onClick:()=>{if(!busy)onClose()}},'取消'))))
 }
 
 // Measure rendered text rather than counting hard breaks; never scroll the host.
@@ -199,14 +271,14 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
     choose(id)
   }
   const update=patch=>save({...w,docs:w.docs.map(d=>d===doc?{...d,...patch,updatedAt:new Date().toISOString()}:d)})
-  function addExternal(fields){
-    const id=uid()
-    const d={...fields,id,uid:id,status:'草稿',updatedAt:new Date().toISOString()}
-    delete d.extracted
-    save({...w,docs:[d,...w.docs]})
+  function addExternal(list){
+    const incoming=Array.isArray(list)?list:[list]
+    const docs=incoming.filter(Boolean).map(fields=>{const id=uid();return {...fields,id,uid:id,status:'草稿',updatedAt:new Date().toISOString()}})
+    if(!docs.length)return
+    save({...w,docs:[...docs,...w.docs]})
     openExternal(false)
-    choose(id)
-    notify('已引用外部文档：'+d.title)
+    choose(docs[0].id)
+    notify('已引用 '+docs.length+' 个外部文档。')
   }
   async function refreshReference(){
     if(!doc?.sourcePath||busy)return
@@ -358,5 +430,6 @@ function DesignSession({ctx}){
 function kindsText(tab){
   return {monsters:'分为两部分：适用于所有怪物的规则，和具体的怪物设计。',ancients:'游戏里的先古之民：出现条件、选项池、对话。',orbs:'被动、激发和数值。'}[tab]+'由手写代码实现，这里不提供预设表单。'
 }
+
 
 

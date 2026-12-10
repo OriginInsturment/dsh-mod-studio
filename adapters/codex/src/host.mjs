@@ -43,6 +43,30 @@ async function readExternalDocument(input) {
   return { ok: true, text: text.slice(0, 200000), format, name, path: absolute, size: info.size }
 }
 
+function externalFormat(name) {
+  const format = path.extname(String(name || '')).slice(1).toLowerCase()
+  if (!['md', 'markdown', 'txt', 'docx', 'pdf'].includes(format)) throw new Error('仅支持 Markdown、文本、DOCX 与 PDF。')
+  return format
+}
+
+// Dragged files arrive as bytes (the browser does not expose their path): absorb
+// them into document text just like a picked file, without a source path.
+async function readExternalBuffer(input) {
+  const name = path.basename(String(input?.name || 'document'))
+  const format = externalFormat(name)
+  const raw = String(input?.dataBase64 || '')
+  const buffer = Buffer.from(raw, 'base64')
+  if (!buffer.length) throw new Error('文件内容为空。')
+  if (buffer.length > EXTERNAL_DOC_LIMIT) throw new Error('文档超过 20 MiB。')
+  if (format === 'pdf') return { ok: true, text: '', unsupported: true, format, name, size: buffer.length }
+  if (format === 'docx') {
+    const text = String(extractDocxText(buffer) || '')
+    if (!text.trim()) throw new Error('DOCX 正文为空。')
+    return { ok: true, text: text.slice(0, 200000), format, name, size: buffer.length }
+  }
+  return { ok: true, text: buffer.toString('utf8').slice(0, 200000), format, name, size: buffer.length }
+}
+
 function within(root, candidate) {
   const relative = path.relative(root, candidate)
   return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
@@ -246,6 +270,27 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }
     return { path: folder, entries, crumbs, roots: await sourceRoots(), truncated: false }
   }
+  // External reference picker: list any user-picked folder with the supported
+  // document files alongside its subdirectories.
+  async function listExternalFiles(input) {
+    const folder = await browseDirectory(input)
+    const entries = []
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const target = path.join(folder, entry.name)
+      if (entry.isDirectory()) { entries.push({ name: entry.name, path: target, kind: 'dir' }); continue }
+      if (!entry.isFile() || !/\.(md|markdown|txt|docx|pdf)$/i.test(entry.name)) continue
+      const info = await stat(target).catch(() => null)
+      if (!info) continue
+      entries.push({ name: entry.name, path: target, kind: 'file', format: path.extname(entry.name).slice(1).toLowerCase(), size: info.size })
+    }
+    entries.sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name, 'zh-CN') : a.kind === 'dir' ? -1 : 1)
+    const crumbs = []
+    for (let current = folder; ; current = path.dirname(current)) {
+      crumbs.unshift({ name: path.basename(current) || current, path: current })
+      if (path.dirname(current) === current) break
+    }
+    return { path: folder, entries, crumbs, roots: await sourceRoots(), truncated: false }
+  }
   async function guardDocument(input) {
     const current = await state()
     const target = path.isAbsolute(input) ? input : path.resolve(current.root || workspaceRoot, input)
@@ -283,6 +328,8 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     const args = { ...payload, action }
     await guardStudioStorage()
     if (action === 'read-external-doc') return { status: 200, body: await readExternalDocument(args) }
+    if (action === 'external-list') return { status: 200, body: { ok: true, ...(await listExternalFiles(args.path)) } }
+    if (action === 'import-external-buffer') return { status: 200, body: await readExternalBuffer(args) }
     if (action === 'startup-issue') return { status: 200, body: { ok: true, issue: startupIssue } }
     if (action === 'recent-list' || action === 'recent-forget') {
       const entries = action === 'recent-list' ? await local.recent.list() : await local.recent.forget(args.root)
