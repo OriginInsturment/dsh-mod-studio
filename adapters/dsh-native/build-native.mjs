@@ -119,8 +119,8 @@ await writeFile(path.join(out, 'package.json'), json({
 }))
 await writeFile(path.join(out, 'cordis.patch.yml'), "- insert:\n    - id: mod-studio\n      name: dsh-mod-studio\n")
 await mkdir(path.join(out, 'locale'), { recursive: true })
-await writeFile(path.join(out, 'locale', 'zh.json'), json({ meta: { title: '杀戮尖塔2创作台 1.1', description: '在 DSH 中打开真实 Godot 模组工程：编辑预设、预览并写入 C# 与本地化，挂载只读源码、编译与打开编辑器。' } }))
-await writeFile(path.join(out, 'locale', 'en.json'), json({ meta: { title: 'Slay the Spire 2 Creation Studio 1.1', description: 'Work on real Godot mod projects inside DSH: edit presets, preview and write C# and localization, mount read-only game source, compile and open editors.' } }))
+await writeFile(path.join(out, 'locale', 'zh.json'), json({ meta: { title: '杀戮尖塔2mod创作台 1.1', description: '在 DSH 中打开真实 Godot 模组工程：编辑预设、预览并写入 C# 与本地化，挂载只读源码、编译与打开编辑器。' } }))
+await writeFile(path.join(out, 'locale', 'en.json'), json({ meta: { title: 'Slay the Spire 2 Mod Creation Studio 1.1', description: 'Work on real Godot mod projects inside DSH: edit presets, preview and write C# and localization, mount read-only game source, compile and open editors.' } }))
 await cp(path.join(here, 'docs'), path.join(out, 'docs'), { recursive: true }).catch(() => {})
 for (const name of ['LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.txt', 'icon.svg']) {
   await cp(path.join(base, name), path.join(out, name)).catch(() => {})
