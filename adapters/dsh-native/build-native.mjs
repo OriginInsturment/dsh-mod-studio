@@ -41,20 +41,28 @@ const vendorIndexPath = path.join(out, 'vendor', 'index.js')
 let vendorIndex = await read(vendorIndexPath)
 const studioImport = "import {studioDataRoot} from '../data-root.mjs'"
 const patchedResolveHome = /function resolveHome\(\)\s*\{\s*return studioDataRoot\(\)\s*\}/
+// resolveHome() has no nested braces in either engine shape (session.data, or the
+// DSH_HOME lookup the Codex adapter ships). Matching the whole braced body keeps
+// the patch from running past the function into the constants that follow it.
+const resolveHomeBody = /function resolveHome\(\)\s*\{[^{}]*\}/
 // A native release ships an already-patched engine, so this step must be
-// idempotent. Only the two known shapes are accepted; anything else fails the
-// build instead of running a broad replacement that could delete engine code.
-if (vendorIndex.includes(studioImport) && patchedResolveHome.test(vendorIndex)) {
-  // Already redirected to the shared data root (native baseline): keep as is.
-} else if (vendorIndex.includes("import {session} from '../session.mjs'")) {
+// idempotent. Only the known shapes are accepted; anything else fails the build
+// instead of running a broad replacement that could delete engine code.
+if (!vendorIndex.includes(studioImport)) {
   const before = vendorIndex
-  vendorIndex = vendorIndex
-    .replace("import {session} from '../session.mjs'", studioImport)
-    .replace(/function resolveHome\(\)\s*\{\s*return session\.data\s*\}/, 'function resolveHome() { return studioDataRoot() }')
-  if (vendorIndex === before) throw new Error('Data root patch did not apply to the session-based vendor engine')
-} else {
-  throw new Error('Unrecognised vendor engine: expected either an already-patched native engine or a session-based Codex engine')
+  if (vendorIndex.includes("import {session} from '../session.mjs'")) {
+    vendorIndex = vendorIndex.replace("import {session} from '../session.mjs'", studioImport)
+  } else if (resolveHomeBody.test(vendorIndex)) {
+    // Codex engine resolving DSH_HOME itself: only the shared import is missing.
+    vendorIndex = studioImport + '\n' + vendorIndex
+  } else {
+    throw new Error('Unrecognised vendor engine: no resolveHome() to redirect')
+  }
+  if (vendorIndex === before) throw new Error('Data root import did not apply to the vendor engine')
 }
+const resolveHomeCount = (vendorIndex.match(resolveHomeBody) || []).length
+if (resolveHomeCount !== 1) throw new Error(`Expected exactly one resolveHome(), found ${resolveHomeCount}`)
+vendorIndex = vendorIndex.replace(resolveHomeBody, 'function resolveHome() { return studioDataRoot() }')
 if (!patchedResolveHome.test(vendorIndex)) throw new Error('Vendor resolveHome() is not redirected to the studio data root')
 // Guard against a patch that consumed the constants that follow resolveHome().
 for (const marker of ["const HOME = path.join(resolveHome(), 'mod-studio')", 'const FRAMES_DIR = fileURLToPath(', 'const GLOBAL_STATE = path.join(HOME']) {

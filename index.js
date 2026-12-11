@@ -4544,7 +4544,12 @@ export function normalizeDrafts(value) {
   base.variables = Array.isArray(base.variables) ? base.variables : []
   base.tips = Array.isArray(base.tips) ? base.tips : []
   base.characters = Array.isArray(base.characters) ? base.characters : []
-  if (base.characters.length === 0 && base.character && typeof base.character === 'object') base.characters = [base.character]
+  // Legacy drafts (before the preset list) only had `character`; promote it once.
+  // Current drafts keep an unsaved active preset out of the saved list, otherwise
+  // a new preset turns into a saved one on the next reload and a deleted list
+  // entry comes back as the active one.
+  const legacy = !Array.isArray(value?.characters) && !(Number(value?.version) >= 2)
+  if (legacy && base.characters.length === 0 && base.character && typeof base.character === 'object') base.characters = [base.character]
   base.design = Array.isArray(base.design) ? base.design : []
   base.settings = { cardFrame: '', relicFrame: '', ...(base.settings ?? {}) }
   for (const card of base.cards) {
@@ -4759,6 +4764,52 @@ export function createStore() {
   // into them. The drafts are the source of truth: once the entries are gone the
   // normal sync retires exactly the files and localization keys it owns, so a
   // hand-edited file stays put and is reported as a conflict instead of vanishing.
+  // Files that make up one character: its class and its three pool classes, at the
+  // generated paths or wherever the scan found them.
+  function characterClassCandidates(className, pools) {
+    const candidates = new Set([
+      generatedPath('characters', `${className}.cs`),
+      generatedPath('characters', `${pools.cardPool}.cs`),
+      generatedPath('characters', `${pools.relicPool}.cs`),
+      generatedPath('characters', `${pools.potionPool}.cs`),
+    ])
+    const classNames = new Set([className, pools.cardPool, pools.relicPool, pools.potionPool])
+    for (const item of scan?.items || []) {
+      if (!classNames.has(item.className)) continue
+      const file = String(item.file || '').replace(/\\/g, '/')
+      if (file) candidates.add(file)
+    }
+    return candidates
+  }
+
+  async function removeCharacterClassFiles(className, pools) {
+    const current = await readManifest(root)
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const backupDir = [MANIFEST_DIR, 'backups', 'characters', `${className}-${stamp}`].join('/')
+    const deleted = []
+    const kept = []
+    for (const file of characterClassCandidates(className, pools)) {
+      const absolute = await safeProjectPath(root, file)
+      const text = await fs.readFile(absolute, 'utf8').catch(() => null)
+      if (text === null) continue
+      const owned = Object.hasOwn(current.files, file) ? current.files[file] : null
+      const untouched = owned !== null && owned === hashOf(text)
+      if (!untouched && !isGeneratedSource(file, text)) { kept.push(file); continue }
+      const backup = await safeProjectPath(root, `${backupDir}/${file}`)
+      await fs.mkdir(path.dirname(backup), { recursive: true })
+      await fs.writeFile(backup, text, 'utf8')
+      await fs.rm(absolute, { force: true })
+      deleted.push(file)
+    }
+    if (deleted.length) {
+      const nextManifest = await readManifest(root)
+      for (const file of deleted) delete nextManifest.files[file]
+      await writeJsonFile(path.join(root, MANIFEST_DIR, MANIFEST_FILE), nextManifest)
+      await refreshManifest()
+    }
+    return { deleted, kept, backup: deleted.length ? backupDir : null }
+  }
+
   async function deleteCharacter(input = {}) {
     if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
     const className = String(input.className ?? '').trim()
@@ -4782,6 +4833,16 @@ export function createStore() {
       return true
     })
     await saveDrafts(next)
+    // The character class and its three pools are removed explicitly. Sync only
+    // retires files the manifest still owns, and it defers every removal while any
+    // other file conflicts, so a scaffolded or preset-released class survived the
+    // delete and came back on the next reload. Studio-generated files (owned with
+    // an unchanged hash, or carrying the generator header) are backed up and
+    // deleted; hand-written ones are kept and reported.
+    const classFiles = await removeCharacterClassFiles(className, pools)
+    removed.files = classFiles.deleted
+    removed.kept = classFiles.kept
+    removed.backup = classFiles.backup
     const report = await sync(next)
     // Report only references that survived the sync; owned files were just removed.
     const references = []
@@ -4790,6 +4851,118 @@ export function createStore() {
       if (survives?.isFile()) references.push(entry)
     }
     return { report, removed, references, drafts: next }
+  }
+
+  // Deleting a character preset must not delete the code the author chose to keep.
+  // Like deleteCard's preset-only path it releases the studio's ownership of the
+  // generated files and localization keys, so a later sync leaves them alone.
+  async function deleteCharacterPreset(input = {}) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const className = String(input.className ?? '').trim()
+    if (!/^[A-Za-z_]\w*$/.test(className)) throw new StudioError('mod-studio/bad-request', 'Character class name is invalid.')
+    const next = normalizeDrafts(input.drafts ?? drafts)
+    // A preset is identified by uid: the active copy and its saved entry share it
+    // even after the class is renamed. Without a uid, fall back to the class name.
+    const uid = typeof input.uid === 'string' && input.uid ? input.uid : ''
+    const matches = (entry) => Boolean(entry) && (uid ? entry.uid === uid : entry.className === className)
+    const preset = matches(next.character) ? next.character : (next.characters || []).find(matches) || null
+    if (!preset) throw new StudioError('mod-studio/not-found', `No character preset named ${className}.`)
+    next.character = matches(next.character) ? null : next.character
+    next.characters = (next.characters || []).filter((entry) => !matches(entry))
+    await saveDrafts(next)
+    const pools = characterPoolNames(className)
+    const candidates = new Set([
+      generatedPath('characters', `${className}.cs`),
+      generatedPath('characters', `${pools.cardPool}.cs`),
+      generatedPath('characters', `${pools.relicPool}.cs`),
+      generatedPath('characters', `${pools.potionPool}.cs`),
+    ])
+    const classNames = new Set([className, pools.cardPool, pools.relicPool, pools.potionPool])
+    for (const item of scan?.items || []) {
+      if (!classNames.has(item.className)) continue
+      const file = String(item.file || '').replace(/\\/g, '/')
+      if (file) candidates.add(file)
+    }
+    const current = await readManifest(root)
+    const owned = new Set()
+    for (const file of candidates) {
+      if (Object.hasOwn(current.files, file)) { owned.add(file); continue }
+      const text = await fs.readFile(await safeProjectPath(root, file), 'utf8').catch(() => '')
+      if (isGeneratedSource(file, text)) owned.add(file)
+    }
+    const removed = { preset: true, files: [...owned], localization: [] }
+    const nextManifest = await readManifest(root)
+    for (const file of owned) delete nextManifest.files[file]
+    const key = localizedKey(project, 'CHARACTER', className)
+    for (const [file, entries] of Object.entries(nextManifest.localization)) {
+      if (Array.isArray(entries)) continue
+      for (const localizationKey of Object.keys(entries)) {
+        if (localizationKey === key || localizationKey.startsWith(`${key}.`)) {
+          delete entries[localizationKey]
+          removed.localization.push(localizationKey)
+        }
+      }
+      if (!Object.keys(entries).length) delete nextManifest.localization[file]
+    }
+    if (owned.size || removed.localization.length) {
+      await writeJsonFile(path.join(root, MANIFEST_DIR, MANIFEST_FILE), nextManifest)
+      await refreshManifest()
+      scan = await scanProject(root, project?.modId)
+      project = await enrichProject(project, scan)
+    }
+    return { removed, drafts: next }
+  }
+
+  // Replace a code character's implementation with the one generated from its
+  // preset. Only Scripts/Characters/<Class>.cs is written: pools, localization and
+  // starter content keep their current files, and the old body is backed up under
+  // .modstudio/backups so the author can restore it.
+  async function replaceCharacter(input = {}) {
+    if (!root || !project) throw new StudioError('mod-studio/no-project', 'Choose a mod project first.')
+    const className = String(input.className ?? '').trim()
+    if (!/^[A-Za-z_]\w*$/.test(className)) throw new StudioError('mod-studio/bad-request', 'Character class name is invalid.')
+    if (input.confirm !== true) throw new StudioError('mod-studio/confirm', '请先确认替换当前代码角色的实现。')
+    const next = normalizeDrafts(input.drafts ?? drafts)
+    const preset = next.character?.className === className
+      ? next.character
+      : (next.characters || []).find((entry) => entry.className === className) || null
+    if (!preset) throw new StudioError('mod-studio/not-found', `No character preset named ${className}.`)
+    // Generate from this preset even when another character was active in drafts.
+    next.character = preset
+    const code = (scan?.items || []).find((item) => item.className === className
+      && (item.kind === 'character' || item.kind === 'characters'))
+    if (!code?.file) throw new StudioError('mod-studio/not-found', `No code character named ${className}.`)
+    const expected = generatedPath('characters', `${className}.cs`)
+    const existing = String(code.file).replace(/\\/g, '/')
+    if (existing !== expected) {
+      throw new StudioError('mod-studio/not-owned', `代码角色不在 ${expected}，不能直接替换实现。`)
+    }
+    // draftFiles() refuses to regenerate a class that already exists in the scan,
+    // which is exactly the class we are replacing; drop just that entry.
+    const scratchScan = { ...(scan || {}), items: (scan?.items || []).filter((item) => item.className !== className) }
+    const { files } = draftFiles(project, next, scratchScan)
+    const content = files.get(expected)
+    if (!content) throw new StudioError('mod-studio/preview-missing', '当前预设没有生成可写入的角色代码，请检查类名与基础库设置。')
+    const target = await safeProjectPath(root, expected)
+    const before = await fs.readFile(target, 'utf8').catch((error) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    if (before === null) throw new StudioError('mod-studio/not-found', `找不到 ${expected}。`)
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+    const backup = [MANIFEST_DIR, 'backups', 'characters', `${className}-${stamp}.cs`].join('/')
+    const backupPath = await safeProjectPath(root, backup)
+    await fs.mkdir(path.dirname(backupPath), { recursive: true })
+    await fs.writeFile(backupPath, before, 'utf8')
+    await writeSyncFile(target, content)
+    await saveDrafts(next)
+    const nextManifest = await readManifest(root)
+    Object.defineProperty(nextManifest.files, expected, { value: hashOf(content), enumerable: true, configurable: true, writable: true })
+    await writeJsonFile(path.join(root, MANIFEST_DIR, MANIFEST_FILE), nextManifest)
+    await refreshManifest()
+    scan = await scanProject(root, project?.modId)
+    project = await enrichProject(project, scan)
+    return { file: expected, backup, bytes: Buffer.byteLength(content, 'utf8'), drafts: next }
   }
 
   // Deleting a card retires the preset, the generated code, or both. Drafts
@@ -5225,7 +5398,7 @@ export function createStore() {
     return { ...result, opened: true, ...summary({ snapshot }) }
   }
 
-  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, conceptText, parseConcept, saveConcept, clearConcept, deleteCharacter, deleteCard, parseMechanismDesign, mechanismPlan, writeMechanism, listPools, createPool, deletePool, compileProject }
+  return { load, snapshot, setProject, clearProject, saveDrafts, rescan, sync, knowledge, updateSource, setProjectSettings, parseDesign, importDesign, preview, localize, createProject, conceptSnapshot, conceptText, parseConcept, saveConcept, clearConcept, deleteCharacter, deleteCharacterPreset, replaceCharacter, deleteCard, parseMechanismDesign, mechanismPlan, writeMechanism, listPools, createPool, deletePool, compileProject }
 }
 
 const IMAGE_CONTENT_TYPES = {
@@ -6085,6 +6258,14 @@ export function apply(ctx) {
               // was unloaded.
               return json(200, { ok: true, ...result, ...summary(store) })
             }
+            if (action === 'delete-character-preset') {
+              const result = await store.deleteCharacterPreset({ className: body.className, uid: body.uid, drafts: body.drafts })
+              return json(200, { ok: true, ...result, ...summary(store) })
+            }
+            if (action === 'replace-character') {
+              const result = await store.replaceCharacter({ className: body.className, drafts: body.drafts, confirm: body.confirm === true })
+              return json(200, { ok: true, ...result, ...summary(store) })
+            }
             if (action === 'delete-card') {
               const result = await store.deleteCard({
                 className: body.className,
@@ -6314,4 +6495,3 @@ export function apply(ctx) {
     )
   })
 }
-

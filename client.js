@@ -344,6 +344,8 @@ window.__ModuleLoader__.load({
       'character.deleteConfirm': 'Delete permanently',
       'character.deleteDone': 'Character deleted',
       'character.deleteReferences': 'Still referenced by hand-written files (left untouched)',
+      'character.deleteKept': 'Hand-written class files were kept (delete them yourself if needed)',
+      'character.deleteBackup': 'Deleted files were backed up to',
       'character.project': 'Project character',
       'character.projectHint': 'Read from the C# class and localization in this project.',
       'character.fromProject': 'Create preset from this character',
@@ -1120,6 +1122,8 @@ window.__ModuleLoader__.load({
       'character.deleteConfirm': '永久删除',
       'character.deleteDone': '角色已删除',
       'character.deleteReferences': '以下手写文件仍引用该角色（未改动）',
+      'character.deleteKept': '以下角色类文件是手写的，已保留（需要时请自行删除）',
+      'character.deleteBackup': '已删除的文件备份在',
       'character.project': '工程角色',
       'character.projectHint': '从本工程的 C# 类和本地化读取。',
       'character.fromProject': '基于该角色创建预设',
@@ -4762,6 +4766,17 @@ window.__ModuleLoader__.load({
               h('span', { className: 'ms2-label' }, t('character.deleteReferences')),
               h('div', { className: 'ms2-pills' }, deleteResult.references.map((entry) => h('code', { key: `${entry.file}:${entry.line}` }, `${entry.file}:${entry.line}`))),
             )
+            : null,
+          // Hand-written class files are never deleted; say so, or the character
+          // looks deleted until the next scan brings it back.
+          (deleteResult.removed?.kept || []).length
+            ? h('div', null,
+              h('span', { className: 'ms2-label' }, t('character.deleteKept')),
+              h('div', { className: 'ms2-pills' }, deleteResult.removed.kept.map((file) => h('code', { key: file }, file))),
+            )
+            : null,
+          deleteResult.removed?.backup
+            ? h('p', { className: 'ms2-hint' }, `${t('character.deleteBackup')} ${deleteResult.removed.backup}`)
             : null,
         ) : null,
         confirmDelete ? h(Modal, { title: t('character.delete'), onClose: () => { if (!deleting) setConfirmDelete(false) } },
@@ -8648,7 +8663,6 @@ window.__ModuleLoader__.load({
     }
   },
 })
-
 
 
 

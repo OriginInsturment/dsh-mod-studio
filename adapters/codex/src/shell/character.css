@@ -26,7 +26,7 @@
 }
 .cs-character .ms2-charEmpty .ms2-emptyIcon { background: transparent; color: #8475fa; }
 .cs-character .ms2-charEmpty .ms2-emptyIcon svg { width: 40px; height: 40px; }
-.cs-character .ms2-charEmpty h3 { font-size: 22px; margin: 4px 0 0; }
+.cs-character .ms2-charEmpty :is(h2,h3) { font-size: 22px; margin: 4px 0 0; border: 0; }
 .cs-character .ms2-charEmpty p { max-width: 520px; font-size: 14px; margin: 0 0 10px; }
 .cs-character .ms2-charEmpty .ms2-actionsRow { justify-content: center; }
 
@@ -163,3 +163,18 @@
 .cs-starterIcon:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
 .cs-starterIcon img{width:100%;height:100%;object-fit:cover;display:block}
 .cs-starterIcon .th,.cs-starterIcon .th.r{width:100%;height:100%;display:flex;align-items:center;justify-content:center;border:0;background:transparent}
+
+/* Confirmation panels and status for character preset actions. */
+.cs-character .cs-charConfirm {
+  margin-top: 4px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary, #bf8b29) 45%, var(--dsw-alias-border-l1));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary, #bf8b29) 8%, var(--dsw-alias-bg-layer-1));
+}
+.cs-character .cs-charConfirm p { margin: 0 0 4px; font-weight: 600; }
+.cs-character .cs-charConfirm small { display: block; color: var(--dsw-alias-label-secondary); line-height: 1.6; }
+.cs-character .cs-charConfirmActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.cs-character .cs-charNotice { flex-basis: 100%; color: var(--dsw-alias-state-success-primary, #3c9d71); font-size: 12px; line-height: 1.6; }
+.cs-character .ms2-charPresetRow { justify-content: center; }
+
