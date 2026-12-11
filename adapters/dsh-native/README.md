@@ -1,14 +1,14 @@
-# Creation Studio for native DSH (1.1.3)
+# Creation Studio for native DSH (1.1.4)
 
-The 1.1.3 Creation Studio for DeepSeek Harness. It runs as a normal DSH plugin —
+The 1.1.4 Creation Studio for DeepSeek Harness. It runs as a normal DSH plugin —
 no Codex process, no MCP AppBridge — and keeps the 1.1 panel, preview/write
 rules and generation pipeline.
 
-- Package: `dsh-mod-studio@1.1.3`, plugin row `mod-studio`, route `/api/mod-studio`.
+- Package: `dsh-mod-studio@1.1.4`, plugin row `mod-studio`, route `/api/mod-studio`.
 - Host: `index.js` (DSH entry), `host.js` (guards from the Codex adapter host),
   `vendor/` (upstream studio engine), `data-root.mjs`.
-- Client: `client.js` (sidebar entry + main panel; the panel runs the original
-  1.1.0 UI in a same-origin iframe and calls the route).
+- Client: `client.js` (sidebar entry + main panel; the panel runs the shared
+  1.1 UI in a same-origin iframe and calls the route).
 - Agent tools: `mod_studio` (read/preview, never `write=true`) and
   `mod_studio_write` (open/create/import/sync/localize/ai-result/clear).
 - Data lives outside the repo: `DSH_HOME/studio-workspace/.studio` by default,
@@ -33,9 +33,21 @@ node adapters/dsh-native/build-native.mjs [--baseline <codex dist/plugin dir or 
 
 `--baseline` defaults to `adapters/codex/dist/plugin`. Outputs
 `adapters/dsh-native/out/package` and
-`adapters/dsh-native/out/dsh-mod-studio-1.1.3.tgz`. The vendor engine's
+`adapters/dsh-native/out/dsh-mod-studio-1.1.4.tgz`. The vendor engine's
 `resolveHome()` is redirected to `data-root.mjs`, so the plugin never mutates the
-host `DSH_HOME`.
+host `DSH_HOME`. The vendor patch is idempotent (a native tgz can be used as the
+baseline) and the build fails if the redirection or the following engine
+constants are missing.
+
+## Test
+
+```sh
+cd adapters/codex
+node --test test/*.test.mjs
+```
+
+The suite covers host guards, file reads, design parsing, generation, sync
+safety, the panel shell and the code-reader highlighter (292 tests).
 
 ## Install
 
@@ -44,13 +56,16 @@ replaces `dsh-mod-studio@1.0.x`; do not enable both.
 
 ## Verification (this release)
 
-Measured in isolated DSH profiles against this artifact, not in the upstream CI:
+Measured in isolated DSH profiles and a headless-Edge fixture against this
+artifact, not in the upstream CI:
 
-- 18 host assertions: workspace defaults, read-only source mount, project
-  creation, drafts → preview → write → C# readback, project switching,
-  out-of-workspace/token/traversal rejection.
-- 12 UI assertions: panel, cards/source/settings/verify pages, pending badge,
-  cancel-without-write, confirm-write, readback equality, no pending after write.
+- Host: workspace defaults, read-only source mount, project creation, drafts →
+  preview → write → C# readback, project switching, out-of-workspace/token/
+  traversal rejection, stale source mount recovery, refused `clear` surfaced to
+  the agent, `git-status` text.
+- UI: panel, cards/source/settings/verify pages, pending badge,
+  cancel-without-write, confirm-write, readback equality, no pending after write,
+  syntax-coloured code reader in light and dark themes.
 - Theme: follows DSH light/dark (including live `theme/change`).
 - Editor: detection and guarded launch; release version/record; local Git
   commit/tag; online translation with confirmation.

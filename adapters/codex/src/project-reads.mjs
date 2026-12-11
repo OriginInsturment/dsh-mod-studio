@@ -77,6 +77,10 @@ export function projectReads(root, contentPath, entries, readOwnership) {
         if (!bytesRead) break
         offset += bytesRead
       }
+      // A concurrent rewrite can change the file between stat and read; returning a
+      // short prefix would silently hide the rest of the file.
+      const after = await handle.stat()
+      if (offset !== buf.length || after.size !== buf.length) bad('file-changed','文件在读取过程中被修改，请重试。')
       return buf.subarray(0,offset)
     } finally { await handle.close() }
   }

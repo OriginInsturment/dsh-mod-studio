@@ -1,27 +1,29 @@
-import {Fragment,useState,useEffect,useRef,useLayoutEffect} from 'react'
+import {Fragment,useState,useEffect,useRef,useLayoutEffect,useMemo} from 'react'
 import {AncientsPage} from './ancients.mjs'
 import {MonstersPage} from './monsters.mjs'
 import {OrbsPage} from './orbs.mjs'
 import {readEvidence} from './entity-evidence.mjs'
 import {NetworkPage} from './design-network.mjs'
 import {currentDesign,entityRows,names,kinds} from './design-model.mjs'
+import {renderCodeHtml} from './code-highlight.mjs'
 import {h,el,box,space,tab,clickable,row,hint,btn,input,select,source,sourceWarnings,designRequest,compareSaved,filesOf,uid} from './design-ui.mjs'
 
 function Links({ctx,w,save,entry}){
   const [path,set]=useState(''),[error,warn]=useState(''),[busy,lock]=useState(false)
-  const current=useRef(null)
-  current.current=w
-  useEffect(()=>()=>{current.current=null},[])
+  // Patch the newest workspace after the awaited read, not the click-time snapshot.
+  const live=useRef(w)
+  live.current=w
   const files=entry.files||[]
-  const change=files=>save({...w,items:w.items.map(i=>i===entry?{...i,files}:i)})
+  const change=files=>save({...live.current,items:live.current.items.map(i=>i.id===entry.id?{...i,files}:i)})
   async function link(){
     lock(true)
     try{
       const file=path.trim()
       if(!filesOf(ctx).includes(file))throw Error('此路径不在当前工程可读目录中。')
       await ctx.api('project-file-read',{projectRoot:ctx.state.root,path:file})
-      if(ctx.isCurrentProject?.()===false||current.current!==w)return
-      await change([...new Set([...files,file])])
+      if(ctx.isCurrentProject?.()===false)return
+      const existing=live.current.items.find(i=>i.id===entry.id)?.files||[]
+      await change([...new Set([...existing,file])])
       warn('');set('')
     }catch(e){warn(e.message)}finally{lock(false)}
   }
@@ -80,13 +82,6 @@ export function Entities({ctx,w,save}){
     rows.length>0&&box('ml dd-entities',h(components[ctx.tab],{ctx,rows,select,actions})))
 }
 
-function SourceLines({text}){
-  // Keep the whole file readable without building thousands of nodes for generated data.
-  const lines=text.split('\n',4001)
-  if(lines.length>4000)return h('code',null,text)
-  return lines.map((line,i)=>h('span',{key:i,'data-n':i+1},line||' '))
-}
-
 function Reader({ctx,path}){
   const [text,set]=useState('正在读取…'),[error,warn]=useState(''),[seq,retry]=useState(0)
   const pre=useRef(null)
@@ -104,15 +99,20 @@ function Reader({ctx,path}){
     ctx.api('project-file-read',{projectRoot:ctx.state.root,path}).then(r=>{if(live&&ctx.isCurrentProject?.()!==false)set(r.text)},e=>{if(live)warn(e.message)})
     return ()=>{live=false}
   },[ctx.state.root,path,seq])
+  // One pass over the whole file: ~1 MB markup is cheaper than tens of thousands
+  // of React elements, and it keeps the scroll ref and line gutter unchanged.
+  const html=useMemo(()=>text==='正在读取…'?null:renderCodeHtml(text,path),[text,path])
   return box('col viewer dd-panel reader',box('vh',h('code',null,path),h('span',null,'· 只读'),space(),btn(ctx.editor?.label||'打开文件',()=>ctx.openFile(path),false,!!error)),
     error?row(hint(error),btn('重试读取',()=>retry(seq+1))):
-    h('pre',{ref:pre},h(SourceLines,{text})))
+    h('pre',{ref:pre,dangerouslySetInnerHTML:{__html:html ?? '正在读取…'}}))
 }
 
 function Flow({ctx,w,save,result}){
   const flow=w.flow||{nodes:[],edges:[]}
   const [id,choose]=useState(null),[pos,move]=useState(null),[label,edit]=useState('')
   const [target,connect]=useState(''),[cancelled,cancel]=useState(null)
+  // A newly offered batch is explicit intent to look at it again.
+  useEffect(()=>{cancel(null)},[result])
   const chosen=flow.nodes.find(n=>n.id===id)
   const drag=useRef(null)
   const update=patch=>save({...w,flow:{...flow,...patch}})
@@ -196,8 +196,12 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
       const delta=target.getBoundingClientRect().top-list.getBoundingClientRect().top
       if(delta<0||delta+target.offsetHeight>list.clientHeight)list.scrollTop+=delta-list.clientHeight/2
     }
-    return ()=>{scroll.set(group,list.scrollTop);if(!collapsed)scroll.set('mechanisms',left.scrollTop)}
-  },[group,flow,legacy,collapsed,known,ctx.focus?.file])
+    return ()=>{
+      // A hidden column (narrow layout, mode-正文) reports scrollTop 0; don't clobber.
+      if(list.offsetParent!==null)scroll.set(group,list.scrollTop)
+      if(!collapsed&&left.offsetParent!==null)scroll.set('mechanisms',left.scrollTop)
+    }
+  },[group,flow,legacy,collapsed,known,panel,ctx.focus?.file])
   const grouped=new Map(),visibleCount=Math.max(limit,files.indexOf(current)+1)
   for(const f of files.slice(0,visibleCount)){
     const folder=f.split(/[\\/]/).slice(0,-1).join('/')||'工程根目录'
@@ -221,7 +225,7 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
     h(DirectoryStatus,{ctx}),
     !flow&&!legacy&&el('switch',...['机制','文件','正文'].map(t=>btn(t,()=>view(t),t===panel,false,{key:t}))),
     legacy?ctx.legacy():h('div',{ref:grid,id:flow?'flow':'code',className:'view on '+(flow?'dd-flow':'dd-code mode-'+panel+(collapsed?' collapsed':''))},
-      flow?h(Flow,{ctx,w,save,result}):box('col dd-panel mechanisms',box('ch','机制',space(),entry&&btn('收起机制',()=>collapse(true))),
+      flow?h(Flow,{ctx,w,save,result}):h('div',{className:'col dd-panel mechanisms',onScroll:e=>scroll.set('mechanisms',e.currentTarget.scrollTop)},box('ch','机制',space(),entry&&btn('收起机制',()=>collapse(true))),
         ...mechanisms.map(i=>h('div',{key:i.id,className:'mech'+(i===entry?' on':''),...clickable(()=>{chooseGroup(i.id,false);view('文件')})},
           h('b',null,i.name,h('span',{className:'pill'},(i.files?.length||0)+' 个文件')),h('small',null,i.excerpt?.slice(0,80),h('br'),'来自 '+source(w,i)))),
         !entry&&hint('在「设计文档 → 机制解析」保存机制条目后，可在此关联文件或回到设计页生成骨架。'),
@@ -230,7 +234,7 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
         entry&&btn('查看原文',()=>ctx.navigate('design',{id:entry.docId,section:entry.id})),
         entry&&h(Links,{key:entry.id,ctx,w,save,entry}),
         entry&&btn('AI 关联',()=>designRequest(ctx,w,'按实际实现建立机制与文件的关联，返回保留原 id 的 items，不按名称猜测',{mechanisms,files:allowed}),false,!entry||!allowed.length)),
-      !flow&&box('col dd-panel files',box('ch','文件',space(),collapsed&&btn('展开机制',()=>collapse(false)),box('tabs',tab('机制相关',()=>chooseGroup(entry.id,false),!all,!entry),tab('全部',()=>chooseGroup(id,true),all))),
+      !flow&&h('div',{className:'col dd-panel files',onScroll:e=>scroll.set(group,e.currentTarget.scrollTop)},box('ch','文件',space(),collapsed&&btn('展开机制',()=>collapse(false)),box('tabs',tab('机制相关',()=>chooseGroup(entry.id,false),!all,!entry),tab('全部',()=>chooseGroup(id,true),all))),
         input('搜索文件',query,q=>{search(q);more(80)}),
         ...Array.from(grouped,([folder,paths])=>h(Fragment,{key:folder},box('dir',folder),...paths.map(f=>h('div',{key:f,className:'file'+(f===current?' on':''),...clickable(()=>{show(f);view('正文')})},h('span',null,f.split(/[\\/]/).pop()),h('em',null,generated.has(f)?'生成':'手写'))))),
         files.length>visibleCount&&btn('显示更多文件',()=>more(visibleCount+80)),

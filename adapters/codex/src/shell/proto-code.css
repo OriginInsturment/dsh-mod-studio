@@ -1,0 +1,24 @@
+/* Syntax colours for the read-only code reader (代码结构 → 文件).
+   Token spans stay inline so the line-number gutter (pre > span) keeps working;
+   the viewer background and gutter follow the active DSH light/dark theme. */
+html [data-proto=code]{--code-bg:#0b0d13;--code-gutter:#52607a;--tk-k:#569cd6;--tk-t:#4ec9b0;--tk-s:#ce9178;--tk-n:#b5cea8;--tk-c:#6a9955;--tk-p:#c586c0;--tk-m:#dcdcaa;--tk-a:#d7ba7d;--tk-f:#9cdcfe;--tk-x:#569cd6}
+html[data-theme=light] [data-proto=code]{--code-bg:#fbfcfe;--code-gutter:#9aa3b6;--tk-k:#0000ff;--tk-t:#267f99;--tk-s:#a31515;--tk-n:#098658;--tk-c:#008000;--tk-p:#af00db;--tk-m:#795e26;--tk-a:#8a5b00;--tk-f:#0451a5;--tk-x:#800000}
+html [data-proto=code] .viewer{background:var(--code-bg)}
+html [data-proto=code] .viewer pre{color:var(--tx)}
+html [data-proto=code] .viewer pre>span{position:relative}
+html [data-proto=code] .viewer pre>span:before{color:var(--code-gutter);user-select:none}
+html [data-proto=code] .viewer pre .tk-k{color:var(--tk-k)}
+html [data-proto=code] .viewer pre .tk-t{color:var(--tk-t)}
+html [data-proto=code] .viewer pre .tk-s{color:var(--tk-s)}
+html [data-proto=code] .viewer pre .tk-n{color:var(--tk-n)}
+html [data-proto=code] .viewer pre .tk-c{color:var(--tk-c);font-style:italic}
+html [data-proto=code] .viewer pre .tk-p{color:var(--tk-p)}
+html [data-proto=code] .viewer pre .tk-m{color:var(--tk-m)}
+html [data-proto=code] .viewer pre .tk-a{color:var(--tk-a)}
+html [data-proto=code] .viewer pre .tk-f{color:var(--tk-f)}
+html [data-proto=code] .viewer pre .tk-x{color:var(--tk-x)}
+/* The prototype stylesheet hard-codes the dark file list; keep it readable in light mode. */
+html[data-theme=light] [data-proto=code] .files .file{color:var(--tx)}
+html[data-theme=light] [data-proto=code] .files .file:hover{background:var(--panel2)}
+html[data-theme=light] [data-proto=code] .files .file.on{background:#e9e8fc;color:#33277c}
+html[data-theme=light] [data-proto=code] .files .file em{color:var(--mu)}

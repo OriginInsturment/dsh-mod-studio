@@ -1,5 +1,5 @@
 /**
- * 杀戮尖塔2创作台 1.1.0 · 原生 DSH 宿主入口。
+ * 杀戮尖塔2创作台 1.1.4 · 原生 DSH 宿主入口。
  *
  * 与 Codex 适配器的区别：这里直接是 DSH 原生插件，不经过 MCP AppBridge 或 Codex 进程。
  * 面板通过 DSH 的 connection.fetch 路由与宿主通信；工程与草稿落盘到本机，
@@ -73,7 +73,7 @@ const TOOL_OUTPUT = {
   },
   render: (_args, value) => {
     const content = [{ type: 'text', text: value.text }]
-    if (['preview', 'drafts', 'ai-result'].includes(value.action)) {
+    if (['preview', 'drafts', 'ai-result', 'git-status', 'commit-draft'].includes(value.action)) {
       const detail = JSON.stringify(value.data, null, 2)
       const limit = 100000
       content.push({ type: 'text', text: detail.length <= limit ? detail : `${detail.slice(0, limit)}\n[Creation Studio output truncated at ${limit} characters.]` })
@@ -102,8 +102,12 @@ function registerTool(ctx, studio) {
         if (!canWrite && args?.write === true) throw new Error('mod_studio 是只读工具；请先用它预览，再用 mod_studio_write 写入。')
         const host = await studio()
         let result
-        if (args?.action === 'clear') result = { text: '已卸载当前工程。', action: 'clear', data: await host.dispatch('clear-project', { projectRoot: args.projectRoot }) }
-        else result = await host.agent(args)
+        if (args?.action === 'clear') {
+          // The host answers a refused clear with a 409 envelope instead of throwing.
+          const reply = await host.dispatch('clear-project', { projectRoot: args.projectRoot })
+          if (reply?.status >= 400 || reply?.body?.ok === false) throw new Error(reply?.body?.error?.message || '未能卸载当前工程。')
+          result = { text: '已卸载当前工程。', action: 'clear', data: reply?.body ?? {} }
+        } else result = await host.agent(args)
         exec?.signal?.throwIfAborted()
         // Tool results must be lossless JSON; drop undefined/cycle-prone fields from engine objects.
         return JSON.parse(JSON.stringify({
@@ -114,12 +118,12 @@ function registerTool(ctx, studio) {
       },
     }))
     register('mod_studio', false, [
-      'Read and preview the Slay the Spire 2 Creation Studio (native DSH 1.1.0). This tool never writes files.',
+      'Read and preview the Slay the Spire 2 Creation Studio (native DSH 1.1.4). This tool never writes files.',
       'Actions: status, defaults, docs, drafts, knowledge, parse, preview, import (dry run unless write=true), sync (dry run), git-status, commit-draft, ai-result (preview), concept, concept-import.',
       'Read a design or draft state before changing anything; preview generated C# before asking for a write. Unrecognised prose is reported, never turned into invented gameplay code.',
     ].join('\n'))
     register('mod_studio_write', true, [
-      'Change the Slay the Spire 2 Creation Studio (native DSH 1.1.0). The studio panel is the visual surface for the same host.',
+      'Change the Slay the Spire 2 Creation Studio (native DSH 1.1.4). The studio panel is the visual surface for the same host.',
       'Actions: open (source is read-only), create, import (write=true), sync (write=true), localize, ai-result (write=true with the preview token), concept-import, clear.',
       'Always preview with mod_studio first. Sync skips conflicts and never overwrites hand-edited files; source areas are read only.',
     ].join('\n'))

@@ -5,6 +5,9 @@ import path from 'node:path'
 import os from 'node:os'
 
 const here = fileURLToPath(new URL('./', import.meta.url))
+// Native DSH release number. The Codex adapter keeps its own 1.1.x numbering, so
+// every version string in the bundled panel is rewritten to this value.
+const VERSION = '1.1.4'
 const adapter = path.resolve(here, '..', 'codex')
 const baselineIndex = process.argv.indexOf('--baseline')
 const baseline = baselineIndex >= 0
@@ -37,15 +40,28 @@ await cp(vendorRoot, path.join(out, 'vendor'), { recursive: true })
 const vendorIndexPath = path.join(out, 'vendor', 'index.js')
 let vendorIndex = await read(vendorIndexPath)
 const studioImport = "import {studioDataRoot} from '../data-root.mjs'"
-if (vendorIndex.includes("import {session} from '../session.mjs'")) {
+const patchedResolveHome = /function resolveHome\(\)\s*\{\s*return studioDataRoot\(\)\s*\}/
+// A native release ships an already-patched engine, so this step must be
+// idempotent. Only the two known shapes are accepted; anything else fails the
+// build instead of running a broad replacement that could delete engine code.
+if (vendorIndex.includes(studioImport) && patchedResolveHome.test(vendorIndex)) {
+  // Already redirected to the shared data root (native baseline): keep as is.
+} else if (vendorIndex.includes("import {session} from '../session.mjs'")) {
+  const before = vendorIndex
   vendorIndex = vendorIndex
     .replace("import {session} from '../session.mjs'", studioImport)
     .replace(/function resolveHome\(\)\s*\{\s*return session\.data\s*\}/, 'function resolveHome() { return studioDataRoot() }')
+  if (vendorIndex === before) throw new Error('Data root patch did not apply to the session-based vendor engine')
 } else {
-  vendorIndex = studioImport + '\n' + vendorIndex.replace(/function resolveHome\(\) \{[\s\S]*?\n\}/, 'function resolveHome() { return studioDataRoot() }')
+  throw new Error('Unrecognised vendor engine: expected either an already-patched native engine or a session-based Codex engine')
 }
-if (!vendorIndex.includes('studioDataRoot')) throw new Error('Data root patch did not apply')
+if (!patchedResolveHome.test(vendorIndex)) throw new Error('Vendor resolveHome() is not redirected to the studio data root')
+// Guard against a patch that consumed the constants that follow resolveHome().
+for (const marker of ["const HOME = path.join(resolveHome(), 'mod-studio')", 'const FRAMES_DIR = fileURLToPath(', 'const GLOBAL_STATE = path.join(HOME']) {
+  if (!vendorIndex.includes(marker)) throw new Error('Vendor patch removed engine constant: ' + marker)
+}
 await writeFile(vendorIndexPath, vendorIndex)
+execFileSync(process.execPath, ['--check', vendorIndexPath], { stdio: ['ignore', 'ignore', 'pipe'] })
 
 // 2. Host bridge: the Codex adapter host without Codex-only globals or preview restrictions.
 const hostSourcePath = path.join(adapter, 'src', 'host.mjs')
@@ -93,11 +109,12 @@ const ui = await build({
 })
 let uiText = ui.outputFiles[0].text
   // The Codex adapter may ship ahead of the native version, so strip any tester suffix.
-  .replace(/[vV]?\d+\.\d+\.\d+-codex-t\d+/g, text => (text[0] === 'v' || text[0] === 'V') ? 'v1.1.3' : '1.1.3')
-  .replaceAll('v1.1.0', 'v1.1.3')
-  .replaceAll('v1.1.1', 'v1.1.3')
-  .replaceAll('v1.1.2', 'v1.1.3')
+  .replace(/[vV]?\d+\.\d+\.\d+-codex-t\d+/g, text => (text[0] === 'v' || text[0] === 'V') ? 'v' + VERSION : VERSION)
 if (uiText.includes('codex-t')) throw new Error('Codex-only version badge remained in the panel bundle')
+for (const previous of ['1.1.0', '1.1.1', '1.1.2', '1.1.3']) {
+  if (previous === VERSION) continue
+  uiText = uiText.replaceAll('v' + previous, 'v' + VERSION).replaceAll(previous, VERSION)
+}
 if (!uiText.includes('已发送到宿主聊天。')) throw new Error('AI transfer status string missing')
 uiText = uiText.replaceAll('已发送到宿主聊天。', '已放入新对话草稿，请在对话里确认发送。')
 const client = (await read(path.join(work, 'client-template.js')))
@@ -111,10 +128,10 @@ await cp(path.join(here, 'src', 'entry.mjs'), path.join(out, 'index.js'))
 // 7. Manifest, patch, display metadata.
 await writeFile(path.join(out, 'package.json'), json({
   name: 'dsh-mod-studio',
-  version: '1.1.3',
+  version: VERSION,
   private: true,
   type: 'module',
-  description: '杀戮尖塔2创作台 1.1.3：真实工程、只读源码、预览写入、编译、编辑器、AI 上下文与 Git/发布。',
+  description: `杀戮尖塔2创作台 ${VERSION}：真实工程、只读源码、预览写入、编译、编辑器、AI 上下文与 Git/发布。`,
   license: 'MIT',
   exports: { '.': './index.js', './client': './client.js', './icon': './icon.svg', './locale/*.json': './locale/*.json' },
   engines: { dsh: '>=0.2.1', node: '>=22' },
@@ -136,7 +153,7 @@ await mkdir(path.join(out, 'docs'), { recursive: true })
 await cp(path.join(here, 'docs', 'DETAIL.md'), path.join(out, 'docs', 'DETAIL.md'))
 for (const optional of ['README.md', 'session.mjs']) await rm(path.join(out, optional), { force: true })
 
-const archive = path.join(outRoot, 'dsh-mod-studio-1.1.3.tgz')
+const archive = path.join(outRoot, `dsh-mod-studio-${VERSION}.tgz`)
 execFileSync('tar', ['-czf', archive, '-C', outRoot, 'package'])
 console.log(JSON.stringify({ out, archive, pageBytes: page.length, clientBytes: client.length, hostBytes: hostBuild.outputFiles[0].text.length }, null, 2))
 

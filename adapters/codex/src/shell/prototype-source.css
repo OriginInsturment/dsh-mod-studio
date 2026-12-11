@@ -1724,7 +1724,7 @@ nav a{display:flex;align-items:center;gap:10px;padding:7px 12px;border-radius:9p
 .viewer{display:flex;flex-direction:column;background:#0b0d13}
 .vh{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mu)}.vh code{color:var(--tx)}
 pre{margin:0;padding:16px 0;overflow:auto;font:13px/1.7 Consolas,"Cascadia Mono",monospace;flex:1}
-pre span{display:block;padding:0 20px 0 0}pre span:before{content:attr(data-n);display:inline-block;width:44px;text-align:right;margin-right:18px;color:#4a516e}
+pre>span{display:block;padding:0 20px 0 0}pre>span:before{content:attr(data-n);display:inline-block;width:44px;text-align:right;margin-right:18px;color:#4a516e}
 pre .h{background:#2a2d5233}.k{color:#c792ea}.t{color:#7fdbca}.c{color:#6c7490}.s{color:#ecc48d}
 #flow{padding:24px;overflow:auto;grid-template-columns:1fr 280px}
 .canvas{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;overflow:auto}

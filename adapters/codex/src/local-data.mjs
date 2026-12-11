@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename, lstat } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rename, lstat, rm } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 
@@ -22,7 +22,7 @@ export function createLocalData(dataRoot, guardData) {
     await guardData(tmp)
     await writeFile(tmp, JSON.stringify(value), {flag:'wx'})
     await guardData(file)
-    await rename(tmp,file)
+    try { await rename(tmp,file) } finally { await rm(tmp,{force:true}).catch(()=>{}) }
   }
   async function list() {
     const entries = await read(recentFile, [])

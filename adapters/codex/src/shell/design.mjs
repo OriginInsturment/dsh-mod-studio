@@ -229,6 +229,8 @@ export function Concept({ctx,doc,notify}) {
   const [records,setRecords]=useState({})
   const [path,setPath]=useState(''),[title,setTitle]=useState(''),[busy,lock]=useState(false),[picking,setPicking]=useState(false)
   const [textOpen,setTextOpen]=useState(false),[textState,setTextState]=useState(null)
+  const kindRef=useRef(kind)
+  kindRef.current=kind
   const current=CONCEPT_KINDS.find(entry=>entry.id===kind)||CONCEPT_KINDS[0]
   async function reload(target=kind){
     try{
@@ -249,12 +251,15 @@ export function Concept({ctx,doc,notify}) {
     setKind(next);setTextState(null);setTextOpen(false);setPath('');setTitle('')
   }
   async function loadText(){
-    if(textState?.text!=null){setTextOpen(!textOpen);return}
-    setTextOpen(true);setTextState({loading:true})
+    const target=kind
+    if(textState?.text!=null&&textState.kind===target){setTextOpen(!textOpen);return}
+    setTextOpen(true);setTextState({loading:true,kind:target})
     try{
-      const payload=await ctx.api('concept-text',{projectRoot:ctx.state.root,kind})
-      setTextState({text:payload?.conceptText?.text||'',sourceFormat:payload?.conceptText?.sourceFormat})
-    }catch(e){setTextState({error:e.message})}
+      const payload=await ctx.api('concept-text',{projectRoot:ctx.state.root,kind:target})
+      // A late answer for another kind (or another project) must not replace this one.
+      if(kindRef.current!==target||ctx.isCurrentProject?.()===false)return
+      setTextState({kind:target,text:payload?.conceptText?.text||'',sourceFormat:payload?.conceptText?.sourceFormat})
+    }catch(e){if(kindRef.current===target)setTextState({kind:target,error:e.message})}
   }
   async function saveExternal(fields){
     try{
@@ -275,6 +280,8 @@ export function Concept({ctx,doc,notify}) {
     else saveExternal({path:item.path})
   }
   const concept=records[kind]
+  // Only show source text that belongs to the selected kind.
+  const shownText=textState&&textState.kind===kind?textState:null
   const external=h('div',{className:'dd-cref-extBody'},
     hint('可以引用本机任意位置的 Markdown、纯文本、DOCX，或含代码/伪代码的文本文件（PDF 只登记为来源引用）。'+(kind==='logic'?'建议包含分层标题、组件列表、接口与箭头（A → B）或“A 调用 B”的写法。':'')),
     box('dd-cref-extRow',btn('选择文件或拖入',()=>setPicking(true),!concept,busy),
@@ -292,7 +299,7 @@ export function Concept({ctx,doc,notify}) {
         concept&&btn('清除参考',()=>call('clear-concept')))),
     concept===undefined?box('dd-cb-blank',hint('正在读取'+current.label+'…')):
     concept?h(Fragment,null,
-      kind==='logic'?h(LogicBrief,{concept,textOpen,textState,onText:loadText}):h(ConceptBrief,{concept,textOpen,textState,onText:loadText}),
+      kind==='logic'?h(LogicBrief,{concept,textOpen,textState:shownText,onText:loadText}):h(ConceptBrief,{concept,textOpen,textState:shownText,onText:loadText}),
       h('details',{className:'dd-cref-ext'},h('summary',null,'改为引用其他外部'+current.label),external)):
       h('section',{className:'dd-cref-empty'},
         box('dd-cref-emptyArt',h('i'),h('i'),h('i')),
@@ -497,6 +504,9 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
   const ref=useRef(null)
   const positions=useRef(ctx.view?.positions||new Map()).current
   const doc=w.docs.find(d=>d.id===id)||w.docs[0]
+  // Async handlers must patch the latest workspace, not the snapshot they closed over.
+  const latest=useRef({w,doc})
+  latest.current={w,doc}
   useEffect(()=>{if(ctx.view)Object.assign(ctx.view,{id,positions})},[id])
   const [excluded,exclude]=useState([])
   const docs=extractable(w).filter(d=>!excluded.includes(d.id))
@@ -534,6 +544,12 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
     choose(id)
   }
   const update=patch=>save({...w,docs:w.docs.map(d=>d===doc?{...d,...patch,updatedAt:new Date().toISOString()}:d)})
+  function patchDoc(targetId,patch){
+    const base=latest.current.w
+    if(!base.docs.some(d=>d.id===targetId))return false
+    save({...base,docs:base.docs.map(d=>d.id===targetId?{...d,...patch,updatedAt:new Date().toISOString()}:d)})
+    return true
+  }
   function addExternal(list){
     const incoming=Array.isArray(list)?list:[list]
     const docs=incoming.filter(Boolean).map(fields=>{const id=uid();return {...fields,id,uid:id,status:'草稿',updatedAt:new Date().toISOString()}})
@@ -545,11 +561,13 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
   }
   async function refreshReference(){
     if(!doc?.sourcePath||busy)return
+    const targetId=doc.id
     lock(true)
     try{
       const result=await ctx.api('read-external-doc',{path:doc.sourcePath})
-      if(result.unsupported)update({format:result.format,size:result.size,referenceOnly:true})
-      else update({content:result.text,format:result.format,size:result.size,referenceOnly:false})
+      if(ctx.isCurrentProject?.()===false)return
+      const patch=result.unsupported?{format:result.format,size:result.size,referenceOnly:true}:{content:result.text,format:result.format,size:result.size,referenceOnly:false}
+      if(!patchDoc(targetId,patch)){notify('该文档已被删除，未写入刷新结果。');return}
       notify(result.unsupported?'已刷新引用信息；该格式只登记为来源引用。':'已从源文件刷新正文。')
     }catch(e){notify(e.message)}finally{lock(false)}
   }

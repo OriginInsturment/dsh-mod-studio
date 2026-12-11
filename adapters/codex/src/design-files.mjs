@@ -28,7 +28,9 @@ export async function projectFileList(root,resolve,text){
       const path=prefix+child.name
       if(child.isDirectory()){
         const safe=await resolve(path,true).catch(()=>null)
-        if(safe)await visit(safe,path+'/')
+        // One unreadable subtree (ACL, OneDrive placeholder, removed folder) must
+        // not fail the whole listing; the rest of the project stays browsable.
+        if(safe)await visit(safe,path+'/').catch(()=>{})
       }else if(child.isFile()&&supported.test(child.name)){
         const data=await text(path).catch(()=>null)
         if(data&&!data.text.includes('\0')&&!data.text.includes('\uFFFD'))files.push(classify(path,data.text))

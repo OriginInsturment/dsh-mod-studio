@@ -1,4 +1,4 @@
-import { lstat, readFile, writeFile, rename, mkdir, realpath } from 'node:fs/promises'
+import { lstat, readFile, writeFile, rename, mkdir, realpath, rm } from 'node:fs/promises'
 import path from 'node:path'
 
 export const RECORD_KINDS = ['design', 'records']
@@ -43,7 +43,8 @@ export async function writeRecord(projectRoot, kind, name, value) {
   await mkdir(path.dirname(file), { recursive: true })
   const temp = file + "." + crypto.randomUUID() + ".tmp"
   await writeFile(temp, JSON.stringify(value, null, 2), { flag: 'wx' })
-  await rename(temp, file)
+  // Never leave an orphan temp file when the atomic rename is refused.
+  try { await rename(temp, file) } finally { await rm(temp, { force: true }).catch(() => {}) }
 }
 
 export async function appendRecord(projectRoot, kind, name, entry, { limit = 500 } = {}) {

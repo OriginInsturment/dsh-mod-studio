@@ -185,7 +185,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   const selected = await readJson(selection)
   let startupIssue = null
   async function recover(message) {
-    startupIssue = { root: selected.root, message }
+    startupIssue = { root: selected?.root ?? null, scope: 'project', message }
     for (const [file, bytes] of [[selection + '.bak', await readFile(selection)], [selection, '{"root":null}']]) {
       const temp = await guardData(file + '.' + crypto.randomUUID())
       await writeFile(temp, bytes, { flag: 'wx' })
@@ -198,7 +198,9 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   }
   async function remember(project) {
     if (!project?.root) return
-    startupIssue = null
+    // Only the "last project could not open" notice is resolved by a successful
+    // project load; a broken source mount is a separate issue and must stay.
+    if (startupIssue?.scope === 'project') startupIssue = null
     try { await local.recent.add(project.root, project.modName || project.modId || path.basename(project.root)) }
     catch (error) { console.error('Cannot update recent projects:', error.message) }
   }
@@ -208,11 +210,20 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       catch { return { ...item, available: false } }
     }))
   }
-  const mounted = await readJson(await guardData(path.join(dataRoot, 'source-area.json')))
-  if (mounted?.sourcePath) await sourcePath(mounted.sourcePath)
+  // The engine treats an unreadable mount as absent, so a stale source area must
+  // not abort startup; report it and let the panel re-mount the folder.
+  const mounted = await readJson(await guardData(path.join(dataRoot, 'source-area.json'))).catch(() => null)
+  if (mounted?.sourcePath) {
+    try { await sourcePath(mounted.sourcePath) }
+    catch (error) { startupIssue ??= { root: selected?.root ?? null, scope: 'mount', message: '上次挂载的游戏源码无法打开：' + startupReason(error) } }
+  }
   const draftDir = await guardData(path.join(dataRoot, 'mod-studio', 'drafts'))
   const draftFiles = await readdir(draftDir).catch(error => { if (error.code === 'ENOENT') return []; throw error })
-  for (const file of draftFiles.filter(name => name.endsWith('.json'))) await readJson(await guardData(path.join(draftDir, file)))
+  for (const file of draftFiles.filter(name => name.endsWith('.json'))) {
+    // One unreadable draft is skipped instead of failing every studio action.
+    try { await readJson(await guardData(path.join(draftDir, file))) }
+    catch (error) { console.error('Skipping unreadable studio draft ' + file + ': ' + error.message) }
+  }
   async function guardStudioStorage() {
     for (const name of ['concepts','projects']) {
       const folder = await guardData(path.join(dataRoot, 'mod-studio', name))
@@ -223,6 +234,9 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       }
     }
   }
+  // Startup fails closed on linked studio storage: a junction under the data
+  // directory could redirect writes outside the workspace, so it is refused
+  // rather than skipped.
   await guardStudioStorage()
 
   process.env.DSH_HOME = dataRoot
@@ -547,7 +561,18 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       if(args.action==='ai-result')return receiveAI(current.root,args)
       const status=await dispatchNow('studio-git-status',{projectRoot:current.root})
       if(!status.body.ok)throw Error(status.body.error.message)
-      return {ok:true,data:status.body}
+      const git=status.body
+      const files=(git.files||[]).filter(entry=>entry?.selected).slice(0,40)
+      const text=[
+        'Git '+(git.repo?'仓库':'目录')+' · 分支 '+(git.branch||'(未命名)')+' · HEAD '+(git.head?String(git.head).slice(0,8):'(无提交)'),
+        ...files.map(entry=>'  '+String(entry.status||'').trim()+' '+entry.path),
+        git.repo&&!files.length?'  工作区没有待提交的工程文件':'',
+        git.remote?'远端 '+git.remote:'',
+        git.blocked?'远端配置已阻断，请在 Git 客户端核对后再推送':'',
+        '',
+        git.message||'',
+      ].filter(line=>typeof line==='string').join('\n').trim()
+      return {text,action:args.action,data:git}
     }
     if (args.action === 'open') {
       args.project = await projectPath(args.project)

@@ -78,10 +78,14 @@ export function useNavigation(root,tab,changeTab){
 // opens on that same project. Switching projects keeps the existing overview rule.
 const shellTabs=new Set([...SHELL_NAV_GROUPS.flatMap(group=>group.items.map(([kind])=>kind)),'knowledge','migration-guide','preview','console','more'])
 export function useStudioTab(api,state,tab,navigation){
- const opened=useRef(false),skipRestoredSave=useRef(false)
+ const opened=useRef(false),skipRestoredSave=useRef(false),seenRoot=useRef(state?.root)
  // state.lastTab comes with the state response, so the jump happens before paint.
  useLayoutEffect(()=>{
-   if(!state||opened.current)return
+   if(!state)return
+   // Switching projects in the same panel is a new page: restore that project's
+   // remembered tab instead of carrying the previous project's tab over.
+   if(seenRoot.current!==state.root){seenRoot.current=state.root;opened.current=false}
+   if(opened.current)return
    opened.current=true
    const target=state.lastTab
    if(state.root&&shellTabs.has(target)&&target!=='overview'&&navigation.tab!==target){

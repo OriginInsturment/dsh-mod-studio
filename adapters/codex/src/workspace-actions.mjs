@@ -1,7 +1,7 @@
 import * as design from './shell/design-model.mjs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
-import { rename, writeFile, rm, mkdir, open, unlink } from 'node:fs/promises'
+import { rename, writeFile, rm, mkdir, open, unlink, lstat } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { readRecord, writeRecord, recordFile } from './project-data.mjs'
 
@@ -20,8 +20,13 @@ async function saveIssues(root,args){
   try{
     handle=await open(lock,'wx')
   }catch(e){
-    if(e.code==='EEXIST')throw Error('问题记录正在保存。请稍后重新核对。')
-    throw e
+    if(e.code!=='EEXIST')throw e
+    // A crash can leave the lock behind; only a fresh lock means a save is running.
+    const info=await lstat(lock).catch(()=>null)
+    if(info&&Date.now()-info.mtimeMs<60_000)throw Error('问题记录正在保存。请稍后重新核对。')
+    await rm(lock,{force:true})
+    try{handle=await open(lock,'wx')}
+    catch(retry){if(retry.code==='EEXIST')throw Error('问题记录正在保存。请稍后重新核对。');throw retry}
   }
   try{
     const disk=await readRecord(root,'design','issues')
@@ -63,7 +68,9 @@ export async function receiveAI(root,args) {
   const token=digest(JSON.stringify([root,batches,batch]))
   if(!args.write)return {ok:true,data:{write:false,token,previousId:previous?.id,batch}}
   if(token!==args.token)throw Error('请先预览本次 AI 结果，确认工程和结果没有变化。')
-  await writeRecord(root,'design','ai-history',{version:1,batches:[{...batch,savedAt:new Date().toISOString()},...batches]})
+  // Keep the history bounded: every batch may be several MiB and is re-read on each
+  // preview, so older batches are dropped once the recent ones are covered.
+  await writeRecord(root,'design','ai-history',{version:1,batches:[{...batch,savedAt:new Date().toISOString()},...batches].slice(0,20)})
   return {ok:true,data:{write:true,id:batch.id}}
 }
 
