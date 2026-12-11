@@ -2,7 +2,13 @@
 
 在 DeepSeek Harness（DSH）里直接制作《杀戮尖塔 2》Mod：打开真实的 Godot 4.5.1 Mono 工程，用可视化预设编辑卡牌、遗物、能力、药水、事件、附魔与角色，把设计文档解析成可复核的内容，**预览后才写入** C# 与本地化文件。
 
-当前版本：**DSH 原生 1.1.4**（`dsh-mod-studio@1.1.4`，插件行 `mod-studio`，路由 `/api/mod-studio`）。仓库同时保留 Codex 适配器（`adapters/codex`，1.1.x）与旧版独立插件（根目录，1.0.25）；**请只启用其中一种创作台**。
+当前版本：**DSH 原生 1.1.5**（`dsh-mod-studio@1.1.5`，插件行 `mod-studio`，路由 `/api/mod-studio`）。仓库同时保留 Codex 适配器（`adapters/codex`，1.1.x）与旧版独立插件（根目录，1.0.25）；**请只启用其中一种创作台**。
+
+## 1.1.5 更新（1.1.4 修复补丁）
+
+- **角色页**：新建预设在切换页面后多出一组重复的「载入 / 生成 / 删除预设」按钮；删除预设或角色后，切换页面再回来又出现。现在每个操作只出现一次，删除后刷新不再回来；删除角色时创作台生成的角色类与资源池文件先备份再删除，手写文件保留并列出。
+- **设计页**：逻辑结构图拖动时整页黑屏；概念参考页空白过多；代码结构网络移除 Archify 依赖，改为自绘。
+- 完整列表见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 1.1.4 更新
 
@@ -38,7 +44,7 @@
 plugin_manager install_bundle target=file:<tarball 绝对路径>
 ```
 
-也可以在本地构建后安装 `adapters/dsh-native/out/dsh-mod-studio-1.1.4.tgz`。安装目录与数据目录分离：
+也可以在本地构建后安装 `adapters/dsh-native/out/dsh-mod-studio-1.1.5.tgz`。安装目录与数据目录分离：
 
 - 插件：DSH profile 的 `node_modules/dsh-mod-studio`；
 - 数据：默认 `DSH_HOME/studio-workspace/.studio`，可用插件配置的 `workspace`、`data`、`excludedRoots` 调整；
@@ -112,7 +118,7 @@ cd ../..
 node adapters/dsh-native/build-native.mjs --baseline <Codex dist/plugin 或已发布 tgz>
 ```
 
-产物：`adapters/dsh-native/out/package` 与 `out/dsh-mod-studio-1.1.4.tgz`。`--baseline` 也可以直接使用本仓库已发布的原生 tgz：vendor 补丁是幂等的，重复构建不会破坏引擎；构建会校验 `resolveHome()` 重定向与后续常量，并执行 `node --check`。
+产物：`adapters/dsh-native/out/package` 与 `out/dsh-mod-studio-1.1.5.tgz`。`--baseline` 也可以直接使用本仓库已发布的原生 tgz：vendor 补丁是幂等的，重复构建不会破坏引擎；构建会校验 `resolveHome()` 重定向与后续常量，并执行 `node --check`。
 
 测试：
 
@@ -126,7 +132,7 @@ node --test test/*.test.mjs
 
 ## 版本
 
-- DSH 原生版：`1.1.x`（本 README，当前 1.1.4）
+- DSH 原生版：`1.1.x`（本 README，当前 1.1.5）
 - Codex 适配器：`1.1.x`（与原生版分开编号）
 - 旧版独立插件：`1.0.x`（仓库根目录）
 

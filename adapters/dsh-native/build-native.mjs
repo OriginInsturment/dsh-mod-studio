@@ -7,7 +7,7 @@ import os from 'node:os'
 const here = fileURLToPath(new URL('./', import.meta.url))
 // Native DSH release number. The Codex adapter keeps its own 1.1.x numbering, so
 // every version string in the bundled panel is rewritten to this value.
-const VERSION = '1.1.4'
+const VERSION = '1.1.5'
 const adapter = path.resolve(here, '..', 'codex')
 const baselineIndex = process.argv.indexOf('--baseline')
 const baseline = baselineIndex >= 0
