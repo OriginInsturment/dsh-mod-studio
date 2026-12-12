@@ -217,10 +217,16 @@ export async function run({frame,page,nav,shot,fixture}){
     if(kind==='cards'){
       assert.equal(await frame.locator('.ct-cards [aria-pressed=true]').count(),1)
       await library.locator('.ct-cardSource').filter({hasText:'预设 · 代码 · 冲突'}).waitFor()
-      await button(library,'升级后').click()
-      await button(detail,'查看升级前').waitFor()
-      await button(detail,'查看升级前').click()
-      assert.equal(await button(library,'升级前').getAttribute('aria-pressed'),'true')
+      assert.equal(await detail.locator('.ct-cardPreview .seg2').count(),0)
+      const small=library.locator('.ct-cards .ct-tile.on .ms2-gameBanner span')
+      const large=detail.locator('.ct-cardPreview .ms2-gameBanner span')
+      for(const mode of ['升级后','升级前']){
+        await button(library,mode).click()
+        assert.equal(await button(library,mode).getAttribute('aria-pressed'),'true')
+        assert.equal(await small.innerText(),await large.innerText())
+        assert.equal((await large.innerText()).endsWith('+'),mode==='升级后')
+        await detail.getByText('动态变量',{exact:true}).first().waitFor()
+      }
     }
     await library.locator(kind==='events'?'.libg > .evl > .er.on':kind==='cards'?'.libg > .cgrid > .gc.on .ms2-gameCard':'.libg > .cgrid > .tl.on .ic').first().waitFor()
     await detail.locator('.ct-languages').getByText('en · 1/2',{exact:true}).waitFor()

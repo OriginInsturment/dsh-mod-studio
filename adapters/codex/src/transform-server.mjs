@@ -20,6 +20,8 @@ export function transformServer(input, topics = []) {
   const relicBlock = /\b(?:Local)?StartingRelics\s*=>\s*([^;]*);/.exec(declarations)?.[1] ?? ''
 `+source.slice(end)
   for (const [before, after] of [
+    ["    return JSON.parse(await fs.readFile(file, 'utf8'))\n  } catch {\n    return fallback", "    return JSON.parse((await fs.readFile(file, 'utf8')).replace(/^\\uFEFF/, ''))\n  } catch {\n    return fallback"],
+    ['    description: rawDescription,\n    descriptionPlain: baseDescription,','    description: rawDescription,\n    ...(category === \'cards\' ? {localizedDescription} : {}),\n    descriptionPlain: baseDescription,'],
     // A custom key such as BonusDamage must not create a native Damage upgrade.
     ["  const indexed = new RegExp(`DynamicVars\\\\[[^\\\\]]*${key}[^\\\\]]*\\\\]\\\\.UpgradeValueBy\\\\(\\\\s*(\\\\d+(?:\\\\.\\\\d+)?)`).exec(block)",
      "  const indexed = new RegExp(`DynamicVars\\\\[\\\\s*(?:[\"']${key}[\"']|${key}(?:Var)?\\\\.Key)\\\\s*\\\\]\\\\.UpgradeValueBy\\\\(\\\\s*(\\\\d+(?:\\\\.\\\\d+)?)`).exec(block)"],
@@ -69,5 +71,5 @@ export function transformServer(input, topics = []) {
     transformed = transformed.replace(before,after)
   }
   transformed = transformCharacterOwnership(transformed)
-  return "export const supportsSyncInspection = true\nexport { localizationEntries, readManifest as readStudioOwnership, preserveCharacterAliases }\n"+transformCardScan(transformKeyChanges(transformRelics(transformTerms(transformed))),equipmentCatalog).replace(anchor, "    const candidates = []\n    await walkFiles(root, '', 0, candidates)")
+  return "export const supportsSyncInspection = true\nexport { localizationEntries, localizationPrefixes, resolveGameText, appendCardKeywords, buildKeywordMap, cardSpec, fallbackCardText, scanProject, readManifest as readStudioOwnership, preserveCharacterAliases }\n"+transformCardScan(transformKeyChanges(transformRelics(transformTerms(transformed))),equipmentCatalog).replace(anchor, "    const candidates = []\n    await walkFiles(root, '', 0, candidates)")
 }

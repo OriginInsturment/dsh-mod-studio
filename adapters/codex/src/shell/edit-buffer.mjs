@@ -2,7 +2,7 @@ import {useEffect,useMemo,useReducer,useRef} from 'react'
 
 export function createEditSession(ctx,notify=()=>{},auto=true){
   const root=ctx.state?.root,records=new Map(),failed=new Map(),statuses=new Map()
-  let current,preview,queue=Promise.resolve(),loading,error='',loaded=!root,clock=0
+  let current,preview,previewGuard,queue=Promise.resolve(),loading,error='',loaded=!root,clock=0
   const alive=()=>ctx.isCurrentProject?.()!==false
   const publish=(id,status)=>{
     statuses.set(id,status)
@@ -83,10 +83,19 @@ export function createEditSession(ctx,notify=()=>{},auto=true){
         release(){if(current===controller)current=null}
       }
     },
+    // Panel-only edits must not displace the full form's register/commit controller.
+    beforePreview(check){
+      previewGuard=check
+      return ()=>{if(previewGuard===check)previewGuard=null}
+    },
     requestPreview(focus){
       if(preview)return preview
-      const active=current
+      const active=current,check=previewGuard
       preview=Promise.resolve().then(async()=>{
+        if(check){
+          if(!alive()||check!==previewGuard||!await check())return
+          if(!alive()||check!==previewGuard||current!==active)return
+        }
         if(active?.dirty()){
           const choice=await active.choose()
           if(!alive()||active!==current||!['save','saved'].includes(choice))return

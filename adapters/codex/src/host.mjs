@@ -1,4 +1,5 @@
 import {createEditBufferStore} from './edit-buffer-store.mjs'
+import {createCardValueEditor,updateCardPreset} from './card-values-host.mjs'
 import {createReviews} from './review-actions.mjs'
 import {withWorkspaceLock,revision,readWorkspace,stale} from './review-store.mjs'
 export { READ_ACTIONS, WRITE_ACTIONS } from '../../../shared/contracts.mjs'
@@ -272,6 +273,16 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }
   }
   const serial = createQueue()
+  async function checkCardProject(root){
+    if(!root || await projectPath(root)!==root || (await readJson(selection))?.root!==root)stale('工程已切换，请重新打开卡牌。')
+    const source=(await readJson(await guardData(path.join(dataRoot,'source-area.json'))))?.sourcePath
+    if(source){
+      const resolved=await closestReal(source)
+      if(within(resolved,root)||within(root,resolved))throw Error('游戏源码目录为只读，不能修改卡牌。')
+    }
+  }
+  const cardEditor=createCardValueEditor({engine,dataRoot,guardData,readStudioOwnership,checkProject:checkCardProject,
+    checkDrafts:current=>reviews.readDrafts(current)})
   // Keep tab writes ordered and independent of long compiles. Reads of the
   // same file must join this queue too: on Windows they can block rename().
   const serialUI = createQueue()
@@ -288,7 +299,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     return response.json()
   }
   const initial = await state()
-  const reviews=createReviews({local,engine,buffers,checkpoint:reviewCheckpoint,async invoke(action,payload){
+  async function invoke(action,payload){
     // Already inside serial. Do not re-enter the public queue or expose this
     // internal save as a model-facing tool.
     await guardStudioStorage()
@@ -298,7 +309,8 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     const body=await reply.json()
     if(!body.ok)throw Error(body.error?.message||'无法读取工程。')
     return body
-  }})
+  }
+  const reviews=createReviews({local,engine,buffers,checkpoint:reviewCheckpoint,invoke})
   if (initial.ok && selected?.root && !startupIssue && !initial.project) await recover('上次工程加载失败，请检查工程配置与文件。')
   if (initial.project) await remember(initial.project)
 
@@ -417,7 +429,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }
     let buildInfo={}
     const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','delete-character','delete-character-preset','replace-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
-    if (scopedActions.has(action) || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
+    if (scopedActions.has(action) || action.startsWith('card-values-') || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
         status: 409, body: { ok: false, error: { code: 'mod-studio/project-changed', message: 'The selected project changed. Reload the studio before retrying.' } },
@@ -426,6 +438,20 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       const success = data => ({status:200,body:{ok:true,...data}})
       const reads = projectReads(root,contentPath,localizationEntries,readStudioOwnership)
       try {
+        if(action.startsWith('card-values-')){
+          if(action==='card-values-preset')return await withWorkspaceLock(root,async()=>{
+            await checkCardProject(root)
+            await reviews.unlocked(root)
+            const drafts=updateCardPreset(current,await reviews.readDrafts(current),args)
+            await invoke('save-drafts',{projectRoot:root,drafts})
+            return {status:200,body:await state()}
+          })
+          if(action==='card-values-apply'||action==='card-values-undo')return await withWorkspaceLock(root,async()=>{
+            await reviews.unlocked(root)
+            return success(await cardEditor(current,reads,args))
+          })
+          return success(await cardEditor(current,reads,args))
+        }
         if(action.startsWith('review-')){
           if(await projectPath(root)!==root)stale('工程实际路径已改变，请重新打开。')
           return success(await reviews.run(current,args))

@@ -167,5 +167,37 @@ export async function smokeStudio(workspace, dispatch, agent) {
   await missing(path.join(review, 'Scripts/Cards/Dawn.cs'))
   await missing(path.join(review, 'Scripts/Cards/Spark.cs'))
   await select(a, 'cards')
-  return { restore: true, preview: true, renamedPreset: true, isolatedDelete: true, review:true, aiReview:true }
+  // Exercise the confirmation boundary through both packaged transports.
+  const manual={file:'Scripts/Cards/Manual.cs',className:'Manual'}
+  const manualPath=path.join(a,manual.file)
+  await mkdir(path.dirname(manualPath),{recursive:true})
+  const initial='public class Manual : CardModel { protected override IEnumerable<DynamicVar> CanonicalVars => [new CardsVar(1)]; protected override void OnUpgrade() {} }'
+  await writeFile(manualPath,initial)
+  const locale=path.join(a,'SmokeA/localization/zhs/cards.json')
+  await mkdir(path.dirname(locale),{recursive:true})
+  const entries=await readFile(locale,'utf8').then(JSON.parse,e=>{if(e.code!=='ENOENT')throw e;return {}})
+  const text=JSON.stringify({...entries,'MANUAL.description':'抽{Cards:diff()}张。'},null,2)
+  await writeFile(locale,text)
+  await scoped(a,'scan')
+  const values=await scoped(a,'card-values-read',manual)
+  assert.equal(values.localeKey,'MANUAL.description')
+  const change={...manual,revision:values.revision,changes:[{id:values.rows[0].id,before:2,after:4}],description:'抽取{Cards:diff()}张牌。'}
+  const rich=await scoped(a,'card-values-render',change)
+  assert.match(rich.descriptionRich,/抽取.*2/)
+  assert.match(rich.descriptionUpgradedRich,/抽取.*4/)
+  const edit=await scoped(a,'card-values-preview',change)
+  assert.equal(edit.additions.length,1)
+  assert.equal(await readFile(manualPath,'utf8'),initial)
+  assert.equal(await readFile(locale,'utf8'),text)
+  const {backup,backups,undoToken}=await scoped(a,'card-values-apply',{...change,token:edit.token,confirm:true})
+  assert.equal(await readFile(backup,'utf8'),initial)
+  assert.equal(await readFile(backups[1],'utf8'),text)
+  const updated=await scoped(a,'scan')
+  const edited=updated.project.cards.find(c=>c.className==='Manual')
+  assert.equal(edited.cards+edited.varUpgrades.Cards,4)
+  assert.equal(edited.descriptionUpgradedRich,rich.descriptionUpgradedRich)
+  await scoped(a,'card-values-undo',{...manual,undoToken,confirm:true})
+  assert.equal(await readFile(manualPath,'utf8'),initial)
+  assert.equal(await readFile(locale,'utf8'),text)
+  return { restore: true, preview: true, renamedPreset: true, isolatedDelete: true, review:true, aiReview:true, cardValues:true, cardDescription:true, cardUndo:true }
 }

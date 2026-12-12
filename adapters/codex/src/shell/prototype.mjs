@@ -1,6 +1,7 @@
 import {Fragment,useState,useRef} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {icons,menu} from './prototype-source.mjs'
+import {CardValuePreviewGuard} from './card-values.mjs'
 export function PI({name,size,className='',style,...rest}){
  return h('svg',{...rest,'aria-hidden':true,className:'i '+className,viewBox:'0 0 24 24',style:{...(size?{width:size,height:size}:{}),...style}},...(icons[name]||icons.file).map(([type,attrs],key)=>h(type,{key,...attrs})))
 }
@@ -39,7 +40,9 @@ export function ProtoHeader(ctx){
  const mode=status.includes('error')?'error':status.includes('saving')?'saving':(scope||ctx.dirty)?'dirty':'saved'
  const item=(icon,title,fn)=>h('button',{className:'btn',type:'button',disabled:locked,onClick:()=>{toggle(false);fn()}},h(PI,{name:icon}),title)
  const project=state?.project
- return h('header',{className:'ms2-header ms2-headerActions'},
+ return h(Fragment,null,
+  project&&ctx.edits?.beforePreview&&ctx.reviewWarnings&&h(CardValuePreviewGuard,{ctx,key:JSON.stringify([state.root,ctx.renderedEpoch])}),
+  h('header',{className:'ms2-header ms2-headerActions'},
   h('div',{className:'logo'},h(PI,{name:'cards'})),h('div',{className:'pt-title'},h('h1',null,t('title')),h('small',null,t('subtitle'))),
   project&&h(Fragment,null,ctx.canReturn&&ctx.tab!=='preview'&&h('button',{className:'btn sm',type:'button',disabled:locked,onClick:ctx.back},'← 返回上一页'),h('span',{className:'chip ms2-projectChip',title:state.root},h(PI,{name:'folder',size:14}),h('span',null,project.modName||project.modId),h('code',null,state.root)),
    h('span',{className:'sp'}),
@@ -48,5 +51,5 @@ export function ProtoHeader(ctx){
     h('button',{type:'button',className:'btn','aria-expanded':open,disabled:locked,onClick:()=>toggle(!open)},'工程 ▾'),
     open&&h('div',{className:'pt-popup'},item('swap','切换工程',ctx.choose),item('plus','新建工程',()=>ctx.setNewProjectOpen(true)),item('refresh','重新扫描',ctx.rescan),item('out','移除当前工程',()=>ctx.setConfirmRemove(true)))),
    item('check',t('shell.compile'),()=>{ctx.navigate('verify');ctx.compileProject()}),
-   h('button',{type:'button',className:'btn ac',disabled:locked,onClick:()=>ctx.openPreview()},h(PI,{name:'arrow'}),t('shell.write'),!!pending?.unwritten&&h('small',{className:'n'},pending.unwritten))))
+    h('button',{type:'button',className:'btn ac',disabled:locked,onClick:()=>ctx.openPreview()},h(PI,{name:'arrow'}),t('shell.write'),!!pending?.unwritten&&h('small',{className:'n'},pending.unwritten)))))
 }

@@ -1,16 +1,24 @@
 # 杀戮尖塔2创作台 / StS2 Creation Studio
 
-在 DeepSeek Harness（DSH）里直接制作《杀戮尖塔 2》Mod：打开真实的 Godot 4.5.1 Mono 工程，用可视化预设编辑卡牌、遗物、能力、药水、事件、附魔与角色，把设计文档解析成可复核的内容，**预览后才写入** C# 与本地化文件。
+在 DeepSeek Harness（DSH）或 Codex 里制作《杀戮尖塔 2》Mod：打开 Godot 4.5.1 Mono 工程，用可视化预设编辑卡牌、遗物、能力、药水、事件、附魔与角色，把设计文档解析成可复核的内容，**预览后才写入** C# 与本地化文件。
 
-**[下载 1.1.9 · DSH 和 Codex 安装包](https://github.com/OriginInsturment/dsh-mod-studio/releases/latest)**。在同一页的 Assets 中按宿主选择，安装一端即可：
+**[下载 1.1.10 · DSH 和 Codex 安装包](https://github.com/OriginInsturment/dsh-mod-studio/releases/latest)**。在同一页的 Assets 中按宿主选择，安装一端即可：
 
 | 用途 | 文件 |
 | --- | --- |
-| DSH 原生版 | `dsh-mod-studio-1.1.9.tgz` |
-| Codex 插件 | `dsh-mod-studio-codex-1.1.9.zip` |
-| 开发者共用源码 | `creation-studio-1.1.9-6e166079923b-source.zip` |
+| DSH 原生版 | `dsh-mod-studio-1.1.10.tgz` |
+| Codex 插件 | `dsh-mod-studio-codex-1.1.10.zip` |
+| 开发者共用源码 | `creation-studio-1.1.10-e86bdf2344d3-source.zip` |
 
 GitHub 自动生成的 Source code 不是插件安装包。升级前请保存未完成的表单并备份工程与草稿。
+
+## 1.1.10 更新
+
+1. 在卡牌库选中一张卡，在详情中编辑简体中文描述和动态变量。两列填写**升级前和升级后的最终值**，例如 7 和 10。创作台会换算成 +3，并在能安全定位时补充升级语句。计算结果随基数更新，复杂逻辑只读。
+2. 详情卡图会一起预览文案和数值。顶部切换控制列表与详情的升级状态。已写入的卡在列表中仍显示磁盘版本，长描述根据卡框自动调整字号。
+3. 手写卡点「预览本卡修改」查看差异，确认后才备份、更新对应的 C# 数值或现有 `zhs` 描述键。未写入时可「撤销修改」；写入后，本次面板会话中可「撤回上次写入」。文件已另行改变时不会覆盖。预设卡仍需保存本卡预设，再「预览并写入」。
+
+例如把描述改成 `造成{Damage:diff()}点伤害。`，卡图会显示当前伤害值。改成 `造成10点伤害。` 则只是改了文字，实际伤害不会改变。没有动态数值的卡也可以单独修改已有描述。
 
 ## 1.1.9 更新
 
@@ -147,8 +155,8 @@ npm run build:all
 
 ## 版本
 
-- DSH 原生版：`1.1.9`（`v1.1.9`）
-- Codex 适配器：`1.1.9`（`codex-v1.1.9`）
+- DSH 原生版：`1.1.10`（`v1.1.10`）
+- Codex 适配器：`1.1.10`（`codex-v1.1.10`）
 - 旧版独立插件：`1.0.x`（仓库根目录）
 
 历史改动见 [CHANGELOG.md](CHANGELOG.md)，发布包见 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases)。

@@ -1,23 +1,24 @@
-// This helper is inserted into the pinned scanner at build time. It only
-// describes declarations. Never infer a card keyword from a play-time action.
+// Read a block or expression body from masked C# (including nested lambdas).
+function cardMember(code,pattern){
+  const match=pattern.exec(code)
+  if(!match)return ''
+  const start=match.index+match[0].length
+  const expression=match[0].endsWith('=>')
+  let depth=expression?0:1
+  for(let i=start;i<code.length;i++){
+    if(code[i]==='{')depth++
+    if(code[i]==='}'&&--depth===0&&!expression)return code.slice(start,i)
+    if(expression&&code[i]===';'&&depth===0)return code.slice(start,i)
+  }
+  return ''
+}
+
+// Never infer a card keyword from a play-time action.
 export function studioTermRefs(block){
   const code=block.replace(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"{3}[\s\S]*?"{3}|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,' ')
-  function member(pattern){
-    const match=pattern.exec(code)
-    if(!match)return ''
-    const start=match.index+match[0].length
-    const expression=match[0].endsWith('=>')
-    let depth=expression?0:1
-    for(let i=start;i<code.length;i++){
-      if(code[i]==='{')depth++
-      if(code[i]==='}'&&--depth===0&&!expression)return code.slice(start,i)
-      if(expression&&code[i]===';'&&depth===0)return code.slice(start,i)
-    }
-    return ''
-  }
-  const declared=member(/\bCanonicalKeywords\s*(?:=>|\{)/)
-  const upgrade=member(/\bOnUpgrade\s*\([^)]*\)\s*(?:=>|\{)/)
-  const hover=member(/\b(?:Extra|Additional)HoverTips\s*(?:=>|\{)/)
+  const declared=cardMember(code,/\bCanonicalKeywords\s*(?:=>|\{)/)
+  const upgrade=cardMember(code,/\bOnUpgrade\s*\([^)]*\)\s*(?:=>|\{)/)
+  const hover=cardMember(code,/\b(?:Extra|Additional)HoverTips\s*(?:=>|\{)/)
   const unique=refs=>[...new Set(refs)]
   function reference(text){
     const token=text.trim().replace(/\s*\.\s*/g,'.')
@@ -59,7 +60,7 @@ export function transformTerms(source){
     if(source.split(before).length!==2)throw Error('Unsupported term scanner anchor: '+before)
     source=source.replace(before,()=>after)
   }
-  insert('function readKeywordRefs(block) {',studioTermRefs.toString()+'\n\nfunction readKeywordRefs(block) {')
+  insert('function readKeywordRefs(block) {',cardMember.toString()+'\n'+studioTermRefs.toString()+'\n\nfunction readKeywordRefs(block) {')
   insert('  const keywords = readKeywordRefs(beforeUpgrade)','  const {keywords,upgradeKeywordsAdded,upgradeKeywordsRemoved}=studioTermRefs(block)')
   for(const name of ['Added','Removed']){
     const action=name==='Added'?'AddKeyword':'RemoveKeyword'

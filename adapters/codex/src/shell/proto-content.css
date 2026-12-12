@@ -45,6 +45,16 @@ html[data-theme=light] .ct-page[data-proto] .kt tr.grp td{background:var(--panel
 .ct-page[data-proto] .ct-cards [data-conflict] .ct-cardSource{background:#893d14}
 .ct-page[data-proto] .acts4 .btn{white-space:normal}
 .ct-page[data-proto] .dsec code{white-space:pre-wrap;overflow-wrap:anywhere}
+.ct-page[data-proto] .ct-values{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;font-size:13px;overflow-wrap:anywhere}
+.ct-page[data-proto] .ct-values :is(h5,.ms2-hint){margin:0}
+.ct-page[data-proto] .ct-description{display:grid;gap:6px;min-width:0}
+.ct-page[data-proto] .ct-description textarea{box-sizing:border-box;width:100%;min-width:0;resize:vertical;line-height:1.5}
+.ct-page[data-proto] .ct-valueGrid{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.ct-page[data-proto] .ct-valueGrid :is(td,th){text-align:center;padding:3px;font-weight:400;overflow-wrap:anywhere}
+.ct-page[data-proto] .ct-valueGrid :is(th:first-child,td[colspan]){width:40%;text-align:left;padding-left:0}
+.ct-page[data-proto] .ct-valueGrid thead{color:var(--mu)}
+.ct-page[data-proto] .ct-valueGrid input{box-sizing:border-box;width:100%;min-width:0;text-align:center;padding:5px 2px}
+.ct-page[data-proto] .ct-valueDiff{display:grid;gap:6px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
 .ct-page[data-proto] .ct-previewHead{padding-bottom:16px}
 .ct-page[data-proto] .ct-termsBody>.ct-stack{gap:6px}
 .ct-page[data-proto] .ct-sectionBody>*{min-width:0}
@@ -93,4 +103,3 @@ html[data-theme=light] .ct-page[data-proto] .dsec h5{color:var(--mu)}
 .ct-page[data-proto] .ct-tile{position:relative}
 .ct-page[data-proto] .ct-dirty-dot{position:absolute;z-index:4;top:6px;left:6px}
 .cs-character .chero h2 .ct-dirty-dot{position:static;display:inline-block;vertical-align:middle;margin-left:6px}
-

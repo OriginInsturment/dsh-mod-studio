@@ -4,7 +4,8 @@ import {studioElement as h} from '../client-bridge.mjs'
 import {protectedMembers} from './content-pools.mjs'
 import {sourceRange} from './design-model.mjs'
 import {titles,powerSources,cardEvidence,appearances} from './content-model.mjs'
-import {upgradeSwitch,btn,hint,box,bar} from './content-ui.mjs'
+import {btn,hint,box,bar} from './content-ui.mjs'
+import {CardValues} from './card-values.mjs'
 import {pools,poolOf,kindOf,triggerText,simpleTrigger,source,meta,itemLanguages,designSource,importSource} from './content-catalog.mjs'
 export function Badge({ctx,item,variant='bigic'}){
   const path=item.uid?item.icon||item.image:item.image||item.icon
@@ -25,7 +26,7 @@ function sourceInfo(row,showClass){
       directory&&h('span',{className:'ct-fileDir','aria-hidden':true},directory)),
     showClass&&name&&name!==filename.replace(/\.cs$/i,'')&&h('span',{className:'ct-sourceClass',title:name},'类名：'+name))
 }
-export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,toggle,detailRef,goBack}){
+export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,detailRef,goBack}){
   const {item,code,draft,conflict}=row
   const {tab,drafts,state:{project},contentTools:tools,t}=ctx
   const [remove,confirm]=useState(false)
@@ -74,8 +75,9 @@ export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,toggle,detailR
   return h('aside',{className:'dp ct-evidence',tabIndex:-1,ref:detailRef,'aria-label':'条目详情'},
     btn('↑ 返回列表',goBack,'tiny ct-listBack'),
     h(Fragment,null,
-      tab==='cards'?h('div',{className:'ct-cardPreview'},h(tools.GameCard,{t,card:item,size:'large',upgraded,keywordIndex,showStatus:false}),
-        hint(cardEvidence(item,project)),upgradeSwitch(upgraded,toggle)):h(Badge,{ctx,item}),
+      tab==='cards'?h(CardValues,{ctx,row,key:draft?.uid||item.className,
+        renderCard:card=>h('div',{className:'ct-cardPreview'},h(tools.GameCard,{t,card,size:'large',upgraded,keywordIndex,showStatus:false}),
+          hint(cardEvidence(item,project)))}):h(Badge,{ctx,item}),
       tab!=='cards'&&h(Fragment,null,h('div',{className:'dname'},item.title||item.className),
         h('div',{className:'dsub'},meta(ctx,item)),
         h('div',{className:'dtx'},item.descriptionPlain||item.description||item.smartDescription||'暂无说明'))),

@@ -1,7 +1,76 @@
 // Inserted into the pinned scanner. Never load assemblies or execute project code.
-export function maskCSharp(text){
+export function maskCSharp(text,keepKeys=false){
   return text.replace(/"{3}[\s\S]*?"{3}|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
-    part=>part.replace(/[^\r\n]/g,' '))
+    part=>keepKeys&&/^"[\w-]+"$/.test(part)?part:part.replace(/[^\r\n]/g,' '))
+}
+
+// CalculatedVar.Calculate uses a zero multiplier outside combat. Only bind
+// declared results; the multiplier is project code, never an expression to run.
+function scanCardVars(block,varKeys){
+  const named=/\bnew\s*(?:(?:Cards|Energy)Var\s*)?\(\s*"([\w-]+)"\s*,\s*(-?\d+(?:\.\d+)?)[mM]?\s*\)/g
+  if(!/\bCanonicalVars\b/.test(block))return parseDynamicVars(block,varKeys)
+  const code=maskCSharp(block,true)
+  const declared=cardMember(code,/\bCanonicalVars\s*(?:=>|\{)/)
+  if(!declared)return parseDynamicVars(block,varKeys)
+  // A factory can construct temporary variables. Its arguments are not declarations.
+  let vars='',start=0
+  const multiplier=/\.\s*WithMultiplier\s*\(/g
+  for(let match;(match=multiplier.exec(declared));){
+    vars+=declared.slice(start,match.index)+' '
+    start=multiplier.lastIndex
+    let depth=1
+    while(start<declared.length&&depth){
+      const c=declared[start++]
+      if(c==='(')depth++
+      if(c===')')depth--
+    }
+    multiplier.lastIndex=start
+  }
+  // Named native and target-typed constructors use the supplied key, not
+  // the default Cards/Energy slot. Restrict this to the card's own list.
+  vars=(vars+declared.slice(start)).replace(named,'new DynamicVar("$1", $2)')
+    .replace(/\bnew\s+(?:[\w.]+\.)?(\w+Var)\s*\(\s*(?:(?:value|baseValue|amount)\s*:\s*)?/g,'new $1(')
+  const upgrade=cardMember(code,/\bOnUpgrade\s*\(\s*\)\s*(?:=>|\{)/)
+    .replace(/\s*([.\[\]()<>])\s*/g,'$1').replace(/\[(\w+)Var\.defaultName\]/g,'["$1"]')
+    .replace(/\.UpgradeValueBy\((?:value|baseValue|amount)\s*:\s*/g,'.UpgradeValueBy(')
+  const dynamic=parseDynamicVars(vars+'\n'+upgrade,varKeys)
+  const {dynamicVars,varUpgrades}=dynamic
+  const known=new Set(dynamicVars.map(v=>v.name))
+  const inputs=new Map()
+  for(const [,key,literal] of vars.matchAll(/\bnew\s+(?:[\w.]+\.)?(CalculationBase|CalculationExtra|ExtraDamage)Var\s*\(\s*(?:\w+\s*:\s*)?(-?\d+(?:\.\d+)?)[mM]?\s*\)/g)){
+    if(known.has(key))continue
+    const value=Number(literal)
+    if(!Number.isFinite(value))continue
+    inputs.set(key,value)
+    known.add(key)
+    dynamicVars.push({name:key,value,calculation:true})
+    delete varUpgrades[key]
+  }
+  for(const m of upgrade.matchAll(/\bDynamicVars\s*(?:\.\s*(\w+)|\[\s*(?:"(\w+)"|(\w+)Var\.defaultName)\s*\])\s*\.\s*UpgradeValueBy\s*\(\s*(-?\d+(?:\.\d+)?)[mM]?\s*\)/g)){
+    const prefix=upgrade.slice(0,m.index).trimEnd()
+    if(prefix.endsWith('.')&&!/\b(?:this|base)\s*\.$/.test(prefix))continue
+    const key=m[1]||m[2]||m[3]
+    if(inputs.has(key))varUpgrades[key]=(varUpgrades[key]??0)+Number(m[4])
+  }
+  if(!inputs.has('CalculationBase'))return dynamic
+  const keys=new Map()
+  let depth=0
+  for(const token of code.matchAll(/[{}]|\bconst\s+string\s+(\w+)\s*=\s*"([\w-]+)"\s*;/g)){
+    if(token[0]==='{')depth++
+    else if(token[0]==='}')depth--
+    else if(depth===1)keys.set(token[1],token[2])
+  }
+  for(const m of vars.matchAll(/\bnew\s+(?:[\w.]+\.)?(?:Calculated(Damage|Block)Var\s*\(|Calculated(HitCount)?Var\s*\(\s*(?:name\s*:\s*)?(?:"([\w-]+)"|(\w+))\s*\))/g)){
+    const name=m[1]?'Calculated'+m[1]:m[3]||keys.get(m[4])
+    if(!name||known.has(name))continue
+    known.add(name)
+    const base=inputs.get('CalculationBase')
+    const plus=Number((base+(varUpgrades.CalculationBase??0)).toFixed(6))
+    const preview=n=>m[1]==='Damage'?Math.max(0,n):m[2]?Math.trunc(n):n
+    dynamicVars.push({name,value:preview(base),calculation:true})
+    varUpgrades[name]=preview(plus)-preview(base)
+  }
+  return dynamic
 }
 
 function inheritanceList(declaration){
@@ -132,11 +201,42 @@ export function transformCardScan(source,catalog){
     source=source.replace(a,()=>b)
   }
   const marker='async function scanProject(root, modId = null) {'
-  patch(marker,[maskCSharp,inheritanceList,resolveCardTypes,bindCardPools,catalog].map(f=>f.toString()).join('\n')+'\n'+marker+'\n  const poolSources=[]')
+  patch(marker,[maskCSharp,inheritanceList,resolveCardTypes,bindCardPools,catalog].map(f=>f.toString()).join('\n')+'\n'+marker+'\n  const poolSources=[],globalAliases=new Set()')
+  const fields='function parseCardFields(block, item, project) {'
+  patch(fields,scanCardVars.toString()+'\n'+fields)
+  patch('  const dynamic = parseDynamicVars(block, project.varKeys)','  const dynamic = scanCardVars(block, project.varKeys)')
+  const native=['Damage','Block','Cards','Energy']
+  const amounts=native.map(k=>`    ${k.toLowerCase()}: ${k==='Block'?'blockValue':k.toLowerCase()} ?? 0,`)
+  patch(amounts.join('\n'),amounts.map((line,i)=>line.replace(': ',`: dynamic.dynamicVars.find(v=>v.name==='${native[i]}')?.value ?? `)).join('\n'))
+  patch(native.map(k=>`    upgrade${k}: readUpgrade(block, '${k}'),`).join('\n'),
+    native.map(k=>`    upgrade${k}: dynamic.varUpgrades.${k} ?? (/\\bCanonicalVars\\b/.test(block)?0:readUpgrade(block, '${k}')),`).join('\n'))
+  patch('  const spec = cardSpec(item)\n  const lines = []\n  if (spec.hasAttack) {',`  const spec = cardSpec(item)
+  const lines = []
+  const calculated = key => !item.dynamicVars?.some(v=>v.name===key) && item.dynamicVars?.some(v=>v.calculation && v.name==='Calculated'+key)
+  const damageKey = calculated('Damage') ? 'CalculatedDamage' : 'Damage'
+  const blockKey = calculated('Block') ? 'CalculatedBlock' : 'Block'
+  if (spec.hasAttack || damageKey==='CalculatedDamage') {`)
+  patch('造成{Damage:diff()}点伤害${times}。`)\n  }\n  if (spec.hasBlock) {','造成{${damageKey}:diff()}点伤害${times}。`)\n  }\n  if (spec.hasBlock || blockKey===\'CalculatedBlock\') {')
+  patch('lines.push(`${target}{Block:diff()}点[gold]格挡[/gold]。`)','lines.push(`${target}{${blockKey}:diff()}点[gold]格挡[/gold]。`)')
+  const inCombat="  text = resolveConditionalText(text, '{InCombat:', 1)"
+  patch(inCombat,inCombat+"\n  text = resolveConditionalText(text, '{IsTargeting:', 1)")
+  const lookup='  const lookup = (name) => {\n    let variable = variables.get(name)'
+  patch(lookup,'  const isCalculation = name => item.dynamicVars?.some(v=>v.name===name && v.calculation)\n'+lookup)
+  patch('    return Number(variable) + (upgraded ? increment : 0)',`    const amount = Number((Number(variable) + (upgraded ? increment : 0)).toFixed(6))
+    return !Number.isInteger(amount) && isCalculation(name) ? Math.trunc(amount) : amount`)
+  patch('    if (/inverseDiff/i.test(modifier)) return paintValue(formatPlainNumber(-value))',String.raw`    if (rich && upgraded && /^(?:inverse)?diff\(\)$/i.test(modifier) && item.varUpgrades?.[name] && isCalculation(name)) {
+      return '[green]'+formatPlainNumber(value)+'[/green]'
+    }`)
   patch("    const namespace = /namespace\\s+([\\w.]+)/.exec(text)?.[1] ?? ''",
     "    const clean=maskCSharp(text)\n    if(/PoolTag|EquipmentCatalog/.test(clean))poolSources.push({file:relative,text:clean})\n    const namespace = /namespace\\s+([\\w.]+)/.exec(clean)?.[1] ?? ''")
   patch("([^\\n{]*)/g\n    const declarations", "([^{;]*)/g\n    const declarations")
   patch('while ((match = classRe.exec(text)) !== null)', 'while ((match = classRe.exec(clean)) !== null)')
+  patch('    const clean=maskCSharp(text)',String.raw`    const clean=maskCSharp(text)
+    const sourceDigest=hashOf(text)
+    for(const [,name] of clean.matchAll(/\bglobal\s+using\s+@?(\w+)\s*=/g))globalAliases.add(name)`)
+  patch('        isGenerated: isGeneratedSource(relative, text),','        sourceDigest,\n        isGenerated: isGeneratedSource(relative, text),')
+  patch('const varKeyMatch = /const\\s+string\\s+Key\\s*=\\s*"([^"]+)"/.exec(block)',String.raw`const varKeyMatch = /\bconst\s+string\s+Key\s*=\s*"([\w-]+)"\s*;/.exec(maskCSharp(block,true))`)
+  patch('const key = /const\\s+string\\s+Key\\s*=\\s*"([^"]+)"/.exec(item.block)?.[1]','const key = item.varKey')
   const before=source.indexOf("      const base = declaration.includes(':')",source.indexOf(marker))
   const after=source.indexOf('      const attributes =',before)
   if(before<0||after<before)throw Error('Missing declaration parser')
@@ -149,7 +249,9 @@ export function transformCardScan(source,catalog){
   patch('      item.kind = classify(item)',"      item.kind = classify(item)\n      {const header=declaration.split('\\n')[0];const base=header.includes(':')?header.slice(header.indexOf(':')+1).split(/[,<(]/)[0].trim():'';item.originalKind=classify({...item,base});if(item.kind==='pool'&&item.originalKind!=='pool')item.readOnlyPool=true;else if(!['pool','card','cardBase','other'].includes(item.kind)&&item.kind!==item.originalKind){item.kind=item.originalKind;item.base=base}}")
   patch('  const baseKinds = new Map()', '  const parent=resolveCardTypes(items)\n  const baseKinds = new Map()')
   patch("if (item.kind === 'cardBase') baseKinds.set(item.className, 'card')","if (item.kind === 'cardBase') continue")
-  patch('    delete item.block',"    if(typeof item.block==='number')item.blockAmount=item.block\n    item.block=maskCSharp(block)")
+  patch('    delete item.block',String.raw`    if(typeof item.block==='number')item.blockAmount=item.block
+    item.block=maskCSharp(block)
+    if(globalAliases.size&&item.kind==='card'&&item.block.match(/\w+/g)?.some(word=>globalAliases.has(word)))item.usesGlobalAlias=true`)
   patch('  const finalCounts = Object.create(null)',"  const extraCardPools=bindCardPools(items,poolSources,parent,equipmentCatalog)\n  for(const item of items){delete item.block;if(item.blockAmount!=null){item.block=item.blockAmount;delete item.blockAmount}delete item.baseNames;delete item.qualifiedBase;delete item.originalKind}\n  const finalCounts = Object.create(null)")
   patch('    counts: finalCounts,','    extraCardPools,\n    counts: finalCounts,')
   patch("    .map((item) => ({ ...item, pool: cardPoolName(item) || project.cardPool || '' }))","    .map((item) => ({ ...item, pool: Array.isArray(item.pools)?item.pool:cardPoolName(item) || project.cardPool || '' }))")

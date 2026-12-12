@@ -50,7 +50,7 @@ export function described(ctx,value){
   if(!generate||value.descriptionManual)return value
   return {...value,description:generate(value)||(ctx.tab==='potions'?value.description:'')}
 }
-export function preparePreset(ctx,value){
+export function preparePreset(ctx,value,{valuesOnly=false}={}){
   const {tab,drafts,state:{project},contentTools:t}=ctx
   const list=drafts[tab]||[],old=list.find(x=>x.uid===value.uid)
   let issue=''
@@ -69,7 +69,7 @@ export function preparePreset(ctx,value){
   const tip=value.hoverTips?.find(k=>k.startsWith('custom:')&&!drafts.tips?.some(x=>'custom:'+x.key===k))
   if(!issue&&tip)issue='找不到悬浮提示 '+tip
   if(issue)return {preset:null,issue}
-  const preset=described(ctx,value)
+  const preset=valuesOnly&&tab==='cards'?value:described(ctx,value)
   return {preset:tab==='events'?t.normalizeEventDraft(preset):preset,issue:''}
 }
 

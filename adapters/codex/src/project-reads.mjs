@@ -189,5 +189,5 @@ export function projectReads(root, contentPath, entries, readOwnership) {
     }finally{await unlink(temp).catch(e=>{if(e.code!=='ENOENT')throw e})}
     return {file,key}
   }
-  return {text,pending,languages,coverage,inspect,fill,fileList:()=>projectFileList(root,resolve,text)}
+  return {text,bytes,resolve,pending,languages,coverage,inspect,fill,fileList:()=>projectFileList(root,resolve,text)}
 }

@@ -373,7 +373,7 @@ export function createReviews({local,engine,checkpoint,invoke,buffers}){
     return commit(ctx,ledger,change)
   }
   return {
-    unlocked,receive,reset:()=>previews.clear(),
+    unlocked,receive,readDrafts,reset:()=>previews.clear(),
     async checkSave(current,args){
       const ledger=await unlocked(current.root)
       if(ledger.epoch&&args.reviewEpoch!==ledger.epoch)stale('其他窗口已经导入了内容，请保留手动修改并刷新后再保存。')

@@ -1,4 +1,5 @@
 import {readerBindings} from './reader-bindings.mjs'
+import {transformCardFit} from './card-fit.mjs'
 import {withRelicTiming} from './relic-scan.mjs'
 import { studioName, studioVersion } from './branding.mjs'
 
@@ -21,8 +22,16 @@ export function transformClient(input, topics = [],catalog='', version = studioV
     "options: draft.rarity ? RELIC_RARITIES : ['', ...RELIC_RARITIES], labels: {...RARITY_LABEL,'':'选择稀有度'},",'relic rarity selection')
   body=replaceOne(body,/options: \['turn-start', 'combat-victory', 'pickup'\], labels: TIMING_LABEL,/g,
     "options: [...(draft.timing?[]:['']),'turn-start','combat-victory','pickup'], labels: {...TIMING_LABEL,'':'选择触发时机','combat-victory':'战斗胜利'},",'relic timing selection')
-  body = replaceOne(body,/String\(card.uid \|\| ''\).startsWith\('impl:'\) && \(card.descriptionRich/g,
-    "(String(card.uid || '').startsWith('impl:') || (card.file && !card.uid)) && (card.descriptionRich",'localized card preview')
+  for(const field of ['descriptionPlain','descriptionRich']){
+    body=replaceOne(body,`String(card.uid || '').startsWith('impl:') && (card.${field}`,
+      `(String(card.uid || '').startsWith('impl:') || (card.file && !card.uid)) && (card.${field}`,'localized card preview '+field)
+  }
+  body=replaceOne(body,'    function richCardText(card, upgraded) {',
+    match=>match+"\n      if (card.studioPreview === true || (card.file && !card.uid && typeof card.descriptionRich === 'string')) return (upgraded ? card.descriptionUpgradedRich : card.descriptionRich) || ''",'card detail preview')
+  body=replaceOne(body,/text = resolveLocalConditional\(text, '\{InCombat:', false\)/g,
+    match=>match+"\n      text = resolveLocalConditional(text, '{IsTargeting:', false)",'untargeted card preview')
+  // inverseDiff changes the comparison direction, not the number's sign.
+  body=replaceOne(body,/      if \(\/inverseDiff\/i.test\(modifier\)\) return paint\(-value\)\n/g,'','inverseDiff sign')
   body = replaceOne(body,/h\('span', \{ className: 'ms2-gameArtLetter'[^\n]+/g,
     "(!art || /(?:^|[\\\\/])(?:testcard|placeholder|card[-_]default)\\.(?:png|jpe?g|webp|svg)$/i.test(art)) && h('span',{className:'ms2-placeholder',title:art||'未设置插画'},art?'占位图':'缺少插画'),",'placeholder')
   body = replaceOne(body,/h\('span', \{ className: 'ms2-gameCost'[^\n]+\n[^\n]+ms2-gameRarityDot[^\n]+/g,
@@ -61,7 +70,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
   body = replaceOne(body, /h\('button', \{ className: 'ms2-btn', type: 'submit' \}, t\('source.browse'\)\)/g,
     "h('button', { className: 'ms2-btn', type: 'submit' }, t('directory.go'))", 'picker navigate label')
   body = replaceOne(body, /const PROJECT_ACTIONS = new Set\(\[/g,
-    "const PROJECT_ACTIONS = new Set(['review-recognition','review-request','review-inspect','review-state','review-apply','review-recover','review-progress','review-complete','edit-buffer-read','edit-buffer-put','edit-buffer-remove','project-file-list','locale-fill','locale-coverage','sync-inspect','sync-apply','project-file-open','project-design-save','studio-settings','studio-manifest','compile-record', 'cancel-compile', 'project-file-read', 'project-record-read', 'project-record-append', 'pending-summary', 'ui-state', 'delete-character', 'delete-character-preset', 'replace-character', 'delete-card', 'parse-mechanisms', 'mechanism-plan', 'mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', ", 'scoped actions')
+    "const PROJECT_ACTIONS = new Set(['card-values-read','card-values-render','card-values-render-preset','card-values-preview','card-values-apply','card-values-undo','card-values-preset','review-recognition','review-request','review-inspect','review-state','review-apply','review-recover','review-progress','review-complete','edit-buffer-read','edit-buffer-put','edit-buffer-remove','project-file-list','locale-fill','locale-coverage','sync-inspect','sync-apply','project-file-open','project-design-save','studio-settings','studio-manifest','compile-record', 'cancel-compile', 'project-file-read', 'project-record-read', 'project-record-append', 'pending-summary', 'ui-state', 'delete-character', 'delete-character-preset', 'replace-character', 'delete-card', 'parse-mechanisms', 'mechanism-plan', 'mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', ", 'scoped actions')
   body = replaceOne(body, /api\('project-settings', settings\)/g,
     "api('project-settings', { ...settings, projectRoot: state.project.root })", 'settings project identity')
   body = replaceOne(body, /return new URL\(\x60api\/mod-studio\/asset\?path=\$\{encodeURIComponent\(clean\)\}\x60, document.baseURI\).href/g,
@@ -229,6 +238,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
   // The upstream store and dialog controllers remain mounted. Use the reference shell once.
   body=replaceOne(body,/return h\('section', \{ className: 'ms2-root' \},\n        h\('style', null, STYLES\),\n        h\('header', \{ className: 'ms2-header' \},[\s\S]*?h\('main', \{ className: 'ms2-main' \},/g,
     "return h('section',{className:'ms2-root prototype-shell'},\n        h('style',null,STYLES), h(ProtoHeader,shellContext()),\n        h('div',{className:'shell ms2-shell'},h(ProtoNav,{ctx:shellContext(),count:key=>shellCount(state,drafts,key,designStats)}),h('div',{className:'ms2-main mainf'},",'prototype shell')
+  body=transformCardFit(body)
   body=readerBindings(body,replaceOne,catalog)
   body=body.replace('const STYLES = '+String.fromCharCode(96),'const LEGACY_STYLES = '+String.fromCharCode(96))
   return [

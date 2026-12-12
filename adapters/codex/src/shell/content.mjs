@@ -11,6 +11,7 @@ import {Editor} from './content-editor.mjs'
 import {StudioPage} from './layout.mjs'
 import {catalog,labels,meta,pools,unknownPool,source,timings} from './content-catalog.mjs'
 import {ContentDetail,Badge} from './content-detail.mjs'
+import {pendingValues,cacheValues,galleryCard} from './card-values-model.mjs'
 import {PoolPage} from './content-pools.mjs'
 import {beginForm,commitPreset,baselineChanged} from './content-form.mjs'
 import {currentDesign} from './design-model.mjs'
@@ -179,6 +180,7 @@ function Library(ctx){
     if(focus.section==='edit')edit(match.draft)
   },[ready,target])
   const selected=problem?null:visible.find(x=>x.id===id)||visible[0]
+  const unsaved=cards?pendingValues(ctx,rows).filter(x=>!x.row||x.row!==selected):[]
   useEffect(()=>{
     if(!focus.pendingId&&focus.id&&id===focus.id){
       destination.current?.focus({preventScroll:true})
@@ -193,6 +195,15 @@ function Library(ctx){
     })
   }
   const close=uid=>{open(null);if(uid){setId(uid);filter({});notice('')}}
+  const showCard=(id,pool)=>{
+    setId(id);filter(pool?{pool}:{});notice('');setMode('library')
+    requestAnimationFrame(()=>{
+      const library=detail.current?.closest('.libg')
+      last.current=library?.querySelector('.ct-tile[aria-pressed="true"]')
+      detail.current?.focus({preventScroll:true})
+      detail.current?.scrollIntoView({block:library?.clientWidth<=900?'start':'nearest'})
+    })
+  }
   if(form)return h(Editing,{key:form.value.uid,ctx,props,form,keywordIndex,close,copy:value=>edit(value,'copy')})
   const protectTools=!ready||buffers.some(r=>drafts[tab]?.some(item=>item.uid===r.value.uid))
   if(mode==='advanced'&&!protectTools)return h(StudioPage,{className:'ct-advanced'},bar(btn('← 返回'+title+'库',()=>setMode('library'))),original)
@@ -220,13 +231,10 @@ function Library(ctx){
       btn('完整工具',()=>setMode('advanced'),'tiny',{disabled:protectTools,title:protectTools?'请先保存或取消当前类型的预设编辑。':''}),btn('从设计生成',()=>props.onGenerateFromDesign(tab),'tiny')),
     !ready&&bar(hint(edits.error||'正在读取暂存草稿…'),edits.error&&btn('重试读取',()=>edits.load())),
     buffers.length>0&&bar(h('strong',null,'未完成 · '+buffers.length),buffers.map(r=>btn('继续编辑 '+r.title,()=>open({...r,mode:'resume'}),'tiny',{key:r.id,title:r.value.className}))),
-    mode==='pools'?h(PoolPage,{ctx,rows,props,focus,directory,showCard:(id,pool)=>{
-      setId(id);filter({pool});notice('');setMode('library')
-      requestAnimationFrame(()=>{
-        last.current=detail.current?.closest('.libg')?.querySelector('.ct-tile[aria-pressed="true"]')
-        detail.current?.focus();detail.current?.scrollIntoView({block:'nearest'})
-      })
-    }}):
+    unsaved.length>0&&bar(h('strong',null,'未保存的描述或数值'),unsaved.map(({session,row})=>row?
+      btn('继续编辑 '+(row.item.title||row.item.className),()=>showCard(row.id),'tiny',{key:session.key,title:row.file}):
+      btn('卡牌已不在列表 · 撤销 '+session.target.className,()=>cacheValues(ctx,session,null),'tiny',{key:session.key,title:session.target.file,disabled:!!session.busy}))),
+    mode==='pools'?h(PoolPage,{ctx,rows,props,focus,directory,showCard}):
     h(Fragment,null,
         h(PendingEntries,{ctx:{...ctx,designDocs:workspace?.docs??ctx.designDocs},kind:tab,query}),
         problem&&h('p',{role:'alert',className:'ct-warning'},problem),
@@ -241,7 +249,7 @@ function Library(ctx){
           if(cards)return h('button',{...attrs,'aria-label':[x.title||x.className,meta(ctx,x),source(row)].filter(Boolean).join(' · ')},
             h('span',{className:'ct-cardSource','aria-hidden':true},source(row)),
             changed&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'}),
-            h(LazyGameCard,{tools,t,card:x,up,keywordIndex}))
+            h(LazyGameCard,{tools,t,card:galleryCard(row),up,keywordIndex}))
           const name=x.title||x.className
           if(tab==='events')return h('button',attrs,h(Badge,{ctx,item:x,variant:'ico'}),
             h('div',null,h('b',null,name),h('small',null,meta(ctx,x))),
@@ -251,7 +259,7 @@ function Library(ctx){
             changed&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'}),
             h(Badge,{ctx,item:x,variant:'ic'}),h('b',null,name),h('small',null,meta(ctx,x)))
         })),
-      selected&&h(ContentDetail,{key:selected.id,ctx:{...ctx,languages,designWorkspace:workspace},row:selected,edit,keywordIndex,upgraded:up,toggle,detailRef:detail,goBack:()=>last.current?.focus()}))))
+      selected&&h(ContentDetail,{key:selected.id,ctx:{...ctx,languages,designWorkspace:workspace},row:selected,edit,keywordIndex,upgraded:up,detailRef:detail,goBack:()=>last.current?.focus()}))))
 }
 export function ContentPage(ctx){
   const Page=ctx.tab==='character'?Character:ctx.tab==='tips'?Terms:Library
