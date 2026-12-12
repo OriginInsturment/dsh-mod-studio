@@ -41,6 +41,7 @@ const mediaTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'
 const frameNames = new Set(['attack', 'skill', 'power', 'ancient', 'quest', 'default', 'banner', 'ancient-banner', 'card-default', 'power-default','border-attack','border-skill','border-power','plaque','energy'])
 const MAX_IMAGE = 8 * 1024 * 1024
 const EXTERNAL_DOC_LIMIT = 20 * 1024 * 1024
+const EXTERNAL_DOC_TEXT_LIMIT = 200000
 // Design documents are not only Markdown: Word files, plain text and text files
 // that carry C#/pseudocode describe the same mechanism layer.
 const DOC_FORMATS = new Set(['md', 'markdown', 'txt', 'text', 'rst', 'adoc', 'docx', 'pdf', 'cs', 'gd', 'py', 'js', 'ts', 'lua', 'java', 'cpp', 'h', 'json', 'yaml', 'yml', 'toml', 'ini', 'cfg', 'sh', 'ps1', 'xml', 'csv'])
@@ -53,6 +54,15 @@ function externalDocumentPath(value) {
   return absolute
 }
 
+function readExternalText(buffer, format) {
+  const text = format === 'docx' ? extractDocxText(buffer) : decodeText(buffer)
+  if (format === 'docx' && !text.trim()) throw new Error('DOCX 正文为空。')
+  if (text.length > EXTERNAL_DOC_TEXT_LIMIT) {
+    throw new Error(`文档正文超过 ${EXTERNAL_DOC_TEXT_LIMIT} 字符，请分篇后再导入。`)
+  }
+  return text
+}
+
 // External references are explicit, user-picked local files: Design docs absorb
 // Markdown/text/DOCX bodies, PDFs only register a source reference.
 async function readExternalDocument(absolute) {
@@ -62,13 +72,8 @@ async function readExternalDocument(absolute) {
   const format = path.extname(absolute).slice(1).toLowerCase()
   const name = path.basename(absolute)
   if (format === 'pdf') return { ok: true, text: '', unsupported: true, format, name, path: absolute, size: info.size }
-  if (format === 'docx') {
-    const text = String(extractDocxText(await readFile(absolute)) || '')
-    if (!text.trim()) throw new Error('DOCX 正文为空。')
-    return { ok: true, text: text.slice(0, 200000), format, name, path: absolute, size: info.size }
-  }
-  const text = decodeText(await readFile(absolute))
-  return { ok: true, text: text.slice(0, 200000), format, name, path: absolute, size: info.size }
+  const text = readExternalText(await readFile(absolute), format)
+  return { ok: true, text, format, name, path: absolute, size: info.size }
 }
 
 function externalFormat(name) {
@@ -87,12 +92,8 @@ async function readExternalBuffer(input) {
   if (!buffer.length) throw new Error('文件内容为空。')
   if (buffer.length > EXTERNAL_DOC_LIMIT) throw new Error('文档超过 20 MiB。')
   if (format === 'pdf') return { ok: true, text: '', unsupported: true, format, name, size: buffer.length }
-  if (format === 'docx') {
-    const text = String(extractDocxText(buffer) || '')
-    if (!text.trim()) throw new Error('DOCX 正文为空。')
-    return { ok: true, text: text.slice(0, 200000), format, name, size: buffer.length }
-  }
-  return { ok: true, text: decodeText(buffer).slice(0, 200000), format, name, size: buffer.length }
+  const text = readExternalText(buffer, format)
+  return { ok: true, text, format, name, size: buffer.length }
 }
 
 function within(root, candidate) {

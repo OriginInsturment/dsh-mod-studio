@@ -236,13 +236,29 @@ export function safeResult(r){
     ((r.items?.length||r.flow||r.dataflow||r.hierarchy)&&!(typeof r.designDigest==='string'&&/^[a-f0-9]{64}$/.test(r.designDigest))))throw Error('AI 返回格式无效，请检查文档摘要、来源、状态和预设必需字段。')
   return r
 }
-export async function designDigest(w){
-  const data=JSON.stringify(extractable(w).map(({id,title,content,status})=>[id,title,content,status]))
+export function selectedDesignDocs(w,docIds){
+  if(!Array.isArray(docIds)||!docIds.length||new Set(docIds).size!==docIds.length)
+    throw Error('请勾选有正文的设计文档。')
+  const docs=sourceIndex(w),allowed=new Set(extractable(w))
+  return docIds.map(id=>{
+    const d=docs.get(id)
+    if(!str(id)||!allowed.has(d)||d.referenceOnly||
+       /^>\s*DOCX\/PDF (?:只登记为来源引用|stays as a source reference)/m.test(d.content))
+      throw Error('勾选中有无效文档或仅来源引用，请重新选择。')
+    return d
+  })
+}
+export async function designDigest(w,docIds){
+  const docs=docIds===undefined?extractable(w):selectedDesignDocs(w,docIds)
+  const data=JSON.stringify(docs.map(({id,title,content,status})=>[id,title,content,status]))
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data))
   return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
 }
 export async function assertCurrent(w,batch){
-  if(!w||batch.designDigest!==await designDigest(w))throw Error('设计文档已修改或摘要缺失，请重新提取。')
+  const selected=batch.scope==='selected'&&str(batch.requestId)&&batch.purpose!=='association'&&
+    !batch.flow&&!batch.dataflow&&!batch.hierarchy&&!batch.analysis
+  if(!w||selected&&!Array.isArray(batch.docIds)||batch.designDigest!==await designDigest(w,selected?batch.docIds:undefined))
+    throw Error('设计文档已修改或摘要缺失，请重新提取。')
 }
 export function batches(latest,history){
   const map=new Map()

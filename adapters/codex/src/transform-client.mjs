@@ -61,7 +61,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
   body = replaceOne(body, /h\('button', \{ className: 'ms2-btn', type: 'submit' \}, t\('source.browse'\)\)/g,
     "h('button', { className: 'ms2-btn', type: 'submit' }, t('directory.go'))", 'picker navigate label')
   body = replaceOne(body, /const PROJECT_ACTIONS = new Set\(\[/g,
-    "const PROJECT_ACTIONS = new Set(['review-request','review-inspect','review-state','review-apply','review-recover','review-progress','review-complete','edit-buffer-read','edit-buffer-put','edit-buffer-remove','project-file-list','locale-fill','locale-coverage','sync-inspect','sync-apply','project-file-open','project-design-save','studio-settings','studio-manifest','compile-record', 'cancel-compile', 'project-file-read', 'project-record-read', 'project-record-append', 'pending-summary', 'ui-state', 'delete-character', 'delete-character-preset', 'replace-character', 'delete-card', 'parse-mechanisms', 'mechanism-plan', 'mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', ", 'scoped actions')
+    "const PROJECT_ACTIONS = new Set(['review-recognition','review-request','review-inspect','review-state','review-apply','review-recover','review-progress','review-complete','edit-buffer-read','edit-buffer-put','edit-buffer-remove','project-file-list','locale-fill','locale-coverage','sync-inspect','sync-apply','project-file-open','project-design-save','studio-settings','studio-manifest','compile-record', 'cancel-compile', 'project-file-read', 'project-record-read', 'project-record-append', 'pending-summary', 'ui-state', 'delete-character', 'delete-character-preset', 'replace-character', 'delete-card', 'parse-mechanisms', 'mechanism-plan', 'mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', ", 'scoped actions')
   body = replaceOne(body, /api\('project-settings', settings\)/g,
     "api('project-settings', { ...settings, projectRoot: state.project.root })", 'settings project identity')
   body = replaceOne(body, /return new URL\(\x60api\/mod-studio\/asset\?path=\$\{encodeURIComponent\(clean\)\}\x60, document.baseURI\).href/g,
@@ -194,7 +194,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
   body = replaceOne(body, /if \(!action \|\| CONSOLE_IGNORED_ACTIONS\.has\(action\)\) return/g,
     "if (!action || (level !== 'error' && CONSOLE_IGNORED_ACTIONS.has(action))) return",'include failed background operations')
   body = replaceOne(body, /function appendConsoleLog\(action, level, data\) \{/g,
-    "function logForProject(projectRoot, action, level, data) {\n      if (level === 'success' && ['review-state','compile-record','project-record-read','pending-summary','ui-state','edit-buffer-read'].includes(action)) return",'omit routine reads')
+    "function logForProject(projectRoot, action, level, data) {\n      if (level === 'success' && ['review-recognition','review-state','compile-record','project-record-read','pending-summary','ui-state','edit-buffer-read'].includes(action)) return",'omit routine reads')
   // Keep the revision of the library actually displayed, not a revision
   // from an unrelated read or scan. Queued snapshots retain their own.
   body = replaceOne(body, /let ACTIVE_PROJECT_ROOT = null/g,

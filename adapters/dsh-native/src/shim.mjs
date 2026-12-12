@@ -16,11 +16,24 @@ export class App {
   async sendMessage({ content = [] } = {}) {
     const parts = content.filter(part => part?.type === 'text').map(part => part.text)
     const text = [window.__studioContext, ...parts].filter(Boolean).join('\n\n')
+    const result = await this.openDraft(text)
+    window.__studioContext = ''
+    return result
+  }
+  // The author selected precisely these documents. Never prepend unrelated
+  // chat context or pass this through updateModelContext's rolling buffer.
+  async sendExtraction(text) {
+    const bridge = window.__studioAI
+    if (typeof bridge?.sendExtraction !== 'function') throw Error('DSH 无法确认独立提取草稿，请重新加载创作台。')
+    const result = await bridge.sendExtraction(text)
+    if (result?.accepted !== true || result?.draft !== true || result?.isError) throw Error('DSH 未确认提取草稿，请检查目标对话。')
+    return { isError: false, accepted: true, draft: true }
+  }
+  async openDraft(text) {
     const bridge = window.__studioAI
     if (!bridge || typeof bridge.send !== 'function') throw Error('DSH 原生版未连接到会话，请复制下方内容到对话。')
     const result = await bridge.send(text)
     if (result?.accepted === false) throw Error('DSH 会话未接受草稿，请复制下方内容到对话。')
-    window.__studioContext = ''
     return { isError: false, accepted: true, draft: true }
   }
   async callServerTool(message) {

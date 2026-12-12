@@ -2,8 +2,80 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile, readFile, readdir, rename, symlink, link } from 'node:fs/promises'
 import path from 'node:path'
+import { deflateRawSync } from 'node:zlib'
 import { workflowFixture } from './fixtures.mjs'
 import { createHost } from '../src/host.mjs'
+
+// A compressed Word body entry; its extracted text can exceed its file size.
+function docxWithText(text) {
+  const name = Buffer.from('word/document.xml')
+  const xml = Buffer.from(`<w:document><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`)
+  const body = deflateRawSync(xml)
+  const local = Buffer.alloc(30)
+  local.writeUInt32LE(0x04034b50, 0)
+  local.writeUInt16LE(20, 4)
+  local.writeUInt16LE(8, 8)
+  local.writeUInt32LE(body.length, 18)
+  local.writeUInt32LE(xml.length, 22)
+  local.writeUInt16LE(name.length, 26)
+  const central = Buffer.alloc(46)
+  central.writeUInt32LE(0x02014b50, 0)
+  central.writeUInt16LE(20, 6)
+  central.writeUInt16LE(8, 10)
+  central.writeUInt32LE(body.length, 20)
+  central.writeUInt32LE(xml.length, 24)
+  central.writeUInt16LE(name.length, 28)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(1, 8)
+  end.writeUInt16LE(1, 10)
+  end.writeUInt32LE(central.length + name.length, 12)
+  end.writeUInt32LE(local.length + name.length + body.length, 16)
+  return Buffer.concat([local, name, body, central, name, end])
+}
+
+for (const mode of ['picked path', 'dropped buffer']) {
+  for (const [format, encode] of [['txt', Buffer.from], ['docx', docxWithText]]) {
+    test(`external ${format} import via ${mode} rejects only text longer than 200000`, async () => {
+      const { host, home, project } = await workflowFixture()
+      const name = `design.${format}`
+      const file = path.join(home, name)
+      const loadDocument = async text => {
+        const bytes = encode(text)
+        if (mode === 'dropped buffer') return host.dispatch('import-external-buffer', { name, dataBase64: bytes.toString('base64') })
+        await writeFile(file, bytes)
+        return host.dispatch('read-external-doc', { path: file })
+      }
+      const workspace = { version: 1, items: [], docs: [{ id: 'saved', title: '已保存', text: '保留原文' }] }
+      const target = { projectRoot: project, kind: 'design', name: 'workspace' }
+      assert.equal((await host.dispatch('project-design-save', { ...target, value: workspace })).status, 200)
+
+      const text = '文'.repeat(199999) + '尾'
+      const valid = await loadDocument(text)
+      assert.equal(valid.status, 200)
+      assert.equal(valid.body.text, text)
+      await assert.rejects(loadDocument(text + '超'), /超过\s*200000\s*字符.*分篇/)
+      assert.deepEqual((await host.dispatch('project-record-read', target)).body.value, workspace)
+    })
+  }
+}
+
+test('external PDF import remains reference-only for a picked path and dropped buffer', async () => {
+  const { host, home } = await workflowFixture()
+  const name = 'reference.pdf'
+  const file = path.join(home, name)
+  const bytes = Buffer.from('%PDF-1.7\n' + 'x'.repeat(200001))
+  await writeFile(file, bytes)
+  for (const [action, input] of [
+    ['read-external-doc', { path: file }],
+    ['import-external-buffer', { name, dataBase64: bytes.toString('base64') }],
+  ]) {
+    const result = await host.dispatch(action, input)
+    assert.equal(result.status, 200)
+    assert.equal(result.body.unsupported, true)
+    assert.equal(result.body.text, '')
+  }
+})
 
 for (const excluded of [false,true]) test('recover saved project: '+(excluded?'excluded':'missing'), async()=>{
   const {project,config,load}=await workflowFixture()

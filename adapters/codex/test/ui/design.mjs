@@ -170,7 +170,8 @@ export async function run({frame,page,nav,shot,fixture}){
   assert.ok(!stored.isError,JSON.stringify(stored.content))
   await button('刷新 AI 结果').click()
   await button(/^提取复核 · 2$/).click()
-  await button('确认导入 1 项').waitFor()
+  await frame.locator('.er-footer').getByText('已选 1 项',{exact:true}).waitFor()
+  await button('确认写入内容页').waitFor()
   assert.ok(await frame.getByLabel('勾选冰晶球').isDisabled())
   await shot('doc-review')
   let unlock,entered,delayedRequest
@@ -186,7 +187,7 @@ export async function run({frame,page,nav,shot,fixture}){
   }
   await page.route('**/tool',delayRead)
   try{
-    await button('确认导入 1 项').click()
+    await button('确认写入内容页').click()
     await Promise.race([enteredRead,page.waitForTimeout(8000).then(()=>{throw Error('Expected review submission')})])
     for(const control of [button('文档'),frame.getByLabel('提取批次'),button('清空'),button('查看原文')])
       assert.ok(await control.isDisabled(),'Submitting a review must lock changes and source navigation')

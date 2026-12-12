@@ -2,7 +2,20 @@
 
 在 DeepSeek Harness（DSH）里直接制作《杀戮尖塔 2》Mod：打开真实的 Godot 4.5.1 Mono 工程，用可视化预设编辑卡牌、遗物、能力、药水、事件、附魔与角色，把设计文档解析成可复核的内容，**预览后才写入** C# 与本地化文件。
 
-**1.1.7 · 同一套源码，两个独立安装包。** [DSH 原生版](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.1.7) 使用 TGZ，[Codex 版](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/codex-v1.1.7) 使用插件 ZIP。开发者使用单独的 `creation-studio-1.1.7-…-source.zip`；GitHub 自动生成的 Source code 不是插件安装包。
+**[下载 1.1.9 · DSH 和 Codex 安装包](https://github.com/OriginInsturment/dsh-mod-studio/releases/latest)**。在同一页的 Assets 中按宿主选择，安装一端即可：
+
+| 用途 | 文件 |
+| --- | --- |
+| DSH 原生版 | `dsh-mod-studio-1.1.9.tgz` |
+| Codex 插件 | `dsh-mod-studio-codex-1.1.9.zip` |
+| 开发者共用源码 | `creation-studio-1.1.9-6e166079923b-source.zip` |
+
+GitHub 自动生成的 Source code 不是插件安装包。升级前请保存未完成的表单并备份工程与草稿。
+
+## 1.1.9 更新
+
+- 设计文档右侧按类别列出当前文档的名称，支持展开、收起和点击定位。写作或导入正文时在本地更新目录，不会自动发送给 AI。
+- 点击「AI 提取」后在右栏确认发送。结果返回时自动打开本次物品预览；如果你已继续写作或切换文档，只提示完成。点击「确认写入内容页」才导入，不生成代码。
 
 ## 1.1.7 更新
 
@@ -134,8 +147,8 @@ npm run build:all
 
 ## 版本
 
-- DSH 原生版：`1.1.7`（`v1.1.7`）
-- Codex 适配器：`1.1.7`（`codex-v1.1.7`）
+- DSH 原生版：`1.1.9`（`v1.1.9`）
+- Codex 适配器：`1.1.9`（`codex-v1.1.9`）
 - 旧版独立插件：`1.0.x`（仓库根目录）
 
 历史改动见 [CHANGELOG.md](CHANGELOG.md)，发布包见 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases)。

@@ -1,8 +1,9 @@
 import {useState,useEffect,useRef,useLayoutEffect,useMemo,useReducer} from 'react'
 import {ProtoPage,PI} from './prototype.mjs'
 import {Fragment} from 'react'
-import {currentDesign,assertCurrent,sourceRange,sourceStatus,batchLabel,workspace,serialize,extractable,reviewable,changedRange,canImport,batches,names,categories} from './design-model.mjs'
-import {h,el,box,space,tab,clickable,row,hint,btn,input,select,stamp,record,designRequest,compareSaved,source,sourceWarnings,uid} from './design-ui.mjs'
+import {currentDesign,assertCurrent,sourceRange,sourceStatus,batchLabel,workspace,serialize,extractable,reviewable,changedRange,batches,names,categories} from './design-model.mjs'
+import {h,el,box,space,tab,clickable,row,hint,btn,input,select,stamp,record,compareSaved,source,sourceWarnings,uid} from './design-ui.mjs'
+import {Recognition,useRecognition,interruptRecognition,invalidateRecognition,sameSource} from './recognition.mjs'
 import {ExtractionReview,reviewSession,acceptInspection,acceptReport} from './extraction-review.mjs'
 import {insertTemplate,ruleTemplates,aiTemplates} from './design-templates.mjs'
 import {Code,Entities} from './design-code.mjs'
@@ -479,7 +480,7 @@ function WritingBody({ctx,doc,preview,changed,update,area,positions}){
     input('自由书写设计，或从工具栏插入模板',doc.content,content=>update({content}),{rows:12,ref:area,className:'ed dd-text'+(changed?' changed':'')})
 }
 
-export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,ctx.state.root),onTab,onExtract,onRefresh,onApply}){
+export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,ctx.state.root),onTab,onExtract,onRefresh,onApply,recognition}){
   const [id,pick]=useState(ctx.focus?.id||ctx.view?.id||''),[preview,toggle]=useState(false),[wide,expand]=useState(false)
   const [busy,lock]=useState(false),[remove,confirm]=useState(false),[externalOpen,openExternal]=useState(false),[mechanismOpen,openMechanism]=useState(false)
   const ref=useRef(null)
@@ -489,19 +490,27 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
   const latest=useRef({w,doc})
   latest.current={w,doc}
   useEffect(()=>{if(ctx.view)Object.assign(ctx.view,{id,positions})},[id])
-  const [excluded,exclude]=useState([])
+  const [excluded,exclude]=useState(session.excluded||[])
+  useEffect(()=>{session.excluded=excluded},[excluded])
   const docs=extractable(w).filter(d=>!d.referenceOnly&&!excluded.includes(d.id))
-  const active=currentDesign(w).items
-  const entries=active.filter(i=>i.docId===doc?.id)
+  latest.current.docs=docs
+  useEffect(()=>{recognition?.changeDoc(doc?.id)},[doc?.id])
   const activeIds=new Set(extractable(w).map(d=>d.id))
   const inactive=w.items.filter(i=>!activeIds.has(i.docId))
-  const pending=activeIds.has(doc?.id)?w.items.filter(i=>i.docId===doc.id&&!active.includes(i)):[]
   const [panel,view]=useState('正文')
+  const [composingDoc,freezeOutline]=useState(null)
+  const outline=useRef(null)
+  useLayoutEffect(()=>{
+    if(recognition?.task?.status==='confirm'&&outline.current)outline.current.scrollTop=0
+  },[recognition?.task?.status])
   function locate(i){
-    const range=i&&doc&&sourceRange(doc,i)
+    const range=i&&doc&&i.docId===doc.id&&(i.local
+      ?doc.content.replaceAll('\r\n','\n').slice(i.start,i.end)===i.excerpt&&i
+      :sourceRange(doc,i))
     if(!range){notify('原文已变更或摘录重复，无法唯一定位，请重新提取。');return}
     view('正文')
-    jump(range.start,range.end)
+    jump(range.start,range.end,doc.id)
+    return true
   }
   useEffect(()=>{
     const target=ctx.focus?.id
@@ -510,13 +519,13 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
     if(!wanted){notify('原文已失效，无法定位。');return}
     pick(target)
     if(ctx.focus?.section){
-      const range=sourceRange(wanted,active.find(i=>i.docId===target&&i.id===ctx.focus.section)||{})
+      const range=sourceRange(wanted,currentDesign(w).items.find(i=>i.docId===target&&i.id===ctx.focus.section)||{})
       if(range){view('正文');jump(range.start,range.end)}
       else notify('原文已变更或摘录重复，无法唯一定位，请重新提取。')
     }
   },[ctx.focus?.id,ctx.focus?.section])
   const changed=changedRange(doc?.extracted,doc?.content)
-  const choose=id=>{view('正文');pick(id);toggle(false);confirm(false)}
+  const choose=id=>{interruptRecognition(session);view('正文');pick(id);toggle(false);confirm(false)}
   function add(category,copy=false){
     const id=uid()
     const d={...(copy?doc:{}),id,uid:id,title:copy?doc.title+' 副本':'未命名'+category,category,status:'草稿',content:copy?doc.content:'',updatedAt:new Date().toISOString()}
@@ -552,12 +561,12 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
       notify(result.unsupported?'已刷新引用信息；该格式只登记为来源引用。':'已从源文件刷新正文。')
     }catch(e){notify(e.message)}finally{lock(false)}
   }
-  function jump(start,end){
+  function jump(start,end,targetId){
     toggle(false)
     requestAnimationFrame(()=>{
       const area=ref.current
       if(!area)return
-      if(area.tagName==='TEXTAREA')reveal(area,start,end)
+      if(area.tagName==='TEXTAREA'&&(!targetId||latest.current.doc?.id===targetId))reveal(area,start,end)
     })
   }
   function insert(before,after=''){
@@ -576,8 +585,15 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
   }
   async function extract(ai){
     if(busy||session.loading||session.saving)return
+    if(ai){
+      notify('')
+      expand(false)
+      view('识别')
+      recognition.begin()
+      return
+    }
     lock(true)
-    try{await onExtract(docs,ai)}catch(e){notify(e.message)}finally{lock(false)}
+    try{await onExtract(docs)}catch(e){notify(e.message)}finally{lock(false)}
   }
   function openSource(item){
     if(item&&w.docs.filter(d=>d.id===item.docId).length!==1){notify('原文已失效，无法定位。');return}
@@ -585,24 +601,30 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
     if(!item)return
     choose(item.docId)
     const range=sourceRange(w.docs.find(d=>d.id===item.docId),item)
-    if(range)jump(range.start,range.end)
+    if(range)jump(range.start,range.end,item.docId)
     else notify('原文已变更或摘录重复，无法唯一定位，请重新提取。')
   }
   const {batches,tab:page,active:batchId}=session
   const latestBatch=batches[0]
-  const batch=batches.find(b=>b.id===batchId)||latestBatch
+  const batch=batches.find(b=>b.id===(page==='docs'&&session.nextReview?.id||batchId))||latestBatch
   const newBatch=latestBatch&&batchId&&latestBatch.id!==batchId&&latestBatch.remaining
-  const disabled=session.saving||ctx.busy||busy
+  const ready=session.nextReview&&batches.find(b=>b.id===session.nextReview.id)
+  const disabled=session.saving||ctx.busy||busy||recognition?.task?.status==='sending'
   return h(Fragment,null,
     box('tabs3',tab('文档',()=>onTab('docs'),page==='docs',disabled),
-      tab('提取复核'+(batch?' · '+batch.remaining:''),()=>onTab('review'),page==='review',disabled),
+      tab('提取复核'+(batch?' · '+batch.remaining:''),()=>onTab('review',ready?.id),page==='review',disabled),
       tab('概念参考',()=>onTab('concept'),page==='concept',disabled),
       session.recovery&&page!=='review'&&btn('有待恢复的导入',()=>onTab('review'),false,disabled),
-      newBatch>0&&btn('查看新批次 · '+latestBatch.remaining+' 项',()=>onTab('review',latestBatch.id),false,disabled),
+      !session.recovery&&(ready?btn('提取完成 · 查看物品预览',()=>onTab('review',ready.id),true,disabled):
+        newBatch>0&&btn('查看新批次 · '+latestBatch.remaining+' 项',()=>onTab('review',latestBatch.id),false,disabled)),
       space(),tools),
     page==='docs'&&box('dd-switch',...['目录','正文','识别'].map(t=>btn(t,()=>view(t),t===panel,false,{key:t}))),
     page==='review'?h(ExtractionReview,{ctx,session,onSource:openSource,onRefresh,onApply}):
-    page==='concept'?h(Concept,{ctx,doc,notify}):box('dl dd-docs mode-'+panel+(wide?' wide':''),
+    page==='concept'?h(Concept,{ctx,doc,notify}):h('div',{className:'dl dd-docs mode-'+panel+(wide?' wide':''),
+      onPointerDownCapture:()=>interruptRecognition(session),onKeyDownCapture:()=>interruptRecognition(session),
+      onWheelCapture:()=>interruptRecognition(session),
+      onCompositionStartCapture:()=>{session.composing=true;freezeOutline(doc);interruptRecognition(session)},
+      onCompositionEndCapture:()=>{session.composing=false;freezeOutline(null)}},
       box('lst dd-panel list',box('lh',h('b',null,'文档'),space(),btn('＋ 新建',()=>add('设计'),true,false,{'aria-label':'新建文档'}),btn('引用',()=>openExternal(true),true)),
         ...categories.map(c=>{const list=w.docs.filter(d=>d.category===c);return h(Fragment,{key:c},
           box('fold',c+' · '+(c==='设计'?list.length:'不提取')),
@@ -610,7 +632,7 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
             c==='设计'&&h('input',{type:'checkbox','aria-label':'提取 '+d.title,checked:!excluded.includes(d.id),onClick:e=>e.stopPropagation(),onChange:e=>exclude(e.target.checked?excluded.filter(x=>x!==d.id):[...excluded,d.id])}),
             d.title,c!=='设计'&&h('small',null,c))))}),
         inactive.length>0&&h('details',null,h('summary',null,'失效来源 · '+inactive.length),...inactive.map(i=>h('section',{key:i.id},h('strong',null,i.name),hint(sourceStatus(w,i)),...(i.files||[]).map(path=>btn(path,()=>ctx.navigate('code',{file:path}),false,!ctx.state.designFiles?.some(f=>f.path===path),{key:path}))))),
-        box('bar2',!docs.length&&hint(extractable(w).length?'请勾选要提取的设计文档。':'请先在设计分类下写入正文，才能提取条目。'),btn('AI 提取',()=>extract(true),true,!docs.length||busy),btn('规则解析',()=>extract(false),false,!docs.length||busy),btn('机制解析',()=>openMechanism(true),false,!docs.length||busy))),
+        box('bar2',!docs.length&&hint(extractable(w).length?'请勾选要提取的设计文档。':'请先在设计分类下写入正文，才能提取条目。'),btn('AI 提取',()=>extract(true),true,!docs.length||disabled||recognition?.task?.status==='confirm'),btn('规则解析',()=>extract(false),false,!docs.length||disabled),btn('机制解析',()=>openMechanism(true),false,!docs.length||disabled))),
       !doc?box('pv dd-panel paper dd-blank',h('h3',null,'在这里写设计'),hint('新建文档后可以自由书写，也可以在同一篇里插入多种模板。')):
       box('pv dd-panel paper',box('edh',input('文档标题',doc.title,title=>update({title}),{className:'ttl dd-title'}),
         select('分类',doc.category,categories,category=>update({category})),select('状态',doc.status,['草稿','定稿'],status=>update({status})),space(),doc.updatedAt&&hint(stamp(doc.updatedAt)+' 修改'),btn(preview?'编辑':'预览',()=>toggle(!preview))),
@@ -621,12 +643,14 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
             ...[['规则解析 / AI 提取',ruleTemplates],['仅 AI 提取',aiTemplates]].map(([label,kinds])=>h('optgroup',{key:label,label},kinds.map(k=>h('option',{key:k,value:k},k))))),tab(wide?'⇔ 展开识别栏':'⇔ 收起识别栏',()=>expand(!wide))),
         h(WritingBody,{key:doc.id+':'+preview,ctx,doc,preview,changed,update,area:ref,positions}),
         box('edf',hint(doc.content.length+' 字'),doc.sourcePath&&hint('外部引用：'+doc.sourcePath),doc.referenceOnly&&hint('仅来源引用，不参与提取'),doc.external&&btn('刷新引用',refreshReference,false,busy),space(),hint(doc.category==='设计'?'在 ### 后填写名称，空白字段可删':'此分类不参与提取'),btn('复制文档',()=>add(doc.category,true)),btn(remove?'确认删除':'删除',()=>{if(!remove)return confirm(true);save({...w,docs:w.docs.filter(d=>d!==doc)});choose('')}),remove&&btn('取消',()=>confirm(false)))),
-      box('ol dd-panel outline',box('lh',h('b',null,'AI 识别'),space(),w.extractedAt&&hint('上次提取 '+stamp(w.extractedAt))),
-        !wide&&h(Fragment,null,!entries.length&&!pending.length&&hint('尚无识别条目'),
-          sourceWarnings(w,pending,()=>{view('正文');toggle(false);notify('已打开来源文档，摘录无法唯一定位，请核对原文。')}),
-          changed&&box('stale','本文档在提取后改过，重新提取后才会更新。',btn('定位修改 · 第 '+changed.line+' 行',()=>jump(changed.start,changed.end))),
-          ...entries.map(i=>h('div',{className:'oi',key:i.id,...clickable(()=>locate(i))},i.name,h('small',{className:'sp2 '+(canImport(i)?'gen':'man')},names[i.kind]))),
-          entries.length>0&&hint('点击条目跳到正文对应段落。')))),externalOpen&&h(ExternalDocDialog,{ctx,onCreate:addExternal,onClose:()=>openExternal(false)}),mechanismOpen&&h(MechanismDialog,{ctx,docs,items:w.items,onSave:next=>save({...w,items:next.items}),onClose:()=>openMechanism(false),notify}))
+      h('div',{className:'ol dd-panel outline',ref:outline},box('lh',h('b',null,'AI 识别'),space()),
+        !wide&&h(Fragment,null,
+          h(Recognition,{doc,w,docs,session,composingDoc,task:recognition?.task,busy:disabled||session.loading,
+            onLocate:locate,onOpen:id=>onTab('review',id),onRetry:()=>extract(true),
+            onConfirm:()=>recognition.submit(docs,()=>docs.length===latest.current.docs.length&&docs.every((d,i)=>sameSource(d,latest.current.docs[i]))),
+            onCancel:recognition?.cancel,onPause:recognition?.pause,onResume:recognition?.resume})))),
+    externalOpen&&h(ExternalDocDialog,{ctx,onCreate:addExternal,onClose:()=>openExternal(false)}),
+    mechanismOpen&&h(MechanismDialog,{ctx,docs,items:w.items,onSave:next=>save({...w,items:next.items}),onClose:()=>openMechanism(false),notify}))
 }
 
 export function DesignPage(ctx){
@@ -669,6 +693,7 @@ function DesignSession({ctx}){
   useEffect(()=>ctx.beforeProjectChange?.('design',flushDesign),[root])
   function save(value){
     if(!current()||session.saving)return Promise.resolve()
+    invalidateRecognition(session,value)
     if(status==='保存失败')notify('')
     set(value)
     session.w=value
@@ -696,7 +721,7 @@ function DesignSession({ctx}){
     await ctx.beforeChange?.()
     if(!current())throw Error('工程已切换。')
   }
-  async function inspect({batchId,docIds,targets,sources,sourceFocus}){
+  async function inspect({batchId,docIds,targets,sources,sourceFocus,auto,enter}){
     if(!current()||session.saving)return
     const ticket=++inspection.current
     const sourceWorkspace=session.w
@@ -706,39 +731,42 @@ function DesignSession({ctx}){
     try{
       await prepare(!!docIds)
       if(!current()||ticket!==inspection.current)return
+      if(auto&&!auto())return
       if(sourceWorkspace!==session.w)throw Error('文档已修改，请重新核对。')
       const slot=session.slots.get(batchId)
       const chosen=targets||slot?.targets||{}
       const before=version.current
-      const result=await api('review-inspect',docIds?{docIds}:{batchId,targets:chosen,sources:sources??slot?.sources??[]})
+      const result=await api('review-inspect',docIds?{docIds}:{batchId,targets:chosen,sources:sources??slot?.sources??[],
+        ...(auto?{autoRequestId:session.ai.requestId}:{})})
       await assertCurrent(session.w,result.batch)
       if(!current()||ticket!==inspection.current)return
+      if(auto&&(!auto()||result.batch.requestId!==session.ai?.requestId))return
       if(before!==version.current||batchId&&batchId!==result.batch.id)throw Error('复核内容已变更，请刷新。')
       acceptInspection(session,result,chosen,sourceFocus)
       session.stale=false
-      if(docIds){
+      if(docIds||auto||enter){
         session.tab='review'
+        session.nextReview=null
         session.report=null
         session.log=false
-        await refresh(true)
+        if(docIds)await refresh(true)
       }
-    }catch(e){if(current()&&ticket===inspection.current)notify(e.message)}
+      return true
+    }catch(e){
+      if(current()&&ticket===inspection.current){
+        if(session.nextReview?.id===batchId)session.nextReview=null
+        notify(e.message)
+        return false
+      }
+    }
     finally{if(current()&&ticket===inspection.current){session.loading=false;draw()}}
   }
-  async function extract(docs,ai){
-    const docIds=docs.map(d=>d.id)
-    if(!docIds.length||session.loading||session.saving||!current())return
+  const recognition=useRecognition({ctx,editor,session,current,prepare,api,draw,inspect})
+  async function extract(docs){
+    if(!docs.length||session.loading||session.saving||!current())return
     notify('')
-    if(!ai)return inspect({docIds})
-    session.loading=true
-    draw()
-    try{
-      await prepare(true)
-      if(session.w!==w)throw Error('设计文档已修改，请重新提取。')
-      const request=await api('review-request',{docIds})
-      if(!current()||session.w!==w)return
-      await designRequest(ctx,w,'提取设计，返回 items 数组。机制注明 subtype，生成牌 generated=true，预设候选使用 candidate 字段，注明 files、mechanisms、rules。kind 可取 '+Object.keys(names).join('、'),docs.map(({id,title,content})=>({id,title,content})),request)
-    }finally{if(current()){session.loading=false;draw()}}
+    session.nextReview=null
+    await inspect({docIds:docs.map(d=>d.id)})
   }
   async function refresh(silent=false,reinspect=false){
     const token=++generation.current
@@ -752,6 +780,8 @@ function DesignSession({ctx}){
       offer(options[0]||null)
       if(state){
         Object.assign(session,{batches:state.batches,pending:state.pending,history:state.history,recovery:state.recovery})
+        if(await recognition.read())return
+        if(!current()||token!==generation.current)return
         const selected=state.batches.find(b=>b.id===session.active)||state.batches[0]
         if(!silent)notify(state.batches.length||options.length?'':'还没有可用的 AI 结果。')
         if(reinspect&&session.tab==='review'&&selected&&!state.recovery&&!session.saving)await inspect({batchId:selected.id})
@@ -760,8 +790,17 @@ function DesignSession({ctx}){
   }
   function changeTab(page,id){
     if(session.saving||ctx.busy)return
+    interruptRecognition(session)
+    if(page==='review'&&id&&!session.recovery){
+      notify('')
+      inspect({batchId:id,enter:true})
+      return
+    }
+    inspection.current++
+    session.loading=false
     session.tab=page
     notify('')
+    if(page==='review')session.nextReview=null
     if(id){session.report=null;session.log=false}
     draw()
     const batchId=id||session.active||session.batches[0]?.id
@@ -817,14 +856,14 @@ function DesignSession({ctx}){
     }).catch(e=>{if(live&&current())notify(e.message)})
     const check=()=>{if(current()&&!session.saving&&!session.loading)refresh(true)}
     if(editor)window.addEventListener('focus',check)
-    return ()=>{live=false;alive.current=false;generation.current++;inspection.current++;window.removeEventListener('focus',check)}
+    return ()=>{live=false;alive.current=false;interruptRecognition(session);session.composing=false;generation.current++;inspection.current++;window.removeEventListener('focus',check)}
   },[root])
   const title={design:'设计文档',analysis:'AI 分析',code:'代码结构',ancients:'先古',monsters:'怪物',orbs:'充能球'}[ctx.tab]
   const subtitle=analysis?'记录实测问题，选择交给 AI 的资料；在控制台排查当前工程的操作和编译错误。':editor?'在这里写设计：AI 从中提取机制和预设，你复核后导入。':kindsText(ctx.tab)
   const tools=h('fieldset',{className:'dd-tools',disabled:!!(session.saving||ctx.busy)},hint(status),status==='保存失败'&&btn('重试保存',()=>save(pending.current)),
     history.length>1&&select('AI 结果批次',result?.id||'',history.map(r=>r.id),id=>{offer(history.find(r=>r.id===id));showLinks(null)},(_,index)=>batchLabel(history[index],index)),
     btn('刷新 AI 结果',()=>refresh(false,true),false,session.loading||session.saving))
-  const props={ctx,w,save,notify,session,result,history,tools,refreshAI:()=>refresh(true),onApply:apply,onTab:changeTab,onExtract:extract,
+  const props={ctx,w,save,notify,session,recognition,result,history,tools,refreshAI:()=>refresh(true),onApply:apply,onTab:changeTab,onExtract:extract,
     onRefresh:payload=>payload?inspect(payload):refresh(false,true)}
   return h(ProtoPage,{page:editor||association?'doc':code?'code':analysis?'ai':'list',wrap:!code||!!association,className:'dd-page dd-work'},
     !code&&!editor&&h('section',{className:'hero studio-heading'},h('h2',null,title),h('p',null,subtitle)),

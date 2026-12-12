@@ -52,13 +52,15 @@ export async function saveDesign(current,args) {
   return {saved:true}
 }
 
-export async function receiveAI(root,args) {
+export async function receiveAI(root,args,request) {
   const batch=args.batch
   bounded(batch)
   design.safeResult(batch)
-  if(batch.items?.length||batch.flow||batch.dataflow||batch.hierarchy){
+  if(request||batch.items?.length||batch.flow||batch.dataflow||batch.hierarchy){
     const workspace=await readRecord(root,'design','workspace')||{docs:[]}
-    await design.assertCurrent(workspace,batch)
+    // Only the host's saved request can narrow validation. Never accept a
+    // scope or a list of document IDs supplied in an AI handback.
+    await design.assertCurrent(workspace,request||{designDigest:batch.designDigest})
   }
   const history=await readRecord(root,'design','ai-history')
   const legacy=history?null:await readRecord(root,'design','ai-results')

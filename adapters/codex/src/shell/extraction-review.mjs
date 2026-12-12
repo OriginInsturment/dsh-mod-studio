@@ -302,7 +302,7 @@ function Detail({row,session,slot,onRefresh,onSource,ctx,refresh}){
 
 function Footer({summary,slot,onApply,disabled,clearFilters}){
   const {count,keep,pending,outside,decisions}=summary
-  const title=keep&&!count?'确认保留 '+keep+' 项':'确认导入 '+count+' 项'
+  const title=keep&&!count?'确认保留 '+keep+' 项':'确认写入内容页'
   return box('er-row er-footer',
     h('b',null,'已选 '+count+' 项'),hint('待补全 '+pending+' 项'),
     keep>0&&h('span',null,(count?'同时记录保留 ':'待确认保留 ')+keep+' 项'),
@@ -330,7 +330,7 @@ export function ExtractionReview({ctx,session,onSource,onApply,onRefresh}){
   const recover=session.recovery&&box('er-row er-recovery',hint('上次导入未完成。请先恢复，避免重复导入。'),
     btn('恢复上次导入',()=>onApply('review-recover',{confirm:true}),true,busy))
   if(session.log||session.report)return panel(recover,reportView(ctx,session,onSource,refresh))
-  const controls=box('er-row er-top',h('h3',null,'提取复核'),
+  const controls=box('er-row er-top',h('h3',null,'物品预览'),
     session.batches.length>0&&picker('提取批次',session.active||session.batches[0].id,
       session.batches.map(b=>[b.id,'第 '+b.seq+' 批 · '+(b.source==='ai'?'AI 提取':'规则解析')+' · '+b.count+' 项 · '+stamp(b.createdAt)]),
       batchId=>onRefresh({batchId}),busy),

@@ -18,10 +18,34 @@ window.__ModuleLoader__.load({
    try{panelWindow.document.documentElement.dataset.theme=themeScheme()}catch{}
   }
   // 把「交给 AI」的文本放进当前 DSH 工作区的新对话草稿；不代用户发送。
-  function openAIDraft(text){
+  async function openAIDraft(text){
    const ui=clientCtx&&clientCtx.get('uiWorkspace')
    if(!ui||typeof ui.startSession!=='function')throw Error('DSH 会话服务不可用，请复制内容到对话。')
-   ui.startSession(undefined,{prompt:text,whenDraftExists:'append'})
+   const result=await ui.startSession(undefined,{prompt:text,whenDraftExists:'append'})
+   if(result===false||result?.accepted===false)throw Error('DSH 会话未接受草稿。')
+   return {accepted:true,draft:true}
+  }
+  // startSession 无回执。提取仅在宿主保留的空白会话内初始化，不拼接草稿或附件。
+  async function openExtractionDraft(text){
+   const ui=clientCtx?.get('uiWorkspace'), sessions=clientCtx?.get('sessions')
+   const input=clientCtx?.get('conversation')?.input
+   if(typeof ui?.openWorkspace!=='function'||typeof sessions?.binding!=='function'||typeof input?.requestDraftInitialization!=='function')
+    throw Error('DSH 无法安全创建提取草稿，请检查会话服务。')
+   const items=clientCtx.get('workspaces')?.list?.getSnapshot()?.items
+   const byId=sessions.list?.getSnapshot()?.byId
+   const targets=!Array.isArray(items)?[]:items.length===1?items:items.filter(workspace=>
+    workspace.sessionIds?.some(id=>byId?.[id]?.retainedBy?.mainView>0))
+   if(targets.length!==1||!targets[0]?.workspaceId)
+    throw Error('无法确定 DSH 工作区，请先打开目标工作区中的对话再重试。')
+   let result
+   await ui.openWorkspace(targets[0].workspaceId,sessionId=>{
+    const binding=sessionId&&sessions.binding(sessionId)
+    if(!binding||binding.sessionId!==sessionId)throw Error('DSH 会话未就绪，无法创建提取草稿。')
+    result=input.requestDraftInitialization(binding,{prompt:text,whenDraftExists:'keep'})
+   })
+   if(result==='preserved')throw Error('DSH 已有草稿或附件，已保留原内容。请先处理原草稿再重试。')
+   if(result===undefined)throw Error('DSH 未确认草稿，可能已切换对话或导航中断，请检查后重试。')
+   if(result!=='applied')throw Error('DSH 未接受提取草稿，请在会话就绪后重试。')
    return {accepted:true,draft:true}
   }
   function mount(window){
@@ -36,7 +60,7 @@ window.__ModuleLoader__.load({
      panelWindow=w
      w.__studioLocale=document.documentElement.lang||navigator.language||'zh-CN'
      w.__studioTheme=themeScheme()
-     w.__studioAI={send:text=>openAIDraft(String(text||''))}
+     w.__studioAI={send:text=>openAIDraft(String(text||'')),sendExtraction:openExtractionDraft}
      if(w.document.getElementById('studio')&&!w.__nativeMounted){w.__nativeMounted=true;mount(w);syncTheme()}
     }}))
   }

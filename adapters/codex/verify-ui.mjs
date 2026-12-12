@@ -34,7 +34,7 @@ const hostSource = [
   "const frame = document.getElementById('app')",
   "const bridge = new AppBridge(null, {name:'Studio verification host',version:'1.0.0'}, {serverTools:{},updateModelContext:{},message:{}}, {hostContext:{locale:'zh-CN',theme:'dark',displayMode:'fullscreen'}})",
   "bridge.oncalltool = async params => { const response = await fetch('/tool', {method:'POST',headers:{'content-type':'application/json','x-studio-test':" + JSON.stringify(token) + "},body:JSON.stringify(params)}); return response.json() }",
-  "window.canRejectAttachments=true;bridge.onupdatemodelcontext = async params => {if(window.rejectAttachment&&params.content?.some(x=>x.type==='image'))throw Error('模拟拒收附件');window.lastContext=params;return {}}",
+  "window.canRejectAttachments=true;bridge.onupdatemodelcontext = async params => {if(window.rejectExtraction&&params.content?.[0]?.text?.includes('requestId='))throw Error('模拟拒收提取');if(window.rejectAttachment&&params.content?.some(x=>x.type==='image'))throw Error('模拟拒收附件');window.lastContext=params;return {}}",
   "bridge.onmessage = async params => {window.messages=(window.messages||0)+1;return {}}",
   "bridge.oninitialized = () => { window.studioReady=true; bridge.sendToolInput({arguments:{}}); bridge.sendToolResult({content:[],structuredContent:{ready:true}}) }",
   "await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))",
@@ -207,13 +207,11 @@ try {
   await shot('design-wide')
   for(let i=1;i<=2;i++){
     await btn('AI 提取').click()
-    const transfer=frame.getByRole('dialog')
-    await transfer.getByRole('button',{name:'确认发送'}).click()
-    await transfer.getByText('已发送到宿主聊天。',{exact:true}).waitFor()
-    await transfer.getByRole('button',{name:'复制',exact:true}).click()
-    if(!await transfer.getByRole('button',{name:'确认发送'}).isDisabled())throw Error('Duplicate AI send')
+    const outline=frame.locator('.dd-docs .outline')
+    if(await frame.getByRole('dialog').count())throw Error('AI extraction must not open the generic handoff dialog')
+    await outline.getByRole('button',{name:'确认发送'}).evaluate(b=>{b.click();b.click()})
+    await outline.getByText('等待 AI 识别结果',{exact:true}).waitFor()
     if(!await page.evaluate(i=>window.messages===i&&window.lastContext.content[0].text.includes('designDigest='),i))throw Error('Wrong test bridge context')
-    await transfer.getByRole('button',{name:'关闭',exact:true}).last().click()
   }
   const nav=name=>frame.locator('.ms2-nav').getByRole('button',{name,exact:true}).click()
   const smallChecks=[]
@@ -478,7 +476,7 @@ try {
   await frame.locator('.cs-recent').filter({hasText:externalProject}).waitFor()
   await shot('recent')
   if (errors.length) throw new Error(errors.join('\n'))
-  const report = { passed: true, bridge: 'official AppBridge + real stdio MCP', uiResource, smallChecks,checks: ['manual relic timing requires explicit selection','card faces without duplicate captions','relic startup, multi-trigger filter and flavor','non-card library labels, targets and amount','keyword versus tooltip-only references and source filter','two simulated AI messages and copy guard','manifest re-scan with unsaved edits','design edit and reload','six content libraries and editors','AI transfer cancellation','preview and confirmed temporary write','Git setup and release status','design-only types and terms','22 narrow layouts','short start scroll','wide design canvas','character pools and equipment details','narrow character page','start choices','empty project checklist','ten content tiles and grouped navigation','migration cancellation and settings record','empty verification state','simulated stale compile and delayed creation guards','recent after clear','knowledge links and contrast','external source directory navigation and mount', 'source picker purpose reaches real MCP', 'external project directory picker with drives', 'external project and model share state', 'new project dialog', 'host dark/light theme changes', 'resolved DSH card backgrounds', '440px header size and document overflow', 'wide/narrow render'], errors }
+  const report = { passed: true, bridge: 'official AppBridge + real stdio MCP', uiResource, smallChecks,checks: ['manual relic timing requires explicit selection','card faces without duplicate captions','relic startup, multi-trigger filter and flavor','non-card library labels, targets and amount','keyword versus tooltip-only references and source filter','two inline AI requests with double-submit guard','manifest re-scan with unsaved edits','design edit and reload','six content libraries and editors','AI transfer cancellation','preview and confirmed temporary write','Git setup and release status','design-only types and terms','22 narrow layouts','short start scroll','wide design canvas','character pools and equipment details','narrow character page','start choices','empty project checklist','ten content tiles and grouped navigation','migration cancellation and settings record','empty verification state','simulated stale compile and delayed creation guards','recent after clear','knowledge links and contrast','external source directory navigation and mount', 'source picker purpose reaches real MCP', 'external project directory picker with drives', 'external project and model share state', 'new project dialog', 'host dark/light theme changes', 'resolved DSH card backgrounds', '440px header size and document overflow', 'wide/narrow render'], errors }
   report.viewportChecks = viewportChecks
   await writeFile(path.join(artifacts, 'ui-report.json'), JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report))

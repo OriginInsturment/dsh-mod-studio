@@ -1,0 +1,25 @@
+:root[data-theme="light"] .dd-page .dd-docs .tbar,
+:root[data-theme="light"] .dd-page .dd-docs .di:hover {background:var(--panel2)}
+:root[data-theme="light"] .dd-page .dd-docs .di.on {background:color-mix(in srgb,var(--ac) 12%,var(--panel));color:var(--tx)}
+:root[data-theme="light"] .dd-page .dd-docs .tbar b {color:var(--tx)}
+:root[data-theme="light"] .dd-page .dd-docs .tbar b:hover {background:var(--panel)}
+@scope (.dd-page[data-proto] .dd-docs .outline) {
+ .dd-ai-task{display:grid;gap:9px;padding:12px 14px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.55;background:var(--panel)}
+ .dd-ai-task .btn{justify-content:center}
+ .dd-ai-task small{font-size:12px;color:var(--mu)}
+ .dd-ai-documents{display:grid;gap:4px;max-height:160px;overflow:auto;color:var(--tx)}
+ .dd-ai-documents>div{border-radius:6px;background:var(--panel2);padding:4px 8px}
+ .dd-ai-actions{display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap}
+ .dd-ai-group+.dd-ai-group{border-top:1px solid var(--line)}
+ .dd-ai-group{padding:4px 7px}
+ .dd-ai-group button{display:flex;align-items:center;gap:8px;width:100%;min-height:33px;text-align:left;border:none;line-height:1.45;white-space:normal;overflow-wrap:anywhere;border-radius:7px;appearance:none;background:transparent;cursor:pointer;font-family:inherit}
+ .dd-ai-toggle{color:var(--tx);font-size:13px;padding:6px 8px;min-height:36px}
+ .dd-ai-toggle i{width:7px;height:7px;flex:none;border:solid var(--mu);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+ .dd-ai-toggle[aria-expanded=true] i{transform:rotate(45deg);margin-bottom:3px}
+ .dd-ai-toggle span{margin-left:auto;min-width:24px;padding:2px 7px;text-align:center;border-radius:10px;color:var(--mu);background:var(--panel2);font-size:12px;font-variant-numeric:tabular-nums}
+ .dd-ai-group .dd-ai-name{padding:6px 8px 6px 24px;color:var(--tx);font-size:13px;font-weight:400}
+ .dd-ai-group .dd-ai-name:before{content:'';width:4px;height:4px;background:var(--mu);border-radius:50%;flex:none}
+ .dd-ai-group button:hover{background:var(--panel2)}
+ .dd-ai-group .dd-ai-name[aria-current]{color:var(--ac2);background:color-mix(in srgb,var(--ac) 12%,transparent)}
+ .dd-ai-group .dd-ai-name[aria-current]:before{background:currentColor}
+}

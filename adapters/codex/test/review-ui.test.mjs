@@ -38,7 +38,7 @@ test('review: filter keeps hidden decisions, unresolved conflicts cannot be chec
   slot.query='晨光'
   assert.match(panel(session),/筛选外 [1-9]/)
   clearReview(slot)
-  assert.match(panel(session),/disabled="">确认导入 0 项/)
+  assert.match(panel(session),/物品预览.*已选 0 项.*disabled="">确认写入内容页/s)
   chooseReview(slot,'1',{mode:'old'})
   assert.match(panel(session),/待确认保留.*确认保留 1 项/s)
   assert.deepEqual(reviewSummary(slot).decisions.map(x=>x.id),['1'])
@@ -102,7 +102,7 @@ test('review: finished pending item is still filterable, recovery disables confi
   slot.filter='pending'
   assert.ok(reviewSummary(slot).visible.some(x=>x.id===row.id&&x.destinationUid==='uid'&&!x.selected))
   session.recovery=true
-  assert.match(panel(session),/恢复上次导入.*去补全.*disabled="">确认导入/s)
+  assert.match(panel(session),/恢复上次导入.*去补全.*disabled="">确认写入内容页/s)
 })
 
 test('review: source selection replaces only its own group; reinspect, focus and require a fresh check',async()=>{
@@ -141,7 +141,7 @@ test('review: UI locked while commit is delayed, returned pending destination co
     session.saving=false
     return refresh.promise
   })
-  assert.match(panel(session),/<fieldset[^>]*disabled.*清空.*查看原文.*确认导入/s)
+  assert.match(panel(session),/<fieldset[^>]*disabled.*清空.*查看原文.*确认写入内容页/s)
   commit.resolve({pending:[{id:'u1'}],history:[report],report})
   await commit.promise
   assert.match(panel(session),/导入结果.*打开条目/s)

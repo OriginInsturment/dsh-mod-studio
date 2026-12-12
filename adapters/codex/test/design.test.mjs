@@ -135,7 +135,7 @@ test('design UI: templates, read-only source, conflict choices and all six route
   slot.focus='b'
   const review=render(h(ExtractionReview,{ctx,session}))
   assert.match(review,/多个来源指向同一目标/)
-  assert.match(review,/确认导入 0 项/)
+  assert.match(review,/已选 0 项.*确认写入内容页/s)
   assert.match(review,/不进卡池/)
   assert.match(render(h(Code,props)),/去机制解析.*直接浏览文件/s)
   assert.match(render(h(Code,props)),/class="bar".*id="code".*class="col dd-panel mechanisms".*class="file on".*Example.cs.*class="col viewer/s)
