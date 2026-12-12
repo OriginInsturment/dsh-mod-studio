@@ -26,10 +26,16 @@ export async function compareSaved(ctx,w,batch){
     if(ctx.isCurrentProject?.()===false)throw Error('工程已切换。')
   })
 }
-export async function designRequest(ctx,w,task,payload){
+export async function designRequest(ctx,w,task,payload,extraction){
   try{
     const digest=await designDigest(w)
     await compareSaved(ctx,w,{designDigest:digest})
+    if(extraction){
+      if(!extraction.requestId||digest!==extraction.designDigest)throw Error('提取请求已过期，请重新提取。')
+      task+='。在 batch 中原样回传 requestId='+extraction.requestId+'。只提取附带文档中的条目，摘录应覆盖本条标题和所有引用的字段。预设类条目即便缺项也请给出 candidate:{kind,name,ready:false,fields,preset:{}}，kind 和 name 与条目相同。candidate.fields 使用英文键和原文明确给出的原值（如 className、type、cost、effect、upgrade），缺项留空，不得补默认值；不完整时 status 用缺数值或待确认。完整时按下述可生成预设要求提供。'
+    }else if(Array.isArray(payload)||payload.mechanisms){
+      task+='。如返回关联建议，请在 batch 中注明 purpose="association"，仅保留已有设计的原 id、名称和来源，并列明 files；不得以关联建议新增或替换预设'
+    }
     task+='。excerpt 必须是可在指定文档定位的原文，并包含条目名称；原文使用别名时，另用 aliases 字符串数组列出该条目的真实别名，不得借用其他条目的摘录'
     request(ctx,task+'。在 batch 原样回传 designDigest='+digest+'。items 每项必须带字符串 id、docId、name、kind、excerpt、正整数 line 和 status（可生成预设、部分生成、人工实现、缺数值、待确认）。可生成预设还需 candidate 包含与条目一致的 kind 和 name、ready=true、完整 fields 及 preset.className。仅在原文有依据时附 details。先古可含 acts、visits、pools:[{name,weight,relics:string[],drawRule}]、dialogues:[{group,character,lines}]。怪物可含 tiers:[{name,hp,damage,hits,intent}]、moves:[{name,next}]、encounters:[{act,others}]，条目 rules 仅用明确关联的规则 ID。规则可含 appliesTo、values、mechanismIds。充能球可含 passive:{timing,effect,value,focus}、evoke:{effect,value,focus}、channels:[{name,kind,count}]、randomPool。缺少依据的值留空，不猜测。',payload)
   }catch(e){ctx.setError(e.message)}

@@ -146,42 +146,57 @@ export async function run({frame,page,nav,shot,fixture}){
   await work.getByText('失效来源 · 1',{exact:true}).click()
   await text('已失效').waitFor()
   await shot('doc-writing')
+  await frame.getByLabel('AI 结果批次').waitFor()
   assert.deepEqual(await frame.getByLabel('AI 结果批次').locator('option').allTextContents(),['12-10 03:40 · 3 项','批次 2 · 2 项'])
   await frame.getByLabel('AI 结果批次').selectOption('obsolete')
-  await button('复核结果').click()
-  await work.locator('.dd-check input').first().check()
-  await button(/^保存 1 条设计 · 其中 0 条可导入预设$/).click()
-  await frame.locator('.dd-message').filter({hasText:'重新提取'}).waitFor()
-  await button('返回写作').click()
+  await button('查看建议').click()
+  await work.getByText('历史识别结果 · 只读',{exact:true}).waitFor()
+  assert.equal(await work.getByRole('checkbox').count(),0)
+  await button('返回').click()
   await frame.getByLabel('AI 结果批次').selectOption('trial')
-  await button('复核结果').click()
-  await work.getByText(/同名待选择/).waitFor()
-  await work.getByText('冰晶球 · 来源待核对',{exact:true}).waitFor()
-  assert.equal(await work.locator('.dd-check input:checked').count(),0)
-  assert.equal(await work.locator('.dd-check input').count(),2)
-  await button('勾选无冲突项').click()
-  assert.equal(await work.locator('.dd-check input:checked').count(),0)
-  await work.locator('.dd-check input').first().check()
-  await work.locator('.dd-check input').last().check()
-  assert.equal(await work.locator('.dd-check input:checked').count(),1)
+  await button('查看建议').click()
+  await work.getByText(/冰晶球/).first().waitFor()
+  assert.equal(await work.getByRole('checkbox').count(),0)
+  await button('返回').click()
+  // A verified extraction can be reviewed without reclassifying a prior
+  // graph or unscoped items as a new, writable batch.
+  const request=await design.call('review-request',{docIds:['main']})
+  const trial=(await design.call('project-record-read',{kind:'design',name:'ai-history'})).value.batches[0]
+  const batch={id:'verified',designDigest:request.designDigest,requestId:request.requestId,items:[trial.items[0],trial.items[2]]}
+  const handback={action:'ai-result',projectRoot:design.root,batch}
+  const proof=await design.client.callTool({name:'mod_studio',arguments:handback})
+  assert.ok(proof.structuredContent?.data?.token,JSON.stringify(proof.content))
+  const stored=await design.client.callTool({name:'mod_studio_write',arguments:{...handback,write:true,token:proof.structuredContent.data.token}})
+  assert.ok(!stored.isError,JSON.stringify(stored.content))
+  await button('刷新 AI 结果').click()
+  await button(/^提取复核 · 2$/).click()
+  await button('确认导入 1 项').waitFor()
+  assert.ok(await frame.getByLabel('勾选冰晶球').isDisabled())
   await shot('doc-review')
-  let unlock,entered
+  let unlock,entered,delayedRequest
   const enteredRead=new Promise(resolve=>entered=resolve),hold=new Promise(resolve=>unlock=resolve)
   const delayRead=async route=>{
     const a=route.request().postDataJSON()?.arguments
-    if(a?.action==='project-record-read'&&a.payload?.name==='workspace'){entered();await hold}
+    if(a?.action==='review-apply'){
+      delayedRequest=hold.then(()=>route.continue())
+      entered()
+      return delayedRequest
+    }
     return route.continue()
   }
   await page.route('**/tool',delayRead)
-  await button(/^保存 1 条设计 · 其中 0 条可导入预设$/).click()
-  await enteredRead
-  const guarded=await button('回原文').isDisabled()&&await frame.getByLabel('AI 结果批次').isDisabled()
-  unlock()
-  await body.waitFor()
-  await page.unroute('**/tool',delayRead)
-  assert.ok(guarded,'Saving a review must lock source return and batch selection')
+  try{
+    await button('确认导入 1 项').click()
+    await Promise.race([enteredRead,page.waitForTimeout(8000).then(()=>{throw Error('Expected review submission')})])
+    for(const control of [button('文档'),frame.getByLabel('提取批次'),button('清空'),button('查看原文')])
+      assert.ok(await control.isDisabled(),'Submitting a review must lock changes and source navigation')
+  }finally{
+    unlock()
+    try{await delayedRequest}finally{await page.unroute('**/tool',delayRead)}
+  }
+  await button('继续复核').waitFor()
   assert.equal((await read(design.call)).items.filter(i=>i.kind==='mechanism').length,1)
-  assert.equal((await read(design.call)).items.some(i=>i.id==='wrong'),false)
+  assert.equal((await read(design.call)).items.some(i=>i.name==='冰晶球'),false)
   await nav('code')
   await button('流程图').click()
   await work.getByText(/预览 AI 流程图/).click()
@@ -342,7 +357,7 @@ async function writingLayout({page,nav,fixture,body,button,work,shot}){
   await page.reload()
   await page.waitForFunction(()=>window.studioReady)
   await nav('design')
-  await button('复核结果').waitFor()
+  await button(/^提取复核/).waitFor()
   const layout=()=>work.evaluate(el=>{
     const rect=s=>el.querySelector(s).getBoundingClientRect()
     const main=el.getBoundingClientRect()
@@ -369,8 +384,8 @@ async function writingLayout({page,nav,fixture,body,button,work,shot}){
     await work.locator('.di').filter({hasText:'晨光机制'}).click()
     assert.deepEqual(await position(),before)
   }
-  await button('复核结果').click()
-  await button('回原文').click()
+  await button(/^提取复核/).click()
+  await button('去写文档').click()
   await body.waitFor()
   assert.deepEqual(await layout(),[0,0,true,true,true,true,true])
   await page.setViewportSize({width:1200,height:1000})

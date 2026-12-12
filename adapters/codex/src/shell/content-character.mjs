@@ -5,6 +5,7 @@ import {changeStarter} from './content-model.mjs'
 import {characterDesign,characterFiles,characterLanguages} from './character-links.mjs'
 import {workspace} from './design-model.mjs'
 import {ProtoPage,PI} from './prototype.mjs'
+import {PendingEntries} from './review-pending.mjs'
 
 const action=(label,onClick,cls='',attrs={})=>h('button',{type:'button',className:'btn sm '+cls,onClick,...attrs},label)
 function Starters({ctx,hero,rows,kind,editable}){
@@ -37,6 +38,13 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
  const {hero,code,draft,stats,pools,differences}=view
  const [loaded,set]=useState({})
  const {root,project}=ctx.state
+ const destination=useRef(null)
+ const target=!ctx.focus?.pendingId&&ctx.focus?.id
+ const marker=uid=>uid&&uid===target?{ref:destination,tabIndex:-1,'data-character-uid':uid}:{}
+ useEffect(()=>{
+   destination.current?.focus({preventScroll:true})
+   destination.current?.scrollIntoView({block:'nearest'})
+ },[target])
  const evidence=loaded.root===root&&loaded.project===project?loaded:{}
  useEffect(()=>{
    let live=true
@@ -81,12 +89,13 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
    setConfirmReplace(false)
    return '已替换 '+(result?.file||hero.className)+'；原文件备份在 '+(result?.backup||'.modstudio/backups')
  })
- if(!hero)return h(ProtoPage,{page:'character',className:'cs-character'},h('div',{className:'emp ms2-charEmpty'},
+ const pendingEntries=h(PendingEntries,{ctx:{...ctx,designDocs:evidence.w?.docs??ctx.designDocs},kind:'character'})
+ if(!hero)return h(ProtoPage,{page:'character',className:'cs-character'},pendingEntries,h('div',{className:'emp ms2-charEmpty'},
     h('div',{className:'ms2-emptyIcon'},h(PI,{name:'user',size:40})),
     h('h2',null,'这个 Mod 没有自定义角色'),
     h('p',null,'不做角色也可以：给原版角色加内容、做公共卡牌和遗物、只做机制或功能都行。需要时再新建角色。'),
     h('div',{className:'ms2-actionsRow'},create,detect),
-    (props.characters||[]).length>0&&h('div',{className:'ms2-actionsRow ms2-charPresetRow'},...props.characters.map(c=>action(c.title||c.className,()=>switchTo(c.className),'',{key:c.uid})))))
+    (props.characters||[]).length>0&&h('div',{className:'ms2-actionsRow ms2-charPresetRow'},...props.characters.map(c=>action(c.title||c.className,()=>switchTo(c.className),'',{key:c.uid,...marker(c.uid),tabIndex:0})))))
  // The active preset is edited above; the list only offers the other saved ones.
  const others=(props.characters||[]).filter(c=>!draft||c.uid!==draft.uid)
  const identity={...hero,file:code?.file,localizationKey:code?.localizationKey||hero.localizationKey}
@@ -106,7 +115,8 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
    (props.characters||[]).find(x=>x.className===name)?.title||project.characters?.find(x=>x.className===name)?.title||name))
  return h(ProtoPage,{page:'character',className:'cs-character'},
    h('div',{className:'sw ct-switch'},...selectors,action('＋ 新建角色',onCreate,'new-hero')),
-   h('section',{className:'chero ms2-charHero'},
+   pendingEntries,
+   h('section',{className:'chero ms2-charHero',...marker(draft?.uid)},
     h('div',{className:'por ms2-charHeroPortrait'},h(PI,{name:'user'}),code?.image&&h('img',{src:ctx.contentTools.assetUrl(code.image),alt:'',onError:e=>e.currentTarget.hidden=true})),
     h('div',{className:'cb'},h('h2',null,hero.title||hero.className,charChanged&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'})),h('code',null,hero.className),
       h('div',{className:'tg3'},h('span',{className:'pill2 rel'},draft&&code?'预设与代码已关联':draft?'仅预设':'仅代码'),
@@ -154,7 +164,7 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
        expanded&&code&&h('div',{className:'ds2 ms2-charCollections'},h('h5',null,'代码中的起始配置'),
         ...['startingCardCounts','startingRelicCounts'].map(k=>h('p',{key:k},(code[k]||[]).map(x=>x.name+' ×'+x.count).join('、')||'—'))),
        others.length>0&&h('div',{className:'ds2 cs-charSaved'},h('h5',null,'其他已保存预设',h('span',{className:'sp'}),h('small',null,others.length)),
-        others.map(c=>h('div',{className:'lk2',key:c.uid},
+        others.map(c=>h('div',{className:'lk2',key:c.uid,...marker(c.uid)},
           h('span',{className:'cs-charSavedName'},c.title||c.className,h('code',null,c.className)),
           // A preset is reachable from the tabs unless another preset took its class name.
           (props.characters||[]).find(x=>x.className===c.className)!==c&&action('载入',()=>props.onLoad(c)),

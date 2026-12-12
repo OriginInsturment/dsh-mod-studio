@@ -1,8 +1,9 @@
-import {useState,useEffect,useRef,useLayoutEffect,useMemo} from 'react'
+import {useState,useEffect,useRef,useLayoutEffect,useMemo,useReducer} from 'react'
 import {ProtoPage,PI} from './prototype.mjs'
 import {Fragment} from 'react'
-import {currentDesign,sourceRange,sourceStatus,batchLabel,workspace,serialize,extractable,groups,reviewable,changedRange,mergeItems,fromRules,canImport,batches,designDigest,names,categories} from './design-model.mjs'
+import {currentDesign,assertCurrent,sourceRange,sourceStatus,batchLabel,workspace,serialize,extractable,reviewable,changedRange,canImport,batches,names,categories} from './design-model.mjs'
 import {h,el,box,space,tab,clickable,row,hint,btn,input,select,stamp,record,designRequest,compareSaved,source,sourceWarnings,uid} from './design-ui.mjs'
+import {ExtractionReview,reviewSession,acceptInspection,acceptReport} from './extraction-review.mjs'
 import {insertTemplate,ruleTemplates,aiTemplates} from './design-templates.mjs'
 import {Code,Entities} from './design-code.mjs'
 import {Analysis} from './design-analysis.mjs'
@@ -11,58 +12,39 @@ import {GraphExplorer} from './design-network.mjs'
 import {logicGraph} from './design-logic-graph.mjs'
 
 
-function differences(list){
-  if(list.length<2)return null
-  const rows=list.map(i=>({'原文':i.excerpt,'状态':i.status,'生成牌':i.generated?'是':'否','分类':i.subtype,'关联文件':i.files,'细节':i.details,...i.candidate?.fields,'预设':i.candidate?.preset}))
-  const fields=[...new Set(rows.flatMap(Object.keys))].filter(key=>new Set(rows.map(r=>JSON.stringify(r[key]))).size>1)
-  return fields.length?box('dd-diff',...rows.map((r,n)=>h('section',{key:n},h('strong',null,'候选 '+(n+1)+' · 差异'),
-    ...fields.map(k=>h('div',{key:k},k+'：'+(r[k]==null?'未提供':typeof r[k]==='object'?JSON.stringify(r[k]):String(r[k]))))))):hint('候选内容相同，请核对来源。')
-}
-
-export function Review({ctx,w,save,batch,close,notify}) {
+// Unbound legacy results are read-only. AI associations can only add verified
+// paths to an existing, source-matched design; they never import a preset.
+export function AssociationReview({ctx,w,save,batch,close,notify}){
   const [selection,set]=useState([]),[busy,lock]=useState(false)
-  const [resolve,replace]=useState({})
-  const candidatesFor=i=>w.items.filter(old=>old.kind===i.kind&&old.name===i.name&&old.docId!==i.docId)
-  const eligible=reviewable(w,batch.items||[])
-  const buckets=groups(eligible)
-  const selected=eligible.filter(i=>selection.includes(i.id))
-  const undecided=selected.some(i=>candidatesFor(i).length&&!resolve[i.id])
+  const files=new Set((ctx.state.designFiles||[]).map(f=>f.path))
+  const valid=reviewable(w,batch.items||[])
+  const sources=currentDesign(w).items
+  const links=new Map()
+  if(batch.purpose==='association'&&!batch.requestId){
+    for(const item of valid){
+      const existing=sources.find(x=>x.id===item.id&&x.kind===item.kind&&x.docId===item.docId&&x.name===item.name)
+      const paths=item.files?.filter(path=>files.has(path)&&!existing?.files?.includes(path))
+      if(existing&&paths?.length)links.set(item.id,paths)
+    }
+  }
   async function apply(){
     if(busy||ctx.busy)return
     lock(true);ctx.setBusy?.(true)
     try{
       await compareSaved(ctx,w,batch)
-      const items=mergeItems(w.items,selected,Object.fromEntries(Object.entries(resolve).filter(([,v])=>v!=='new')))
-      const candidates=selected.filter(canImport).map(i=>i.candidate)
-      const result=candidates.length?await ctx.importDesignPresets(candidates):null
-      await save({...w,items,lastBatch:batch.id,extractedAt:new Date().toISOString(),
-        docs:w.docs.map(d=>selected.some(i=>i.docId===d.id)?{...d,extracted:d.content}:d)})
-      notify('已保存 '+selected.length+' 项识别结果，导入 '+(result?.imported?.length||0)+' 项预设，跳过 '+(result?.skipped?.length||0)+' 项。')
-      close()
+      const items=w.items.map(i=>selection.includes(i.id)&&links.has(i.id)?{...i,files:[...new Set([...(i.files||[]),...links.get(i.id)])]}:i)
+      await save({...w,items,lastBatch:batch.id})
+      if(ctx.isCurrentProject?.()!==false){notify('已保存文件关联。');close()}
     }catch(e){notify(e.message)}finally{lock(false);ctx.setBusy?.(false)}
   }
-  return box('rv',
-    box('pvh',h('b',null,'提取结果 · 待你复核'),h('span',null,'来自 '+new Set(eligible.map(i=>i.docId)).size+' 个文档'),space(),btn('返回写作',close,false,busy)),
-    box('rg','同名条目只能选一项。仅导入勾选项，缺少字段的条目只保存识别结果。'),
-    eligible.length!==batch.items.length&&sourceWarnings(w,batch.items,i=>{if(!busy){close();ctx.navigate('design',{id:i.docId})}},busy),
-    !buckets.length&&hint('未识别到可用条目，可继续写作或交给 AI 提取。'),
-    ...buckets.map(list=>h(Fragment,{key:list[0].id},
-      list.length>1&&box('rg',list[0].name+' · 同名待选择'),
-      differences(list),
-      ...list.map((i,n)=>h('div',{key:i.id,className:'rr dd-check'},
-        h('input',{type:'checkbox','aria-label':i.name+' · '+source(w,i),disabled:busy,checked:selection.includes(i.id),
-          onChange:e=>set([...selection.filter(id=>!list.some(x=>x.id===id)),...(e.target.checked?[i.id]:[])])}),
-        h('div',null,h('b',null,list.length>1?'候选 '+(n+1)+' · ':'',i.name,h('span',{className:'sub2'},i.subtype||names[i.kind])),
-          h('small',null,i.excerpt||i.candidate?.effectSummary?.join('；')),i.generated&&hint('生成牌，仅保存设计，不进卡池'),
-          i.files?.length>0&&hint(i.files.join('、')),
-          i.candidate&&h('details',null,h('summary',null,'预设详情'),h('pre',null,JSON.stringify(i.candidate,null,2)))),
-        h('span',{className:'src'},source(w,i)),
-        h('span',{className:'sp2 '+(list.length>1?'bad':canImport(i)?'gen':'man')},i.status||'待确认'),
-        candidatesFor(i).length>0&&box('cf',h('select',{'aria-label':'同名处理 · '+i.name,value:resolve[i.id]||'',disabled:busy,onChange:e=>replace({...resolve,[i.id]:e.target.value})},
-          h('option',{value:''},'请选择同名条目的处理方式'),h('option',{value:'new'},'保留原条目，另存为新设计'),
-          ...candidatesFor(i).map(old=>h('option',{key:old.id,value:old.id},'替换 '+source(w,old)+' · '+old.id)))))))),
-    box('bar2',btn('勾选无冲突项',()=>set(buckets.filter(a=>a.length===1).map(a=>a[0].id)),false,busy),
-      btn('保存 '+selected.length+' 条设计 · 其中 '+selected.filter(canImport).length+' 条可导入预设',apply,true,busy||undecided||!selection.length)))
+  return box('rv',box('pvh',h('b',null,links.size?'文件关联建议':'历史识别结果 · 只读'),space(),btn('返回',close,false,busy)),
+    !links.size&&box('rg','没有可核对的新增文件关联。需要导入内容时，请从设计文档重新提取。'),
+    sourceWarnings(w,batch.items),
+    ...valid.map(i=>h('div',{key:i.id,className:'rr dd-check'},
+      links.has(i.id)&&h('input',{type:'checkbox','aria-label':i.name,checked:selection.includes(i.id),disabled:busy,
+        onChange:e=>set(e.target.checked?[...selection,i.id]:selection.filter(id=>id!==i.id))}),
+      h('div',null,h('b',null,i.name),hint(i.excerpt),hint((links.get(i.id)||i.files||[]).join('、'))),hint(source(w,i)))),
+    links.size>0&&box('bar2',btn('保存所选关联',apply,true,busy||!selection.some(id=>links.has(id)))))
 }
 
 function briefMeta(concept){
@@ -497,8 +479,8 @@ function WritingBody({ctx,doc,preview,changed,update,area,positions}){
     input('自由书写设计，或从工具栏插入模板',doc.content,content=>update({content}),{rows:12,ref:area,className:'ed dd-text'+(changed?' changed':'')})
 }
 
-export function Editor({ctx,w,save,notify,setBatch,tools}){
-  const [id,pick]=useState(ctx.focus?.id||ctx.view?.id||''),[preview,toggle]=useState(false),[wide,expand]=useState(false),[concept,show]=useState(false)
+export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,ctx.state.root),onTab,onExtract,onRefresh,onApply}){
+  const [id,pick]=useState(ctx.focus?.id||ctx.view?.id||''),[preview,toggle]=useState(false),[wide,expand]=useState(false)
   const [busy,lock]=useState(false),[remove,confirm]=useState(false),[externalOpen,openExternal]=useState(false),[mechanismOpen,openMechanism]=useState(false)
   const ref=useRef(null)
   const positions=useRef(ctx.view?.positions||new Map()).current
@@ -508,7 +490,7 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
   latest.current={w,doc}
   useEffect(()=>{if(ctx.view)Object.assign(ctx.view,{id,positions})},[id])
   const [excluded,exclude]=useState([])
-  const docs=extractable(w).filter(d=>!excluded.includes(d.id))
+  const docs=extractable(w).filter(d=>!d.referenceOnly&&!excluded.includes(d.id))
   const active=currentDesign(w).items
   const entries=active.filter(i=>i.docId===doc?.id)
   const activeIds=new Set(extractable(w).map(d=>d.id))
@@ -592,21 +574,35 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
     update({content:text})
     jump(caret,caret)
   }
-  async function parse(){
+  async function extract(ai){
+    if(busy||session.loading||session.saving)return
     lock(true)
-    try{
-      const items=[]
-      for(const d of docs){
-        const r=await ctx.api('parse-design',{projectRoot:ctx.state.root,text:d.content})
-        items.push(...fromRules(d,r.candidates||[]))
-      }
-      setBatch({id:uid(),items,designDigest:await designDigest(w)})
-    }catch(e){notify(e.message)}finally{lock(false)}
+    try{await onExtract(docs,ai)}catch(e){notify(e.message)}finally{lock(false)}
   }
+  function openSource(item){
+    if(item&&w.docs.filter(d=>d.id===item.docId).length!==1){notify('原文已失效，无法定位。');return}
+    onTab('docs')
+    if(!item)return
+    choose(item.docId)
+    const range=sourceRange(w.docs.find(d=>d.id===item.docId),item)
+    if(range)jump(range.start,range.end)
+    else notify('原文已变更或摘录重复，无法唯一定位，请重新提取。')
+  }
+  const {batches,tab:page,active:batchId}=session
+  const latestBatch=batches[0]
+  const batch=batches.find(b=>b.id===batchId)||latestBatch
+  const newBatch=latestBatch&&batchId&&latestBatch.id!==batchId&&latestBatch.remaining
+  const disabled=session.saving||ctx.busy||busy
   return h(Fragment,null,
-    box('tabs3',tab('文档',()=>show(false),!concept),tab('概念参考',()=>show(true),concept),space(),tools),
-    !concept&&box('dd-switch',...['目录','正文','识别'].map(t=>btn(t,()=>view(t),t===panel,false,{key:t}))),
-    concept?h(Concept,{ctx,doc,notify}):box('dl dd-docs mode-'+panel+(wide?' wide':''),
+    box('tabs3',tab('文档',()=>onTab('docs'),page==='docs',disabled),
+      tab('提取复核'+(batch?' · '+batch.remaining:''),()=>onTab('review'),page==='review',disabled),
+      tab('概念参考',()=>onTab('concept'),page==='concept',disabled),
+      session.recovery&&page!=='review'&&btn('有待恢复的导入',()=>onTab('review'),false,disabled),
+      newBatch>0&&btn('查看新批次 · '+latestBatch.remaining+' 项',()=>onTab('review',latestBatch.id),false,disabled),
+      space(),tools),
+    page==='docs'&&box('dd-switch',...['目录','正文','识别'].map(t=>btn(t,()=>view(t),t===panel,false,{key:t}))),
+    page==='review'?h(ExtractionReview,{ctx,session,onSource:openSource,onRefresh,onApply}):
+    page==='concept'?h(Concept,{ctx,doc,notify}):box('dl dd-docs mode-'+panel+(wide?' wide':''),
       box('lst dd-panel list',box('lh',h('b',null,'文档'),space(),btn('＋ 新建',()=>add('设计'),true,false,{'aria-label':'新建文档'}),btn('引用',()=>openExternal(true),true)),
         ...categories.map(c=>{const list=w.docs.filter(d=>d.category===c);return h(Fragment,{key:c},
           box('fold',c+' · '+(c==='设计'?list.length:'不提取')),
@@ -614,7 +610,7 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
             c==='设计'&&h('input',{type:'checkbox','aria-label':'提取 '+d.title,checked:!excluded.includes(d.id),onClick:e=>e.stopPropagation(),onChange:e=>exclude(e.target.checked?excluded.filter(x=>x!==d.id):[...excluded,d.id])}),
             d.title,c!=='设计'&&h('small',null,c))))}),
         inactive.length>0&&h('details',null,h('summary',null,'失效来源 · '+inactive.length),...inactive.map(i=>h('section',{key:i.id},h('strong',null,i.name),hint(sourceStatus(w,i)),...(i.files||[]).map(path=>btn(path,()=>ctx.navigate('code',{file:path}),false,!ctx.state.designFiles?.some(f=>f.path===path),{key:path}))))),
-        box('bar2',!docs.length&&hint(extractable(w).length?'请勾选要提取的设计文档。':'请先在设计分类下写入正文，才能提取条目。'),btn('AI 提取',()=>designRequest(ctx,w,'提取设计，返回 items 数组，每项含 id、docId、line、name、kind、excerpt、status。名称须能在原文摘录中定位，简称须提供原文中的确切别名 aliases，禁止借用其他条目的摘录。机制注明 subtype，生成牌 generated=true，预设候选使用 candidate 字段，注明 files、mechanisms、rules。kind 可取 '+Object.keys(names).join('、'),docs.map(({id,title,content})=>({id,title,content}))),true,!docs.length||busy),btn('规则解析',parse,false,!docs.length||busy),btn('机制解析',()=>openMechanism(true),false,!docs.length||busy))),
+        box('bar2',!docs.length&&hint(extractable(w).length?'请勾选要提取的设计文档。':'请先在设计分类下写入正文，才能提取条目。'),btn('AI 提取',()=>extract(true),true,!docs.length||busy),btn('规则解析',()=>extract(false),false,!docs.length||busy),btn('机制解析',()=>openMechanism(true),false,!docs.length||busy))),
       !doc?box('pv dd-panel paper dd-blank',h('h3',null,'在这里写设计'),hint('新建文档后可以自由书写，也可以在同一篇里插入多种模板。')):
       box('pv dd-panel paper',box('edh',input('文档标题',doc.title,title=>update({title}),{className:'ttl dd-title'}),
         select('分类',doc.category,categories,category=>update({category})),select('状态',doc.status,['草稿','定稿'],status=>update({status})),space(),doc.updatedAt&&hint(stamp(doc.updatedAt)+' 修改'),btn(preview?'编辑':'预览',()=>toggle(!preview))),
@@ -638,74 +634,205 @@ export function DesignPage(ctx){
 }
 function DesignSession({ctx}){
   const root=ctx.state.root
-  const [w,set]=useState(null),[message,notify]=useState(''),[status,mark]=useState(''),[batch,setBatch]=useState(null),[result,offer]=useState(null)
-  const pending=useRef(null),alive=useRef(true),revision=useRef(0)
-  const [history,setHistory]=useState([])
-  const inFlight=useRef(null),generation=useRef(0)
-  const props={ctx,w,save,notify,setBatch,result,offer,history,refreshAI:()=>refresh(true)}
+  const editor=ctx.tab==='design',analysis=ctx.tab==='analysis',code=ctx.tab==='code'
+  const [session]=useState(()=>{
+    const session=reviewSession(ctx.view,root)
+    session.loading=false
+    session.saving=false
+    session.stale=true
+    if(ctx.focus?.id&&ctx.focus!==session.opened){
+      if(editor)session.tab='docs'
+      if(code&&ctx.view)Object.assign(ctx.view,{id:ctx.focus.id,network:'',flow:false,collapsed:false,all:false,query:''})
+      session.opened=ctx.focus
+    }
+    return session
+  })
+  const [w,set]=useState(null),[message,notify]=useState(''),[status,mark]=useState('')
+  const [history,setHistory]=useState([]),[result,offer]=useState(null),[association,showLinks]=useState(null)
+  const [,draw]=useReducer(n=>n+1,0)
+  const pending=useRef(null),alive=useRef(true),version=useRef(0),revision=useRef(null),legacy=useRef(false)
+  const inFlight=useRef(null),generation=useRef(0),inspection=useRef(0)
   const current=()=>alive.current&&ctx.isCurrentProject?.()!==false
+  const api=(action,payload={})=>ctx.api(action,{projectRoot:root,...payload})
   function publish(state,label){
     if(!current())return
     mark(label)
     ctx.publishSave?.('design',state)
   }
-  useEffect(()=>ctx.beforeProjectChange?.('design',async()=>{
+  async function flushDesign(){
     while(pending.current){
       const active=inFlight.current
       await active
       if(pending.current&&active===inFlight.current)throw Error('设计文档保存失败，请重试保存。')
     }
-  }),[root])
+  }
+  useEffect(()=>ctx.beforeProjectChange?.('design',flushDesign),[root])
   function save(value){
-    if(!current())return Promise.resolve()
+    if(!current()||session.saving)return Promise.resolve()
     if(status==='保存失败')notify('')
     set(value)
+    session.w=value
+    session.stale=true
     publish('saving','正在保存…')
-    const rev=++revision.current
+    const rev=++version.current
     pending.current=value
-    const promise=serialize(root,'workspace',()=>revision.current!==rev?undefined:ctx.api('project-design-save',{projectRoot:root,kind:'design',name:'workspace',value}))
+    const promise=serialize(root,'workspace',async()=>{
+      if(version.current!==rev)return
+      if(ctx.isCurrentProject?.()===false)throw Error('工程已切换。')
+      const updated=await api('project-design-save',{kind:'design',name:'workspace',value,revision:revision.current})
+      revision.current=updated.revision
+      legacy.current=false
+    })
     inFlight.current=promise
-    promise.then(()=>{if(alive.current&&revision.current===rev){pending.current=null;publish('saved','已自动保存')}},e=>{
-      if(alive.current&&revision.current===rev){publish('error','保存失败');notify(e.message)}
-
+    promise.then(()=>{if(current()&&version.current===rev){pending.current=null;publish('saved','已自动保存')}},e=>{
+      if(current()&&version.current===rev){publish('error','保存失败');notify(e.message)}
     })
     return promise
   }
-  async function refresh(silent=false){
+  async function prepare(firstSave=false){
+    await flushDesign()
+    if(!current())throw Error('工程已切换。')
+    if(firstSave&&legacy.current)await save(session.w)
+    await ctx.beforeChange?.()
+    if(!current())throw Error('工程已切换。')
+  }
+  async function inspect({batchId,docIds,targets,sources,sourceFocus}){
+    if(!current()||session.saving)return
+    const ticket=++inspection.current
+    const sourceWorkspace=session.w
+    session.loading=true
+    session.stale=true
+    draw()
+    try{
+      await prepare(!!docIds)
+      if(!current()||ticket!==inspection.current)return
+      if(sourceWorkspace!==session.w)throw Error('文档已修改，请重新核对。')
+      const slot=session.slots.get(batchId)
+      const chosen=targets||slot?.targets||{}
+      const before=version.current
+      const result=await api('review-inspect',docIds?{docIds}:{batchId,targets:chosen,sources:sources??slot?.sources??[]})
+      await assertCurrent(session.w,result.batch)
+      if(!current()||ticket!==inspection.current)return
+      if(before!==version.current||batchId&&batchId!==result.batch.id)throw Error('复核内容已变更，请刷新。')
+      acceptInspection(session,result,chosen,sourceFocus)
+      session.stale=false
+      if(docIds){
+        session.tab='review'
+        session.report=null
+        session.log=false
+        await refresh(true)
+      }
+    }catch(e){if(current()&&ticket===inspection.current)notify(e.message)}
+    finally{if(current()&&ticket===inspection.current){session.loading=false;draw()}}
+  }
+  async function extract(docs,ai){
+    const docIds=docs.map(d=>d.id)
+    if(!docIds.length||session.loading||session.saving||!current())return
+    notify('')
+    if(!ai)return inspect({docIds})
+    session.loading=true
+    draw()
+    try{
+      await prepare(true)
+      if(session.w!==w)throw Error('设计文档已修改，请重新提取。')
+      const request=await api('review-request',{docIds})
+      if(!current()||session.w!==w)return
+      await designRequest(ctx,w,'提取设计，返回 items 数组。机制注明 subtype，生成牌 generated=true，预设候选使用 candidate 字段，注明 files、mechanisms、rules。kind 可取 '+Object.keys(names).join('、'),docs.map(({id,title,content})=>({id,title,content})),request)
+    }finally{if(current()){session.loading=false;draw()}}
+  }
+  async function refresh(silent=false,reinspect=false){
     const token=++generation.current
     try{
-      const [value,archive]=await Promise.all(['ai-results','ai-history'].map(key=>record(ctx.api,root,key)))
+      const [value,archive,state]=await Promise.all([record(ctx.api,root,'ai-results'),record(ctx.api,root,'ai-history'),editor?api('review-state'):null])
       if(!current()||token!==generation.current)return
-      const options=batches(value,archive)
-      setHistory(options);offer(options[0]||null)
-      if(!silent)notify(options.length?'':'还没有可用的 AI 结果。')
+      // Flow, analysis and link suggestions stay in their own tools. Only the
+      // host's verified extraction index may provide entries for the review tab.
+      const options=batches(value,archive).filter(x=>!x.requestId)
+      setHistory(options)
+      offer(options[0]||null)
+      if(state){
+        Object.assign(session,{batches:state.batches,pending:state.pending,history:state.history,recovery:state.recovery})
+        const selected=state.batches.find(b=>b.id===session.active)||state.batches[0]
+        if(!silent)notify(state.batches.length||options.length?'':'还没有可用的 AI 结果。')
+        if(reinspect&&session.tab==='review'&&selected&&!state.recovery&&!session.saving)await inspect({batchId:selected.id})
+      }else if(!silent)notify(options.length?'':'还没有可用的 AI 结果。')
     }catch(e){if(current()&&token===generation.current)notify(e.message)}
+  }
+  function changeTab(page,id){
+    if(session.saving||ctx.busy)return
+    session.tab=page
+    notify('')
+    if(id){session.report=null;session.log=false}
+    draw()
+    const batchId=id||session.active||session.batches[0]?.id
+    if(page==='review'&&batchId&&!session.recovery)inspect({batchId})
+  }
+  async function apply(action,payload){
+    if(!current()||session.loading||session.saving||ctx.busy||action==='review-apply'&&(session.stale||session.recovery))return
+    if(action==='review-apply'){
+      const slot=session.slots.get(session.active)
+      if(!slot||payload.token!==slot.token)return
+      const selected=new Set(payload.decisions.map(x=>x.id))
+      const dirty=slot.rows.find(r=>selected.has(r.id)&&r.targetUid&&ctx.reviewWarnings?.has(JSON.stringify(['pending',root,r.kind,r.targetUid])))
+      if(dirty){notify('「'+dirty.name+'」有未保存的补填内容，请先在'+names[dirty.kind]+'页保存进度，再返回复核。');return}
+    }
+    session.saving=true
+    session.stale=true
+    generation.current++
+    notify('')
+    draw()
+    try{
+      await flushDesign()
+      if(!current())return
+      const result=await ctx.commitReview(action,payload)
+      if(!current())return
+      acceptReport(session,result)
+      if(result.workspace){
+        session.w=workspace(result.workspace)
+        set(session.w)
+        revision.current=result.revision
+        legacy.current=false
+        publish('saved','已保存')
+      }
+    }catch(e){if(current())notify(e.message)}
+    finally{
+      if(current()){
+        session.saving=false
+        await refresh(true,true)
+        if(current())draw()
+      }
+    }
   }
   useEffect(()=>{
     let live=true
     alive.current=true
     ctx.publishSave?.('design','idle')
-    serialize(root,'workspace',()=>record(ctx.api,root,'workspace')).then(value=>{
-      if(!live)return
-      const initial=workspace(value,ctx.drafts.design)
-      set(initial)
-      if(!value&&initial.docs.length)save(initial)
-    }).catch(e=>{if(live)notify(e.message)})
-    refresh(true)
-    return ()=>{live=false;alive.current=false}
+    serialize(root,'workspace',()=>api('project-record-read',{kind:'design',name:'workspace'})).then(data=>{
+      if(!live||!current())return
+      revision.current=data.revision
+      legacy.current=data.value==null
+      session.w=workspace(data.value,ctx.drafts.design)
+      set(session.w)
+      refresh(true,true)
+    }).catch(e=>{if(live&&current())notify(e.message)})
+    const check=()=>{if(current()&&!session.saving&&!session.loading)refresh(true)}
+    if(editor)window.addEventListener('focus',check)
+    return ()=>{live=false;alive.current=false;generation.current++;inspection.current++;window.removeEventListener('focus',check)}
   },[root])
-  const editor=ctx.tab==='design',analysis=ctx.tab==='analysis',code=ctx.tab==='code'
-  useEffect(()=>{setBatch(null);notify('')},[ctx.tab])
   const title={design:'设计文档',analysis:'AI 分析',code:'代码结构',ancients:'先古',monsters:'怪物',orbs:'充能球'}[ctx.tab]
   const subtitle=analysis?'记录实测问题，选择交给 AI 的资料；在控制台排查当前工程的操作和编译错误。':editor?'在这里写设计：AI 从中提取机制和预设，你复核后导入。':kindsText(ctx.tab)
-  const tools=box('dd-tools',hint(status),status==='保存失败'&&btn('重试保存',()=>save(pending.current)),history.length>1&&select('AI 结果批次',result?.id||'',history.map(r=>r.id),id=>{offer(history.find(r=>r.id===id));setBatch(null)},(_,index)=>batchLabel(history[index],index)),btn('刷新 AI 结果',()=>refresh()))
-  return h(ProtoPage,{page:editor||batch?'doc':code?'code':analysis?'ai':'list',wrap:!code||!!batch,className:'dd-page dd-work'},
-    (!code||batch)&&(!editor||batch)&&h('section',{className:'hero studio-heading'},h('h2',null,batch?'设计文档':title),!batch&&h('p',null,subtitle)),
-    !analysis&&(!code||batch)&&(!editor||batch)&&tools,
+  const tools=h('fieldset',{className:'dd-tools',disabled:!!(session.saving||ctx.busy)},hint(status),status==='保存失败'&&btn('重试保存',()=>save(pending.current)),
+    history.length>1&&select('AI 结果批次',result?.id||'',history.map(r=>r.id),id=>{offer(history.find(r=>r.id===id));showLinks(null)},(_,index)=>batchLabel(history[index],index)),
+    btn('刷新 AI 结果',()=>refresh(false,true),false,session.loading||session.saving))
+  const props={ctx,w,save,notify,session,result,history,tools,refreshAI:()=>refresh(true),onApply:apply,onTab:changeTab,onExtract:extract,
+    onRefresh:payload=>payload?inspect(payload):refresh(false,true)}
+  return h(ProtoPage,{page:editor||association?'doc':code?'code':analysis?'ai':'list',wrap:!code||!!association,className:'dd-page dd-work'},
+    !code&&!editor&&h('section',{className:'hero studio-heading'},h('h2',null,title),h('p',null,subtitle)),
+    !analysis&&!code&&!editor&&tools,
     message&&h('div',{role:'status',className:'dd-message'},message),
-    analysis?h(Analysis,{...props,tools,w:w?currentDesign(w):null,loading:!message}):!w?!message&&hint('正在读取工程记录…'):h(Fragment,null,
-      !batch&&!analysis&&result?.items&&result.id!==w.lastBatch&&row(hint('收到 '+result.items.length+' 项 AI 识别或关联建议'),btn('复核结果',()=>setBatch(result),true)),
-      batch?h(Review,{...props,batch,close:()=>setBatch(null)}):h(editor?Editor:code?Code:Entities,{...props,tools,key:ctx.tab})))
+    analysis?h(Analysis,{...props,w:w?currentDesign(w):null,loading:!message}):!w?!message&&hint('正在读取工程记录…'):h(Fragment,null,
+      !association&&(!editor||session.tab==='docs')&&result?.items&&result.id!==w.lastBatch&&row(hint(result.purpose==='association'?'收到文件关联建议':'历史 AI 识别结果 · 只读'),btn('查看建议',()=>showLinks(result),true)),
+      association?h(AssociationReview,{...props,batch:association,close:()=>showLinks(null)}):h(editor?Editor:code?Code:Entities,{...props,key:ctx.tab})))
 }
 function kindsText(tab){
   return {monsters:'分为两部分：适用于所有怪物的规则，和具体的怪物设计。',ancients:'游戏里的先古之民：出现条件、选项池、对话。',orbs:'被动、激发和数值。'}[tab]+'由手写代码实现，这里不提供预设表单。'

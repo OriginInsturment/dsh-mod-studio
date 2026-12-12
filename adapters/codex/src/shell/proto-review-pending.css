@@ -1,0 +1,41 @@
+/* Content-page review entries are not library tiles or pre-generation drafts. */
+[data-proto] .ct-reviewPending {
+  margin-block:14px; padding:14px 16px; border:1px solid var(--line);
+  border-radius:14px; background:var(--panel); overflow-wrap:anywhere;
+}
+.ct-reviewPending .ct-pendingBar { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px }
+.ct-reviewPending .ct-pendingBar > :first-child { flex:1 1 180px }
+.ct-reviewPending small,.ct-pendingForm summary { color:var(--mu); font-size:12px }
+.ct-reviewPending .ct-pendingList {
+  display:grid; gap:8px; grid-template-columns:repeat(auto-fill,minmax(min(225px,100%),1fr));
+  max-height:154px; overflow:auto; margin-top:10px; padding:2px;
+}
+.ct-reviewPending .ct-pendingList button {
+  display:grid; gap:2px 10px; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  padding:9px 12px; background:var(--bg); border:1px solid var(--line);
+  border-radius:10px; line-height:1.5; text-align:left; font:inherit; cursor:pointer;
+}
+.ct-reviewPending .ct-pendingList button :is(strong,small) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.ct-reviewPending .ct-pendingList button span { grid-area:1/2/3/3; font-size:12px; color:var(--warn); max-width:12em }
+.ct-reviewPending .ct-pendingList button:is(:hover,[aria-expanded=true]) { border-color:var(--ac2); background:var(--panel2) }
+.ct-reviewPending .ct-pendingForm {
+  margin-top:12px; padding-top:12px; border-top:1px solid var(--line); scroll-margin:14px;
+}
+.ct-reviewPending .ct-pendingForm:focus { outline:none }
+.ct-reviewPending summary { cursor:pointer; margin-top:6px }
+.ct-reviewPending blockquote { margin:6px 0; max-height:8em; overflow:auto; white-space:pre-wrap; color:var(--mu) }
+.ct-reviewPending .ct-pendingFields {
+  min-width:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(168px,100%),1fr));
+  gap:10px; max-height:35dvh; overflow:auto; padding:4px; margin:10px 0; border:none;
+}
+.ct-reviewPending .ct-pendingFields label { display:grid; align-content:start; gap:5px; min-width:0; font-size:13px }
+.ct-reviewPending label:has(textarea) { grid-column:1/-1 }
+[data-proto] .ct-reviewPending :is(input,textarea,select) {
+  width:100%; min-width:0; max-width:100%; padding:8px 10px; font:inherit;
+  border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--tx);
+}
+.ct-reviewPending .ct-pendingBar input[type=search] { width:min(240px,100%) }
+.ct-reviewPending textarea { resize:vertical }
+.ct-reviewPending [role=status] { color:var(--mu); font-size:13px }
+.ct-reviewPending [role=alert] { color:var(--bad); font-size:13px }
+[data-proto=character] [data-character-uid]:focus { outline:2px solid var(--ac2); outline-offset:3px }

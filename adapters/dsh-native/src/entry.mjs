@@ -54,7 +54,7 @@ const SHARED_PROPERTIES = {
   replaceCharacter: { type: 'boolean', description: 'Allow import to replace the single character preset.' },
   includeContent: { type: 'boolean', description: 'Include generated file contents in preview. Defaults to true.' },
   topic: { type: 'string', description: 'Knowledge topic for knowledge.' },
-  batch: { type: 'object', additionalProperties: true, description: 'AI result batch {id, issueId, analysis} or {id, designDigest, items|flow}. Preview returns a token; write with that token.' },
+  batch: { type: 'object', additionalProperties: true, description: 'AI result batch {id, issueId, analysis} or {id, designDigest, items|flow}. For extracted items echo requestId from the panel and use only the selected documents. Preview returns a token; write with that token.' },
   token: { type: 'string', description: 'Token returned by the ai-result preview of the same batch.' },
 }
 const parameters = actions => ({

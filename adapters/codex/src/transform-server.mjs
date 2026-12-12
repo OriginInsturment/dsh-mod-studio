@@ -69,5 +69,5 @@ export function transformServer(input, topics = []) {
     transformed = transformed.replace(before,after)
   }
   transformed = transformCharacterOwnership(transformed)
-  return "export const supportsSyncInspection = true\nexport { localizationEntries, readManifest as readStudioOwnership }\n"+transformCardScan(transformKeyChanges(transformRelics(transformTerms(transformed))),equipmentCatalog).replace(anchor, "    const candidates = []\n    await walkFiles(root, '', 0, candidates)")
+  return "export const supportsSyncInspection = true\nexport { localizationEntries, readManifest as readStudioOwnership, preserveCharacterAliases }\n"+transformCardScan(transformKeyChanges(transformRelics(transformTerms(transformed))),equipmentCatalog).replace(anchor, "    const candidates = []\n    await walkFiles(root, '', 0, candidates)")
 }

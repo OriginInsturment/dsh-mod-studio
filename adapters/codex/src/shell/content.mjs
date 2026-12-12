@@ -14,6 +14,7 @@ import {ContentDetail,Badge} from './content-detail.mjs'
 import {PoolPage} from './content-pools.mjs'
 import {beginForm,commitPreset,baselineChanged} from './content-form.mjs'
 import {currentDesign} from './design-model.mjs'
+import {PendingEntries} from './review-pending.mjs'
 
 const bufferId=(kind,x)=>JSON.stringify([kind,x.uid])
 // Read-through cache for project-level reads that every tab switch used to repeat.
@@ -116,8 +117,8 @@ function Editing({ctx,form,props,keywordIndex,close,copy}){
 function Library(ctx){
   const {tab,drafts,state:{project,root},contentTools:tools,t,edits,view={},focus={}}=ctx
   const original=ctx.legacy(),props=original.props
-  const target=focus.file||focus.id||ctx.focusFile
-  const [filters,filter]=useState(()=>target?{}:view.filters||{})
+  const target=focus.pendingId?null:focus.file||focus.id||ctx.focusFile
+  const [filters,filter]=useState(()=>target||focus.pendingId?{}:view.filters||{})
   const catalogData=useMemo(()=>catalog(ctx,filters),[ctx.state,ctx.drafts,ctx.tab,filters,ctx.pending])
   const {rows,visible,counts,groups,typeKey,directory}=catalogData
   const ready=!edits||edits.loaded
@@ -128,6 +129,7 @@ function Library(ctx){
   const [up,toggle]=useState(!!view.up)
   const [languages,language]=useState([]),[workspace,design]=useState(null)
   const detail=useRef(null),last=useRef(null),loaded=useRef(false)
+  const destination=useRef(null)
   const cards=tab==='cards',key=pools[tab],title=titles[tab]
   const keywordIndex=tools.keywordLibraryIndex(project,drafts.keywords)
   const patch=next=>{notice('');filter({...filters,...next})}
@@ -177,6 +179,12 @@ function Library(ctx){
     if(focus.section==='edit')edit(match.draft)
   },[ready,target])
   const selected=problem?null:visible.find(x=>x.id===id)||visible[0]
+  useEffect(()=>{
+    if(!focus.pendingId&&focus.id&&id===focus.id){
+      destination.current?.focus({preventScroll:true})
+      destination.current?.scrollIntoView({block:'nearest'})
+    }
+  },[id,focus.id,focus.pendingId])
   const choose=(row,e)=>{
     last.current=e.currentTarget
     setId(row.id);notice('')
@@ -220,14 +228,16 @@ function Library(ctx){
       })
     }}):
     h(Fragment,null,
+        h(PendingEntries,{ctx:{...ctx,designDocs:workspace?.docs??ctx.designDocs},kind:tab,query}),
         problem&&h('p',{role:'alert',className:'ct-warning'},problem),
-        !visible.length&&hint(rows.length?'没有符合筛选条件的内容。':'暂无'+title+'，可新建预设或从设计生成。'),
+        !visible.length&&hint(rows.length?'没有符合筛选条件的预设或代码。':'暂无'+title+'预设或代码，可新建预设或从设计生成。'),
         h('div',{className:'libg'},
         h('div',{className:(tab==='events'?'panel evl':'cgrid')+' ct-'+tab},visible.map(row=>{
           const x=row.item
           // A yellow dot marks a preset that is new or edited but not written yet.
           const changed=(ctx.changedItems||[]).some(entry=>entry.kind===tab&&entry.type!=='remove'&&String(entry.className).toLowerCase()===String(x.className).toLowerCase())
           const attrs={type:'button',className:'ct-tile '+(cards?'gc '+({Attack:'atk',Skill:'skl',Power:'pow'}[x.type]||'other'):tab==='events'?'er':'tl')+(selected===row?' on':''),key:row.id,'data-id':row.id,'aria-pressed':selected===row,'data-type':x.type,'data-conflict':row.conflict||undefined,onClick:e=>choose(row,e)}
+          if(row.id===focus.id)attrs.ref=destination
           if(cards)return h('button',{...attrs,'aria-label':[x.title||x.className,meta(ctx,x),source(row)].filter(Boolean).join(' · ')},
             h('span',{className:'ct-cardSource','aria-hidden':true},source(row)),
             changed&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'}),

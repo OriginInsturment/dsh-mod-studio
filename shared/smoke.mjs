@@ -19,7 +19,7 @@ const missing = file => assert.rejects(readFile(file), { code: 'ENOENT' })
 
 // Run the same project protocol through each packaged host, never a source-level store.
 // The caller owns a fresh temporary workspace and its cleanup.
-export async function smokeStudio(workspace, dispatch) {
+export async function smokeStudio(workspace, dispatch, agent) {
   async function call(action, payload = {}) {
     const { status, body } = await dispatch(action, payload)
     assert.equal(status, 200, action + ': ' + (body?.error?.message || status))
@@ -103,5 +103,69 @@ export async function smokeStudio(workspace, dispatch) {
   assert.ok(remaining.some(c => c.path === 'Scripts/Cards/Pending.cs' && c.type === 'create'))
   assert.ok(remaining.some(c => c.path === 'Scripts/Cards/Existing.cs' && c.type === 'update'))
   await select(a, 'cards')
-  return { restore: true, preview: true, renamedPreset: true, isolatedDelete: true }
+  const review = await project(base, 'Review')
+  await select(review)
+  const record = { kind:'design', name:'workspace' }
+  const content = '## 卡牌\n### 晨光一击\n类名：Dawn\n类型：攻击\n费用：1\n效果：造成 6 点伤害。\n### 星火\n类名：Spark\n类型：攻击\n效果：造成 3 点伤害。'
+  const value = { version:1, items:[], docs:[{ id:'demo', title:'草稿', category:'设计', content }] }
+  const request = (action, payload) => scoped(review, action, payload)
+  await request('project-design-save', { ...record, value })
+  const view = await request('review-inspect', { docIds:['demo'] })
+  assert.equal(view.rows.length, 2)
+  assert.deepEqual((await call('state')).drafts.cards, [])
+  const choice = { token:view.token, decisions:view.rows.map(({id})=>({id})), confirm:true }
+  const result = await request('review-apply', choice)
+  assert.deepEqual(result.drafts.cards.map(c=>c.className), ['Dawn'])
+  assert.equal(result.pending.length, 1)
+  assert.equal(result.pending[0].values.cost, '')
+  assert.equal((await dispatch('review-apply', { projectRoot:review, ...choice })).status, 409)
+  assert.ok(!(await inspect(review)).changes.some(c=>c.path.includes('Spark')))
+  await select(a, 'cards')
+  assert.deepEqual((await scoped(a, 'review-state')).pending, [])
+  await select(review)
+  const [entry] = (await request('review-state')).pending
+  const completed = await request('review-complete', { pendingId:entry.id, revision:entry.revision, patch:{cost:'0'}, confirm:true })
+  assert.deepEqual(completed.drafts.cards.map(c=>c.cost), [1,0])
+  assert.equal(completed.drafts.cards[1].uid, entry.id)
+  assert.equal(completed.pending.length, 0)
+  const { requestId, designDigest } = await request('review-request', { docIds:['demo'] })
+  const batch = { id:'ai-review', requestId, designDigest, items:[
+    { id:'ai-spark', kind:'cards', docId:'demo', name:'星火', status:'待确认',
+      line:7, excerpt:content.slice(content.indexOf('### 星火')), generated:true },
+    { id:'ai-rule', kind:'mechanism', docId:'demo', name:'晨光一击', status:'人工实现',
+      line:2, excerpt:'### 晨光一击' },
+  ] }
+  const response = { action:'ai-result', projectRoot:review, batch }
+  const ai = await agent(response)
+  assert.ok(ai.token)
+  assert.ok(!(await request('review-state')).batches.some(b=>b.id===batch.id))
+  await agent({ ...response, token:ai.token, write:true })
+  const check = await request('review-inspect', { batchId:batch.id })
+  assert.equal(check.rows[0].status, 'blocked')
+  assert.equal(check.rows[1].status, 'design')
+  const imported = await request('review-apply', { token:check.token, decisions:[{ id:'ai-rule' }], confirm:true })
+  assert.ok(imported.workspace.items.some(item=>item.kind==='mechanism'))
+  assert.deepEqual(imported.drafts, completed.drafts)
+  // AI can propose a partial card, but a plausible preset default is
+  // not evidence that the document specified a cost.
+  const excerpt = '### 余晖\n类名：Afterglow\n类型：攻击\n效果：造成 5 点伤害。'
+  await request('project-design-save',{...record,revision:imported.revision,value:{...imported.workspace,
+    docs:[...value.docs,{id:'extra',title:'新卡',category:'设计',content:'## 卡牌\n'+excerpt}]}})
+  const extra = await request('review-request',{docIds:['extra']})
+  const partial = {action:'ai-result',projectRoot:review,batch:{
+    id:'ai-partial',requestId:extra.requestId,designDigest:extra.designDigest,
+    items:[{id:'new-card',kind:'cards',name:'余晖',docId:'extra',line:2,excerpt,status:'缺数值',
+      candidate:{kind:'cards',name:'余晖',ready:false,preset:{className:'Afterglow',cost:1},
+        fields:{className:'Afterglow',type:'攻击',effect:'造成 5 点伤害。'}}}]
+  }}
+  await agent({...partial,write:true,token:(await agent(partial)).token})
+  const previewAI = await request('review-inspect',{batchId:'ai-partial'})
+  const partialResult = await request('review-apply',{token:previewAI.token,confirm:true,decisions:[{id:'new-card'}]})
+  assert.equal(partialResult.pending[0].values.cost,'')
+  assert.equal(partialResult.pending[0].values.damage,5)
+  assert.deepEqual(partialResult.drafts, completed.drafts)
+  await missing(path.join(review, 'Scripts/Cards/Dawn.cs'))
+  await missing(path.join(review, 'Scripts/Cards/Spark.cs'))
+  await select(a, 'cards')
+  return { restore: true, preview: true, renamedPreset: true, isolatedDelete: true, review:true, aiReview:true }
 }

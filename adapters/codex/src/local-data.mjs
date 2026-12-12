@@ -37,6 +37,13 @@ export function createLocalData(dataRoot, guardData) {
     return recent
   }
   return {
+    review: {
+      get:root=>read(recordFile(root,'review'),undefined),
+      save:(root,value)=>save(recordFile(root,'review'),value),
+      // Same key as the engine's rootKey. Read only: writes still go through save-drafts.
+      drafts:root=>read(path.join(dataRoot,'mod-studio','drafts',
+        createHash('sha1').update(root.toLowerCase()).digest('hex').slice(0,16)+'.json'),undefined),
+    },
     editor: {get:root=>read(recordFile(root,'editors'),null),save:(root,id)=>save(recordFile(root,'editors'),id)},
     ui: {get:root=>read(recordFile(root,'ui'),null),save:(root,value)=>save(recordFile(root,'ui'),value)},
     pending: {get:root=>read(recordFile(root,'pending'),null),save:(root,value)=>save(recordFile(root,'pending'),value)},

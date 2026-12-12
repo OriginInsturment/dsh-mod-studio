@@ -55,6 +55,10 @@ async function inspect(client, workspace) {
     const result = reply.structuredContent
     if (result?.status === 200) assert.ok(!reply.isError, action + ': ' + reply.content[0]?.text)
     return result
+  }, async args => {
+    const reply = await client.callTool({ name:args.write?'mod_studio_write':'mod_studio', arguments:args })
+    assert.ok(!reply.isError,reply.content[0]?.text)
+    return reply.structuredContent.data
   })
   assert.equal(json(path.join(workspace, 'studio-data/mod-studio/state.json')).root, path.join(workspace, 'SmokeA'))
   return { version, tools: tools.length, uri, topics: topics.length, empty: true, smoke }

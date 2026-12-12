@@ -76,7 +76,8 @@ async function probe(dir, home) {
   const reader = tools.get('mod_studio'), writer = tools.get('mod_studio_write')
   await assert.rejects(reader.execute({ action: 'sync', write: true }), /只读工具/)
   await assert.rejects(reader.execute({ action: 'clear' }), /不支持/)
-  const shared = await smokeStudio(workspace, dispatch)
+  const shared = await smokeStudio(workspace, dispatch, async args =>
+    (await (args.write ? writer : reader).execute(args)).data)
   const current = (await reader.execute({ action: 'status' })).data.project.root
   assert.equal(current, (await dispatch('state')).body.root)
   const state = path.join(data, 'mod-studio', 'state.json')

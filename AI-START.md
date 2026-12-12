@@ -1,6 +1,6 @@
 # 创作台双端源码包 · AI 先读这一页
 
-这是创作台 1.1.7 的双端开发源码包，不是安装包，不含 Git 历史、本机设置、已装插件或真实 Mod。目标是**公共改动只做一次，两个宿主可以分别完成验收**。本轮变更见 [CHANGELOG-DUAL.md](CHANGELOG-DUAL.md)，版本以 [version.json](version.json) 为准。
+这是创作台 1.1.8 的双端开发源码包，不是安装包，不含 Git 历史、本机设置、已装插件或真实 Mod。目标是**公共改动只做一次，两个宿主可以分别完成验收**。本轮变更见 [CHANGELOG-DUAL.md](CHANGELOG-DUAL.md)，版本以 [version.json](version.json) 为准。
 
 ## 接手最短路径
 

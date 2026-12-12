@@ -1,4 +1,6 @@
 import {createEditBufferStore} from './edit-buffer-store.mjs'
+import {createReviews} from './review-actions.mjs'
+import {withWorkspaceLock,revision,readWorkspace,stale} from './review-store.mjs'
 export { READ_ACTIONS, WRITE_ACTIONS } from '../../../shared/contracts.mjs'
 import {editorState} from './editors.mjs'
 import {releaseAction} from './release-host.mjs'
@@ -118,7 +120,7 @@ export function startupReason(error){
   return '请检查工程路径和访问权限，或重新选择工程。'
 }
 
-export async function createHost({ workspace, data, excludedRoots = [], previewFrames, setDataRoot }, loadStudio) {
+export async function createHost({ workspace, data, excludedRoots = [], previewFrames, setDataRoot, reviewCheckpoint }, loadStudio) {
   const workspaceRoot = await realpath(workspace)
   const dataRoot = await closestReal(path.resolve(data))
   const excluded = excludedRoots.map(value => path.resolve(value))
@@ -241,7 +243,8 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   await guardStudioStorage()
 
   if (!setDataRoot) process.env.DSH_HOME = dataRoot
-  const { apply, supportsSyncInspection, localizationEntries, readStudioOwnership } = await loadStudio()
+  const engine=await loadStudio()
+  const { apply, supportsSyncInspection, localizationEntries, readStudioOwnership } = engine
   const routes = new Map()
   let tool
   apply({
@@ -284,6 +287,17 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     return response.json()
   }
   const initial = await state()
+  const reviews=createReviews({local,engine,buffers,checkpoint:reviewCheckpoint,async invoke(action,payload){
+    // Already inside serial. Do not re-enter the public queue or expose this
+    // internal save as a model-facing tool.
+    await guardStudioStorage()
+    const reply=await api(new Request('http://studio.invalid/api/mod-studio',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...payload,action})
+    }))
+    const body=await reply.json()
+    if(!body.ok)throw Error(body.error?.message||'无法读取工程。')
+    return body
+  }})
   if (initial.ok && selected?.root && !startupIssue && !initial.project) await recover('上次工程加载失败，请检查工程配置与文件。')
   if (initial.project) await remember(initial.project)
 
@@ -402,7 +416,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }
     let buildInfo={}
     const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','delete-character','delete-character-preset','replace-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
-    if (scopedActions.has(action) || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
+    if (scopedActions.has(action) || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
         status: 409, body: { ok: false, error: { code: 'mod-studio/project-changed', message: 'The selected project changed. Reload the studio before retrying.' } },
@@ -411,6 +425,14 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       const success = data => ({status:200,body:{ok:true,...data}})
       const reads = projectReads(root,contentPath,localizationEntries,readStudioOwnership)
       try {
+        if(action.startsWith('review-')){
+          if(await projectPath(root)!==root)stale('工程实际路径已改变，请重新打开。')
+          return success(await reviews.run(current,args))
+        }
+        if(action==='save-drafts'||args.drafts&&['delete-character','delete-character-preset','replace-character','delete-card','import-presets','sync','localize'].includes(action))
+          await reviews.checkSave(current,args)
+        else if(['delete-character','delete-character-preset','replace-character','delete-card','import-presets','sync','sync-apply','localize'].includes(action))
+          await reviews.unlocked(root)
         if (['delete-character','delete-character-preset','replace-character','delete-card'].includes(action)) {
           if (args.confirm !== true) return {status:400,body:{ok:false,error:{code:'studio-codex/confirm',message:'请先确认删除或替换操作。'}}}
           if (await projectPath(root) !== root) throw Error('工程实际路径已改变，请重新打开。')
@@ -460,6 +482,16 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
           if(!editor||missing)throw Error('请在工程设置重新选择编辑器。')
           return success(await openFile(root,reads,args.path,editor.exe,args.line,args.column))
         }
+        if(action==='project-design-save'&&args.kind==='design'&&args.name==='workspace'){
+          return success(await withWorkspaceLock(root,async()=>{
+            await reviews.unlocked(root)
+            const disk=await readWorkspace(root)
+            if((disk!==null||args.revision!==undefined)&&revision(root,disk)!==args.revision)
+              stale('设计记录已变化，请刷新后核对，本次未覆盖。')
+            await saveDesign(current,args)
+            return {saved:true,revision:revision(root,args.value)}
+          }))
+        }
         if (action === 'project-design-save')return success(await saveDesign(current,args))
         if (action === 'studio-settings'||action==='studio-manifest')return success(await settings(current,reads,args))
         if(action==='ai-code-read'){
@@ -473,6 +505,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
         if (action === 'project-file-read') return success(await reads.text(args.path))
         if (action === 'project-record-read') {
           const value=await readRecord(root,args.kind,args.name)
+          if(args.kind==='design'&&args.name==='workspace')return success({value,revision:revision(root,value)})
           return success(args.kind==='design'&&args.name==='issues'?{value,revision:issueRevision(root,value)}:{value})
         }
         if (action === 'project-record-append') {
@@ -527,7 +560,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
           return success({tab})
         }
       } catch (error) {
-        return {status:400,body:{ok:false,error:{code:error.code?.startsWith('studio-codex/') ? error.code : 'studio-codex/file-forbidden',message:error.message}}}
+        return {status:error.status===409?409:400,body:{ok:false,error:{code:error.code?.startsWith('studio-codex/') ? error.code : 'studio-codex/file-forbidden',message:error.message}}}
       }
     }
     if (action === 'directory-list') return { status: 200, body: { ok: true, ...(await listDirectory(args.path, args.purpose)) } }
@@ -572,6 +605,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (body.ok && action === 'set-project') await withLastTab(body)
     if (body.ok && ['source-clear','source-configure'].includes(action) && startupIssue?.scope === 'mount') startupIssue = null
     if (body.ok && ['set-project','create-project'].includes(action)) await remember(body.project || body.state?.project)
+    if(body.ok&&['set-project','create-project','clear-project'].includes(action))reviews.reset()
     if (action === 'project-defaults' && body.ok) body.defaultParent = workspaceRoot
     return { status: response.status, body }
   }
@@ -581,7 +615,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (['ai-result','git-status','commit-draft'].includes(args.action)){
       const current=await state()
       if(!current.root || args.projectRoot!==current.root || await projectPath(current.root)!==current.root)throw Error('工程已切换，请重新获取状态。')
-      if(args.action==='ai-result')return receiveAI(current.root,args)
+      if(args.action==='ai-result')return reviews.receive(current.root,args,receiveAI)
       const status=await dispatchNow('studio-git-status',{projectRoot:current.root})
       if(!status.body.ok)throw Error(status.body.error.message)
       const git=status.body
@@ -604,13 +638,20 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (args.action === 'create') await guardCreate(args)
     if (['parse', 'import', 'concept-import'].includes(args.action) && args.path) args.path = await guardDocument(args.path)
     if (args.action === 'concept-import') await guardConceptInput(args)
+    if(['import','sync','localize'].includes(args.action)&&args.write){
+      const current=await state()
+      if(current.root)await reviews.unlocked(current.root)
+    }
     const result = await tool.execute(args, { signal: new AbortController().signal })
     if (args.action === 'defaults' && result?.data) {
       result.data.defaultParent = workspaceRoot
       result.text = String(result.text || '').replace(/^Default parent:.*$/m, () => 'Default parent: ' + workspaceRoot)
     }
     if (args.action === 'open' && args.source && result.data?.project && startupIssue?.scope === 'mount') startupIssue = null
-    if (args.action === 'open' || (args.action === 'create' && result.data?.opened)) await remember((await state()).project)
+    if (args.action === 'open' || (args.action === 'create' && result.data?.opened)) {
+      reviews.reset()
+      await remember((await state()).project)
+    }
     return result
   }
   async function imageNow(kind, value, projectRoot) {
@@ -643,7 +684,15 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     dispatch(action, payload) {
       if (action === 'cancel-compile') return cancelCompile(payload)
       const enqueue = action === 'ui-state' ? serialUI : serial
-      return enqueue(() => dispatchNow(action, payload))
+      return enqueue(async()=>{
+        const reply=await dispatchNow(action,payload)
+        const b=reply.body
+        if(b.ok&&b.root&&b.drafts&&b.reviewEpoch===undefined){
+          const record=await local.review.get(b.root).catch(()=>null)
+          if(record?.epoch)b.reviewEpoch=record.epoch
+        }
+        return reply
+      })
     },
     agent: args => serial(() => agentNow(args)),
     image: (...args) => serial(() => imageNow(...args)),

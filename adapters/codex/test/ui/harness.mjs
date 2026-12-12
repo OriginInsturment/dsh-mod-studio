@@ -6,7 +6,7 @@ import path from 'node:path'
 import assert from 'node:assert/strict'
 const names={overview:'概览',character:'角色',cards:'卡牌',powers:'状态',relics:'遗物',potions:'药水',events:'事件',enchantments:'附魔',ancients:'先古',monsters:'怪物',orbs:'充能球',tips:'词条',design:'设计文档',code:'代码结构',analysis:'AI 分析',verify:'验证',settings:'工程设置',git:'Git 仓库',release:'发布',source:'源码区',knowledge:'知识库'}
 export async function runSuite({suite,frame,page,dist,use,artifacts,errors}){
- if(!['upgrade115','special-pools','pending-nav','desktop','shell','project','content','design','workflows','acceptance','baseline'].includes(suite))throw Error('Unsupported UI suite '+suite)
+ if(!['extraction-review','upgrade115','special-pools','pending-nav','desktop','shell','project','content','design','workflows','acceptance','baseline'].includes(suite))throw Error('Unsupported UI suite '+suite)
  const output=path.join(artifacts,'integrated-evidence',process.env.STUDIO_RUN_ID||'latest',suite)
  await mkdir(output,{recursive:true})
  let current
@@ -15,6 +15,10 @@ export async function runSuite({suite,frame,page,dist,use,artifacts,errors}){
    const client=new Client({name:'isolated-studio',version:'1.0.0'})
    await client.connect(new StdioClientTransport({command:process.execPath,args:[path.join(dist,'plugin/server.mjs'),'--workspace',path.dirname(f.root),'--data',f.data],stderr:'pipe'}))
    const call=async(action,payload={})=>{
+     if(action==='project-design-save'&&payload.name==='workspace'&&!Object.hasOwn(payload,'revision')){
+       const {revision}=await call('project-record-read',{kind:'design',name:'workspace'})
+       payload={...payload,revision}
+     }
      const r=await client.callTool({name:'creation_studio_action',arguments:{action,payload:{projectRoot:f.root,...payload}}})
      const b=r.structuredContent?.body
      if(!b?.ok)throw Error(action+' '+JSON.stringify(b?.error||r.content).slice(0,400))

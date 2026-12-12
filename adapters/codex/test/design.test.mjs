@@ -57,7 +57,9 @@ test('design: malformed AI result cannot bypass source review or break React ren
 })
 import {createElement as h} from 'react'
 import {renderToStaticMarkup as render} from 'react-dom/server'
-import {Editor,Review} from '../src/shell/design.mjs'
+import {Editor,AssociationReview} from '../src/shell/design.mjs'
+import {ExtractionReview,reviewSession,acceptInspection} from '../src/shell/extraction-review.mjs'
+import {reviewRows} from '../src/shell/review-model.mjs'
 import {Entities,Code} from '../src/shell/design-code.mjs'
 import {Analysis} from '../src/shell/design-analysis.mjs'
 test('unrelated quotes cannot become a design, code link, summary or review choice',async()=>{
@@ -79,12 +81,20 @@ test('unrelated quotes cannot become a design, code link, summary or review choi
  const page=render(h(Entities,{w,ctx}))
  assert.doesNotMatch(page,/行商只在|在设计文档中打开/)
  assert.match(page,/来源待核对/)
- const review=render(h(Review,{w,ctx,batch:{items:[wrong]}}))
+ const review=render(h(AssociationReview,{w,ctx,batch:{items:[wrong]}}))
  assert.match(review,/驿站.*来源待核对/s)
  assert.doesNotMatch(review,/行商只在|type="checkbox"/)
- const valid=render(h(Review,{w,ctx,batch:{items:[good]}}))
+ const valid=render(h(AssociationReview,{w,ctx,batch:{items:[good]}}))
  assert.match(valid,/行商只在/)
  assert.doesNotMatch(valid,/checked=/)
+ const session=reviewSession({},'fixture')
+ session.w=w
+ const batch={id:'a',seq:1,docIds:['main'],items:[wrong]}
+ acceptInspection(session,{batch,rows:reviewRows({batch,workspace:w}),token:'preview'})
+ const blocked=render(h(ExtractionReview,{ctx,session}))
+ assert.match(blocked,/驿站.*来源待核对/s)
+ assert.match(blocked,/aria-label="勾选驿站" disabled/)
+ assert.doesNotMatch(blocked,/行商只在|checked=/)
 })
 test('missing, stale, ambiguous and unconfirmed design records remain distinguishable',async()=>{
  const {sourceStatus,reviewable}=await import('../src/shell/design-model.mjs')
@@ -115,13 +125,19 @@ test('design UI: templates, read-only source, conflict choices and all six route
   assert.match(editor,/AI 提取/)
   assert.match(editor,/规则解析 .*AI 提取.*角色.*卡牌.*状态.*遗物.*药水.*事件.*附魔.*仅 AI 提取.*机制.*先古.*怪物.*充能球/s)
   const batch={items:['a','b'].map(id=>({id,kind:'cards',docId:'a',name:'设计正文',excerpt:'设计正文',generated:id==='b'}))}
-  const review=render(h(Review,{...props,batch}))
-  assert.match(review,/class="rv".*class="pvh".*class="rg".*class="rr/s)
-  assert.match(review,/同名待选择/)
-  assert.match(review,/保存 0 条设计 · 其中 0 条可导入预设/)
-  assert.match(review,/差异.*生成牌/s)
-  assert.match(render(h(Code,props)),/去机制解析.*直接浏览文件/s)
+  const old=render(h(AssociationReview,{...props,batch}))
+  assert.match(old,/历史识别结果 · 只读/)
+  assert.doesNotMatch(old,/type="checkbox"|保存所选关联|导入预设/)
+  const session=reviewSession({},'fixture')
+  session.w=w
+  Object.assign(batch,{id:'ab',seq:1,docIds:['a']})
+  const slot=acceptInspection(session,{batch,rows:reviewRows({workspace:w,batch}),token:'fixture'})
+  slot.focus='b'
+  const review=render(h(ExtractionReview,{ctx,session}))
+  assert.match(review,/多个来源指向同一目标/)
+  assert.match(review,/确认导入 0 项/)
   assert.match(review,/不进卡池/)
+  assert.match(render(h(Code,props)),/去机制解析.*直接浏览文件/s)
   assert.match(render(h(Code,props)),/class="bar".*id="code".*class="col dd-panel mechanisms".*class="file on".*Example.cs.*class="col viewer/s)
   assert.match(render(h(Analysis,props)),/class="ag".*class="panel il".*class="fq".*class="drop dd-drop".*class="ctx"/s)
   assert.match(render(h(Analysis,props)),/getlogs/)

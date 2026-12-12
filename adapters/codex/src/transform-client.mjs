@@ -61,7 +61,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
   body = replaceOne(body, /h\('button', \{ className: 'ms2-btn', type: 'submit' \}, t\('source.browse'\)\)/g,
     "h('button', { className: 'ms2-btn', type: 'submit' }, t('directory.go'))", 'picker navigate label')
   body = replaceOne(body, /const PROJECT_ACTIONS = new Set\(\[/g,
-    "const PROJECT_ACTIONS = new Set(['edit-buffer-read','edit-buffer-put','edit-buffer-remove','project-file-list','locale-fill','locale-coverage','sync-inspect','sync-apply','project-file-open','project-design-save','studio-settings','studio-manifest','compile-record', 'cancel-compile', 'project-file-read', 'project-record-read', 'project-record-append', 'pending-summary', 'ui-state', 'delete-character', 'delete-character-preset', 'replace-character', 'delete-card', 'parse-mechanisms', 'mechanism-plan', 'mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', ", 'scoped actions')
+    "const PROJECT_ACTIONS = new Set(['review-request','review-inspect','review-state','review-apply','review-recover','review-progress','review-complete','edit-buffer-read','edit-buffer-put','edit-buffer-remove','project-file-list','locale-fill','locale-coverage','sync-inspect','sync-apply','project-file-open','project-design-save','studio-settings','studio-manifest','compile-record', 'cancel-compile', 'project-file-read', 'project-record-read', 'project-record-append', 'pending-summary', 'ui-state', 'delete-character', 'delete-character-preset', 'replace-character', 'delete-card', 'parse-mechanisms', 'mechanism-plan', 'mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', ", 'scoped actions')
   body = replaceOne(body, /api\('project-settings', settings\)/g,
     "api('project-settings', { ...settings, projectRoot: state.project.root })", 'settings project identity')
   body = replaceOne(body, /return new URL\(\x60api\/mod-studio\/asset\?path=\$\{encodeURIComponent\(clean\)\}\x60, document.baseURI\).href/g,
@@ -79,12 +79,36 @@ export function transformClient(input, topics = [],catalog='', version = studioV
     'const [focusFile,setFocusFile] = useState(null)',
     'const [previewKey,reloadPreview] = useState(0)',
     'const navigation=useNavigation(state?.root,tab,setTab)',
+    'const reviewWarnings=useRef(new Set())',
+    'useEffect(()=>{const warn=e=>{if(reviewWarnings.current.size){e.preventDefault();e.returnValue=true}};window.addEventListener("beforeunload",warn);return()=>window.removeEventListener("beforeunload",warn)},[])',
     'useStudioTab(api,state,tab,navigation)',
     'const directory=useDesignFiles(api,state?.root,state?.scan?.scannedAt)',
     'const pageState=useMemo(()=>({...state,designFiles:directory.files}),[state,directory.files])',
     'const isCurrentProject=()=>renderedEpoch===projectEpoch.current && projectRoot.current===state?.root',
     'const beforeChange=async()=>{await navigation.flush();await flushDrafts()}',
     'const edits=useEditBuffer({api,state:pageState,renderedEpoch,isCurrentProject,navigate:navigation.navigate,publishSave:navigation.publishSave,beforeProjectChange:navigation.beforeProjectChange})',
+    `const commitReview=async(action,payload)=>{
+      if(operation.current||!isCurrentProject())throw Error('工程正在切换或保存，请稍后重试。')
+      operation.current=true
+      setBusy(true)
+      try{
+        await beforeChange()
+        if(!isCurrentProject())throw Error('工程已切换。')
+        const result=await api(action,{...payload,projectRoot:state.root})
+        if(!mounted.current||!isCurrentProject()||result.root!==state.root)throw Error('工程已切换，请重新核对。')
+        const loaded={...emptyDrafts(),...result.drafts}
+        latestDrafts.current=loaded
+        REVIEW_EPOCH=result.reviewEpoch
+        revision.current+=1
+        setDrafts(loaded)
+        setState(result)
+        refreshPending(x=>x+1)
+        return result
+      }finally{
+        operation.current=false
+        if(mounted.current)setBusy(false)
+      }
+    }`,
     "const openPreview=focus=>{if(tab==='preview')reloadPreview(x=>x+1);return edits.requestPreview(focus?.nativeEvent?undefined:focus)}",
     "const openAI = (text,images=[]) => setTransfer({root:state.root,images,text:'工程 '+state.project.modId+' · '+state.root+'\\n'+String(text)})",
     "const openFile = async (path,line,column) => { try { await api('project-file-open',{projectRoot:state.root,path,line,column}) } catch { setTransfer({root:state.root,text:state.root+'/'+path+(line?':'+line+':'+(column||1):''),path:true}) } }",
@@ -92,7 +116,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
     "const deleteCard = async (className, options = {}) => { const result = await runHostAction('delete-card', { className, confirm:true, preset: options.preset !== false, code: options.code !== false, drafts: latestDrafts.current }, '删除卡牌：' + className); if (!result) return null; if (result.project) acceptProject(result, { ...emptyDrafts(), ...(result.drafts || {}) }); else await loadState(); return result }",
     'const focusContent = (key,path) => {navigation.navigate(key,{file:path})}',
     'const designStats = useDesignCounts(api,pageState,tab)',
-    'const shellContext = () => ({ editor, Icon, api, Markdown, updateDrafts, images, acceptProject, loadImages, openAI, openFile, openPreview, previewKey, refreshPending, focusContent, focusFile:navigation.focus.file, importDesignPresets, designStats, designDocs:designStats.docs||drafts.design, legacy:()=>renderTab(true), readConsoleLogs:()=>readConsoleLogs().filter(x=>x?.projectRoot===state.root), useConsoleLogs, consoleActionLabel, consoleSummary, consoleDetail, contentTools: { CardPresetForm, PowerPresetForm, RelicPresetForm, PotionPresetForm, EventPresetForm, EnchantmentPresetForm, PoolsAndBatchPage, GameCard, keywordLibraryIndex, newSimple, newKeywordDraft, newVariableDraft, newTipDraft, newPower, newCard, newRelic, derivedPools, normalizeEventDraft, normalizeCard, uid, uniqueClassName, generateCardDescription, generateRelicDescription, generatePotionDescription, generateEnchantmentDescription, plainCardText, KEYWORD_LABELS, RARITY_LABEL, TYPE_LABEL, CARD_TYPES, CARD_RARITIES, CARD_TARGETS, TARGET_LABEL_KEY, COMMON_POWERS, assetUrl }, ProjectSettingsCard, NewProjectModal, Modal, SourceAreaPage, STYLES, source, setSource, loadState, pickDirectory, error, setError, drafts, pending, changedItems:pending?.changedItems||[], state:pageState, setState, tab, setTab:navigation.navigate, navigate:navigation.navigate, back:navigation.back, canReturn:navigation.canReturn, focus:navigation.focus, view:navigation.view, beforeProjectChange:navigation.beforeProjectChange, publishSave:navigation.publishSave, scopedSave:navigation.status, scopedDirty:navigation.dirtyScopes, isCurrentProject, renderedEpoch, edits, retryDesignFiles:directory.retry, beforeChange, setProject, choose, rescan, compileProject, compiling, busy, dirty, saveState, setConfirmSync, setConfirmRemove, newProjectOpen, setNewProjectOpen, handleProjectCreated, t, projectRoot, compileId, lastAttempt, flushDrafts, setBusy, runHostAction, deleteCard })',
+    'const shellContext = () => ({ commitReview, reviewWarnings:reviewWarnings.current, editor, Icon, api, Markdown, updateDrafts, images, acceptProject, loadImages, openAI, openFile, openPreview, previewKey, refreshPending, focusContent, focusFile:navigation.focus.file, importDesignPresets, designStats, designDocs:designStats.docs||drafts.design, legacy:()=>renderTab(true), readConsoleLogs:()=>readConsoleLogs().filter(x=>x?.projectRoot===state.root), useConsoleLogs, consoleActionLabel, consoleSummary, consoleDetail, contentTools: { CardPresetForm, PowerPresetForm, RelicPresetForm, PotionPresetForm, EventPresetForm, EnchantmentPresetForm, PoolsAndBatchPage, GameCard, keywordLibraryIndex, newSimple, newKeywordDraft, newVariableDraft, newTipDraft, newPower, newCard, newRelic, derivedPools, normalizeEventDraft, normalizeCard, uid, uniqueClassName, generateCardDescription, generateRelicDescription, generatePotionDescription, generateEnchantmentDescription, plainCardText, KEYWORD_LABELS, RARITY_LABEL, TYPE_LABEL, CARD_TYPES, CARD_RARITIES, CARD_TARGETS, TARGET_LABEL_KEY, COMMON_POWERS, assetUrl }, ProjectSettingsCard, NewProjectModal, Modal, SourceAreaPage, STYLES, source, setSource, loadState, pickDirectory, error, setError, drafts, pending, changedItems:pending?.changedItems||[], state:pageState, setState, tab, setTab:navigation.navigate, navigate:navigation.navigate, back:navigation.back, canReturn:navigation.canReturn, focus:navigation.focus, view:navigation.view, beforeProjectChange:navigation.beforeProjectChange, publishSave:navigation.publishSave, scopedSave:navigation.status, scopedDirty:navigation.dirtyScopes, isCurrentProject, renderedEpoch, edits, retryDesignFiles:directory.retry, beforeChange, setProject, choose, rescan, compileProject, compiling, busy, dirty, saveState, setConfirmSync, setConfirmRemove, newProjectOpen, setNewProjectOpen, handleProjectCreated, t, projectRoot, compileId, lastAttempt, flushDrafts, setBusy, runHostAction, deleteCard })',
 
     'const renderTab = (legacy=false) => {',
     '  const shellPage = !legacy && renderShellPage(tab, shellContext()); if (shellPage) return shellPage',
@@ -170,7 +194,19 @@ export function transformClient(input, topics = [],catalog='', version = studioV
   body = replaceOne(body, /if \(!action \|\| CONSOLE_IGNORED_ACTIONS\.has\(action\)\) return/g,
     "if (!action || (level !== 'error' && CONSOLE_IGNORED_ACTIONS.has(action))) return",'include failed background operations')
   body = replaceOne(body, /function appendConsoleLog\(action, level, data\) \{/g,
-    "function logForProject(projectRoot, action, level, data) {\n      if (level === 'success' && ['compile-record','project-record-read','pending-summary','ui-state','edit-buffer-read'].includes(action)) return",'omit routine reads')
+    "function logForProject(projectRoot, action, level, data) {\n      if (level === 'success' && ['review-state','compile-record','project-record-read','pending-summary','ui-state','edit-buffer-read'].includes(action)) return",'omit routine reads')
+  // Keep the revision of the library actually displayed, not a revision
+  // from an unrelated read or scan. Queued snapshots retain their own.
+  body = replaceOne(body, /let ACTIVE_PROJECT_ROOT = null/g,
+    'let ACTIVE_PROJECT_ROOT = null, REVIEW_EPOCH', 'review library revision')
+  body = replaceOne(body, /latestDrafts.current = loaded/g,
+    'latestDrafts.current = loaded\n        REVIEW_EPOCH = result.reviewEpoch', 'accept library revision')
+  body = replaceOne(body, /saveQueue.current\(\{ drafts: latestDrafts.current,/g,
+    'saveQueue.current({ reviewEpoch: REVIEW_EPOCH, drafts: latestDrafts.current,', 'snapshot revision')
+  body = replaceOne(body, /drafts: snapshot.drafts, projectRoot: snapshot.root/g,
+    'drafts: snapshot.drafts, projectRoot: snapshot.root, reviewEpoch: snapshot.reviewEpoch', 'submit revision')
+  body = replaceOne(body, /async function api\(action, payload\) \{/g,
+    match=>match+"\n      if(payload?.drafts)payload={reviewEpoch:REVIEW_EPOCH,...payload}",'bind library writes')
   body = replaceOne(body, /async function api\(action, payload\) \{/g,
     match=>match+"\n      const appendConsoleLog = logForProject.bind(null, payload?.projectRoot || ACTIVE_PROJECT_ROOT)",'capture log project')
   body = replaceOne(body, /persistConsoleLogs\(\[entry, \.\.\.readConsoleLogs\(\)\]\)/g,
