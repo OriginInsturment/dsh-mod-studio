@@ -2,6 +2,7 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {box,row,space,hint,btn,stamp,request,compareSaved} from './design-ui.mjs'
 import {studioElement as h} from '../client-bridge.mjs'
 import {currentDesign,designDigest,extractable} from './design-model.mjs'
+import {fitLines,hierarchyLayout} from './design-network-layout.mjs'
 
 const NODE_COLORS={event:'#7aa2ff',resource:'#9b8cff',state:'#5fd0c0',service:'#f2b84b',command:'#ff8a5c',ui:'#ff7aa8',data:'#6f8cff',class:'#7aa2ff',interface:'#5fd0c0',enum:'#b78ce8',record:'#9b8cff',component:'#8a93a8',external:'#c9a06a',other:'#8a93a8'}
 const NODE_LABELS={event:'事件',resource:'资源',state:'状态',service:'服务',command:'命令',ui:'界面',data:'数据',class:'类',interface:'接口',enum:'枚举',record:'记录',component:'组件',external:'文中提及',other:'节点'}
@@ -24,8 +25,10 @@ export function sanitizeGraph(graph,kind){
 }
 
 function graphLayout(graph,kind,options={}){
-  if(kind==='hierarchy')return hierarchyLayout(graph,options)
-  return dataflowLayout(graph)
+  if(kind!=='hierarchy')return dataflowLayout(graph)
+  const layout=hierarchyLayout(graph,options)
+  layout.edges=layout.edges.map(edge=>({...edge,d:roundedPath(edge.points).d}))
+  return layout
 }
 
 function dataflowLayout(graph){
@@ -98,33 +101,6 @@ function roundedPath(points,radius=9){
   return {d,labelPoint:label,x1:list[0].x,y1:list[0].y,x2:end.x,y2:end.y}
 }
 
-/** Routes between two cards of a row-based layout (layered map). */
-function verticalRoute(a,b,gapX,gapY,lane=0){
-  const ax=a.x+a.w/2,bx=b.x+b.w/2,shift=lane*4
-  if(Math.abs(a.y-b.y)<1){
-    // Same row: neighbours connect side to side, others hop over the row.
-    const right=b.x>a.x
-    if(Math.abs(b.x-a.x)<=a.w+gapX+1){
-      const x1=right?a.x+a.w:a.x,x2=right?b.x:b.x+b.w,y=a.y+a.h/2
-      return roundedPath([{x:x1,y},{x:x2,y}])
-    }
-    const top=a.y-gapY/2+shift
-    return roundedPath([{x:ax,y:a.y},{x:ax,y:top},{x:bx,y:top},{x:bx,y:b.y}])
-  }
-  const down=b.y>a.y
-  const start={x:ax+shift,y:down?a.y+a.h:a.y},end={x:bx+shift,y:down?b.y:b.y+b.h}
-  const exit=down?a.y+a.h+gapY/2:a.y-gapY/2
-  const enter=down?b.y-gapY/2:b.y+b.h+gapY/2
-  const nextRow=down?Math.abs(enter-exit)<gapY:Math.abs(enter-exit)<gapY
-  if(nextRow){
-    const mid=(exit+enter)/2+shift
-    return roundedPath([start,{x:start.x,y:mid},{x:end.x,y:mid},end])
-  }
-  // Several rows apart: run down the column gap next to the target.
-  const channel=(ax<=bx?b.x-gapX/2:b.x+b.w+gapX/2)+shift
-  return roundedPath([start,{x:start.x,y:exit+shift},{x:channel,y:exit+shift},{x:channel,y:enter+shift},{x:end.x,y:enter+shift},end])
-}
-
 /** Routes between two cards of a column-based layout (data-flow lanes). */
 function horizontalRoute(a,b,gapX,gapY,lane=0){
   const ay=a.y+a.h/2,by=b.y+b.h/2,shift=lane*4
@@ -157,33 +133,6 @@ function routeEdges(edges,position,route,gapX,gapY){
   }).filter(Boolean)
 }
 
-function hierarchyLayout(graph,{perRow:columns}={}){
-  const layers=graph.layers.slice()
-  const grouped=new Map(layers.map(layer=>[layer.id,[]]))
-  for(const node of graph.nodes){
-    const bucket=grouped.get(node.layer)||grouped.get(layers[0]?.id)
-    if(bucket)bucket.push(node)
-  }
-  const perRow=Math.max(2,Math.min(6,columns||3)),nodeWidth=208,nodeHeight=56,gapX=34,gapY=30,left=56,right=56,top=36
-  let y=top
-  const bands=[],position=new Map()
-  for(const layer of layers){
-    const list=grouped.get(layer.id)||[]
-    const rows=Math.max(1,Math.ceil(list.length/perRow))
-    const bandHeight=46+rows*(nodeHeight+gapY)-gapY+20
-    bands.push({...layer,y,height:bandHeight,count:list.length})
-    list.forEach((node,index)=>{
-      const column=index%perRow,row=Math.floor(index/perRow)
-      position.set(node.id,{...node,layer:layer.id,x:left+column*(nodeWidth+gapX),y:y+46+row*(nodeHeight+gapY),w:nodeWidth,h:nodeHeight})
-    })
-    y+=bandHeight+22
-  }
-  const width=left+perRow*(nodeWidth+gapX)-gapX+right
-  const height=y+14
-  const edges=routeEdges(graph.edges,position,verticalRoute,gapX,gapY)
-  return {width,height,nodes:[...position.values()],edges,layers,bands,nodeWidth,nodeHeight,kind:'hierarchy'}
-}
-
 const textWidth=(value,size=11.5)=>[...String(value)].reduce((sum,char)=>sum+(char.charCodeAt(0)>255?size:size*.58),0)
 const clip=(value,max)=>{
   let out='',width=0
@@ -196,10 +145,15 @@ const clip=(value,max)=>{
 }
 const KIND_GLYPH={event:'E',resource:'R',state:'S',service:'Sv',command:'Cm',ui:'UI',data:'D',class:'C',interface:'I',enum:'En',record:'Rc',component:'Co',external:'?',other:'·'}
 
+function fittedText(line,props){
+  return h('text',{...props,textLength:line.length||undefined,lengthAdjust:'spacingAndGlyphs'},line.text)
+}
+
 function GraphSvg({layout,selected,onSelect}){
   const {width,height,nodes,edges,kind}=layout
   const related=new Set(selected?[selected,...edges.filter(edge=>edge.from===selected||edge.to===selected).flatMap(edge=>[edge.from,edge.to])]:[])
-  const showLabels=edges.length<=30
+  const layered=kind==='hierarchy',showLabels=layered||edges.length<=30
+  const edgeKey=edge=>layered?edge.index:edge.from+'>'+edge.to+'>'+(edge.label||'')
   const ordered=selected?[...edges.filter(edge=>edge.from!==selected&&edge.to!==selected),...edges.filter(edge=>edge.from===selected||edge.to===selected)]:edges
   return h('svg',{className:'dd-net-svg'+(selected?' focus':''),width,height,viewBox:`0 0 ${width} ${height}`,role:'img','aria-label':layout.label||(kind==='hierarchy'?'代码结构分层网络':'数据流网络')},
     h('defs',null,
@@ -207,48 +161,55 @@ function GraphSvg({layout,selected,onSelect}){
       h('marker',{id:'dd-net-arrow',viewBox:'0 0 10 10',markerWidth:7,markerHeight:7,refX:8.6,refY:5,orient:'auto-start-reverse',markerUnits:'userSpaceOnUse'},h('path',{d:'M0,1 L9,5 L0,9 Z',className:'dd-net-arrowHead'})),
       h('marker',{id:'dd-net-arrow-hot',viewBox:'0 0 10 10',markerWidth:8,markerHeight:8,refX:8.6,refY:5,orient:'auto-start-reverse',markerUnits:'userSpaceOnUse'},h('path',{d:'M0,1 L9,5 L0,9 Z',className:'dd-net-arrowHead hot'}))),
     h('rect',{width,height,className:'dd-net-bg',fill:'url(#dd-net-grid)'}),
-    kind==='hierarchy'?layout.bands.map((band,index)=>{
-      const labelWidth=textWidth(band.label,11.5)+22
-      const count=band.count+' 个',countWidth=textWidth(count,10.5)+16
+    layered?layout.bands.map((band,index)=>{
+      const {heading,tally}=band
       return h('g',{key:band.id,className:'dd-net-band','data-tone':index%5},
         h('rect',{x:24,y:band.y,width:width-48,height:band.height,rx:14,className:'dd-net-bandRect'}),
-        h('rect',{x:38,y:band.y+12,width:labelWidth,height:22,rx:11,className:'dd-net-bandPill'}),
-        h('text',{x:49,y:band.y+27,className:'dd-net-bandLabel'},band.label),
-        h('rect',{x:width-38-countWidth,y:band.y+13,width:countWidth,height:20,rx:10,className:'dd-net-bandCountPill'}),
-        h('text',{x:width-38-countWidth/2,y:band.y+27,textAnchor:'middle',className:'dd-net-bandCount'},count))
+        h('g',null,h('title',null,band.label),
+          h('rect',{x:heading.x,y:band.y+12,width:heading.width,height:22,rx:11,className:'dd-net-bandPill'}),
+          fittedText(heading,{x:heading.x+11,y:band.y+27,className:'dd-net-bandLabel'})),
+        h('rect',{x:tally.x,y:band.y+13,width:tally.width,height:20,rx:10,className:'dd-net-bandCountPill'}),
+        fittedText(tally,{x:tally.x+tally.width/2,y:band.y+27,textAnchor:'middle',className:'dd-net-bandCount'}))
     }):
       layout.lanes.map((lane,index)=>h('g',{key:lane,className:'dd-net-lane','data-tone':index%5},
         h('rect',{x:layout.left+index*(layout.nodeWidth+88)-24,y:28,width:layout.nodeWidth+48,height:height-70,rx:16,className:'dd-net-laneRect'}),
         h('text',{x:layout.left+index*(layout.nodeWidth+88)-8,y:54,className:'dd-net-laneLabel'},lane))),
     ...ordered.map(edge=>{
       const hot=selected&&(edge.from===selected||edge.to===selected)
-      return h('path',{key:'e'+edge.from+'>'+edge.to+'>'+(edge.label||''),className:'dd-net-edge'+(edge.variant==='dashed'?' dashed':'')+(hot?' hot':''),d:edge.d,markerEnd:hot?'url(#dd-net-arrow-hot)':'url(#dd-net-arrow)'})
+      return h('path',{key:'e'+edgeKey(edge),className:'dd-net-edge'+(edge.variant==='dashed'?' dashed':'')+(hot?' hot':''),d:edge.d,markerEnd:hot?'url(#dd-net-arrow-hot)':'url(#dd-net-arrow)'},edge.label&&h('title',null,edge.label))
     }),
     ...ordered.map(edge=>{
       const hot=selected&&(edge.from===selected||edge.to===selected)
       if(!edge.label||(selected?!hot:!showLabels))return null
-      const label=clip(edge.label,16),labelWidth=textWidth(label,10)+14
-      return h('g',{key:'l'+edge.from+'>'+edge.to+'>'+edge.label,className:'dd-net-edgeLabel'+(hot?' hot':''),transform:`translate(${edge.labelPoint.x},${edge.labelPoint.y})`},
+      const point=layered?edge.badge:edge.labelPoint
+      const label=layered?point.text:clip(edge.label,16),labelWidth=layered?point.width:textWidth(label,10)+14
+      return h('g',{key:'l'+edgeKey(edge),className:'dd-net-edgeLabel'+(hot?' hot':''),transform:`translate(${point.x},${point.y})`},
+        h('title',null,edge.label),
         h('rect',{x:-labelWidth/2,y:-9,width:labelWidth,height:18,rx:9}),
-        h('text',{textAnchor:'middle',dy:3.5},label))
+        layered?fittedText(point,{textAnchor:'middle',dy:3.5}):h('text',{textAnchor:'middle',dy:3.5},label))
     }),
     ...nodes.map(node=>{
       const color=colorOf(node.kind),glyph=KIND_GLYPH[kindOf(node.kind)]||KIND_GLYPH.other
       const sub=[kindLabel(node.kind),node.description].filter(Boolean).join(' · ')
+      const center=node.h/2,baseline=center-(layered&&node.title.length>1?11:3)
       return h('g',{key:node.id,transform:`translate(${node.x},${node.y})`,className:'dd-net-node'+(selected===node.id?' on':'')+(selected&&!related.has(node.id)?' dim':''),'data-kind':kindOf(node.kind),style:{'--node':color},
         onClick:event=>{event.stopPropagation();onSelect(node.id)},role:'button',tabIndex:0,'aria-label':node.label+'，'+kindLabel(node.kind),
         onKeyDown:event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect(node.id)}}},
         h('title',null,node.label+(node.description?'\n'+node.description:'')),
         h('rect',{width:node.w,height:node.h,rx:11,className:'dd-net-nodeRect'}),
-        h('rect',{x:10,y:12,width:32,height:32,rx:8,className:'dd-net-glyphBox'}),
-        h('text',{x:26,y:32.5,textAnchor:'middle',className:'dd-net-glyph'},glyph),
-        h('text',{x:52,y:25,className:'dd-net-nodeTitle'},clip(node.label,20)),
-        h('text',{x:52,y:42,className:'dd-net-nodeKind'},clip(sub,24)))
+        h('rect',{x:10,y:center-16,width:32,height:32,rx:8,className:'dd-net-glyphBox'}),
+        h('text',{x:26,y:center+4.5,textAnchor:'middle',className:'dd-net-glyph'},glyph),
+        layered?node.title.map((line,index)=>fittedText(line,{key:index,x:52,y:baseline+16*index,className:'dd-net-nodeTitle'}))
+          :h('text',{x:52,y:25,className:'dd-net-nodeTitle'},clip(node.label,20)),
+        layered?fittedText(fitLines(sub,node.w-64,10)[0],{x:52,y:baseline+16*node.title.length+1,className:'dd-net-nodeKind'})
+          :h('text',{x:52,y:42,className:'dd-net-nodeKind'},clip(sub,24)))
     }))
 }
 
 function NetworkCanvas({layout,onSelect,selected,fit:fitMode}){
   const viewport=useRef(null),drag=useRef(null),frame=useRef(0),touched=useRef(false),suppress=useRef(false)
+  // Pan/zoom changes the stage transform, not hundreds of paths and text runs.
+  const drawing=useMemo(()=>h(GraphSvg,{layout,selected,onSelect}),[layout,selected,onSelect])
   const [view,setView]=useState({x:0,y:0,scale:1})
   const viewRef=useRef(view)
   viewRef.current=view
@@ -264,6 +225,17 @@ function NetworkCanvas({layout,onSelect,selected,fit:fitMode}){
   }
   const reset=()=>{touched.current=false;fit()}
   useLayoutEffect(()=>{touched.current=false;fit()},[layout.width,layout.height])
+  // Following an upstream/downstream link can select a card well outside a tall map.
+  useLayoutEffect(()=>{
+    const node=selected&&layout.nodes.find(n=>n.id===selected)
+    if(!node||!viewport.current)return
+    const {width,height}=viewport.current.getBoundingClientRect()
+    const {x,y,scale}=viewRef.current
+    const left=x+node.x*scale,top=y+node.y*scale
+    if(left>=0&&top>=0&&left+node.w*scale<=width&&top+node.h*scale<=height)return
+    touched.current=true
+    setView({scale,x:width/2-(node.x+node.w/2)*scale,y:height/2-(node.y+node.h/2)*scale})
+  },[selected])
   useEffect(()=>{
     const element=viewport.current
     if(!element||typeof ResizeObserver!=='function')return
@@ -338,8 +310,7 @@ function NetworkCanvas({layout,onSelect,selected,fit:fitMode}){
       onPointerUp:end,onPointerCancel:end,onLostPointerCapture:()=>{if(drag.current?.moved){drag.current=null;suppress.current=true}},
       onClickCapture:event=>{if(suppress.current){suppress.current=false;event.stopPropagation();event.preventDefault()}},
       onClick:()=>{if(selected)onSelect(null)}},
-      h('div',{className:'dd-net-stage',style:{transform:`translate(${view.x}px,${view.y}px) scale(${view.scale})`}},
-        h(GraphSvg,{layout,selected,onSelect}))),
+      h('div',{className:'dd-net-stage',style:{transform:`translate(${view.x}px,${view.y}px) scale(${view.scale})`}},drawing)),
     h('div',{className:'dd-net-zoom'},btn('＋',()=>zoom(1.18),false,false,{'aria-label':'放大'}),btn('－',()=>zoom(1/1.18),false,false,{'aria-label':'缩小'}),btn('适应',reset),
       h('span',{className:'dd-net-zoomLabel'},Math.round(view.scale*100)+'%')))
 }
@@ -363,9 +334,11 @@ export function GraphExplorer({graph,kind='hierarchy',perRow,label,hint:help,fit
   useEffect(()=>{setSelected(null)},[graph])
   if(!layout)return null
   const detail=nodeDetail(layout,selected)
+  const relationLimit=layout.kind==='hierarchy'?undefined:12
   const relation=(edge,id)=>{
     const target=layout.nodes.find(node=>node.id===id)
-    return h('button',{key:edge.from+'>'+edge.to+(edge.label||''),type:'button',className:'dd-net-rel',onClick:()=>setSelected(id)},
+    const key=layout.kind==='hierarchy'?edge.index:edge.from+'>'+edge.to+(edge.label||'')
+    return h('button',{key,type:'button',className:'dd-net-rel',title:[target?.label||id,edge.label].filter(Boolean).join(' · '),onClick:()=>setSelected(id)},
       h('i',{style:{background:colorOf(target?.kind)}}),h('span',null,target?.label||id),edge.label&&h('small',null,edge.label))
   }
   return box('dd-net-body',
@@ -376,15 +349,15 @@ export function GraphExplorer({graph,kind='hierarchy',perRow,label,hint:help,fit
         h('span',{key:kindName,className:'dd-net-legendItem'},h('i',{style:{background:colorOf(kindName)}}),kindLabel(kindName),
           h('small',null,graph.nodes.filter(node=>kindOf(node.kind)===kindName).length))))),
     detail
-      ?h('aside',{className:'dd-net-side'},
+      ?h('aside',{className:'dd-net-side',style:{overflowWrap:'anywhere'}},
         box('dd-net-sideHead',h('i',{style:{background:colorOf(detail.node.kind)}}),h('b',null,detail.node.label),h('small',null,kindLabel(detail.node.kind)),space(),
           h('button',{type:'button',className:'dd-net-close','aria-label':'取消选中',onClick:()=>setSelected(null)},'×')),
         detail.node.description?h('p',null,detail.node.description):h('p',{className:'dd-net-muted'},'文档没有写明职责。'),
         detail.node.layer&&hint('层级：'+((layout.layers||[]).find(layer=>layer.id===detail.node.layer)?.label||detail.node.layer)),
         detail.node.lane&&hint('通道/阶段：'+detail.node.lane),
         detail.node.line&&hint('原文第 '+detail.node.line+' 行'),
-        detail.incoming.length>0&&h('section',null,h('h5',null,'上游（'+detail.incoming.length+'）'),...detail.incoming.slice(0,12).map(edge=>relation(edge,edge.from))),
-        detail.outgoing.length>0&&h('section',null,h('h5',null,'下游（'+detail.outgoing.length+'）'),...detail.outgoing.slice(0,12).map(edge=>relation(edge,edge.to))),
+        detail.incoming.length>0&&h('section',null,h('h5',null,'上游（'+detail.incoming.length+'）'),...detail.incoming.slice(0,relationLimit).map(edge=>relation(edge,edge.from))),
+        detail.outgoing.length>0&&h('section',null,h('h5',null,'下游（'+detail.outgoing.length+'）'),...detail.outgoing.slice(0,relationLimit).map(edge=>relation(edge,edge.to))),
         !detail.incoming.length&&!detail.outgoing.length&&hint('没有与其他节点相连的关系。'))
       :box('dd-net-hint',hint(help||'点节点看职责与上下游；滚轮缩放，拖动移动，右下角「适应」复位。')))
 }

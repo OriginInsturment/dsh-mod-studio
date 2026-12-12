@@ -1736,58 +1736,115 @@ export function generateMechanismSkeleton(mechanism, options = {}) {
 // code-structure graphs use the result as context for AI generation.
 // ---------------------------------------------------------------------------
 
-const LOGIC_FIELD_WORDS = new Set(['职责', '依赖', '接口', '状态', '说明', '输入', '输出', '触发', '数据', '备注', '层', '分层', '模块', '组件', '服务', '实现', '调用', '方向', '来源', '目标', '事件', '资源', '名称', '类型'])
-const LOGIC_ARROW = /([A-Za-z_][\w.]{1,40}|[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9_·]{1,20})\s*(?:→|->|=>|—>)\s*([A-Za-z_][\w.]{1,40}|[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9_·]{1,20})/g
-const LOGIC_CALL = /([A-Za-z_][\w.]{2,40}|[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9_·]{1,20})\s*(调用|依赖|使用|发布|订阅|写入|读取|触发|通知)\s*([A-Za-z_][\w.]{2,40}|[\u4e00-\u9fa5][\u4e00-\u9fa5A-Za-z0-9_·]{1,20})/g
+const LOGIC_FIELD_WORDS = new Set([
+  ...GENERIC_HEADINGS, '职责', '依赖', '接口', '状态', '输入', '输出', '触发', '数据', '层', '分层', '模块', '组件', '服务', '实现', '调用', '方向', '来源', '目标', '事件', '资源', '名称', '类型',
+  '概述', '背景', '示例', '注意', '版本', '作者', '目的', '原则', '约束', '问题', '原因', '结果', '步骤', '功能', '描述', '作用', '用途', '负责', '核心职责', '主要职责', '所属层', '层级', '关系', '设计说明', '事件流',
+  '接口定义', '契约', '实现接口', '对外接口', '依赖项', '依赖关系', '调用关系', '调用流程', '调用链', '调用方', '被调用方', '流程', '数据流', '数据与存储', '存储', '持久化', '存档', '数据库', '缓存',
+  '组件列表', '组件清单', '核心组件', '模块列表', '模块清单', '核心模块', '逻辑结构', '逻辑结构设计', 'components', 'modules', 'interfaces', 'layers', 'architecture', 'summary',
+])
+const LOGIC_COMPONENT = /^(?:组件|模块|服务|类名?|控制器)\s*(?:[：:—-]|\s)\s*(.+)$/
+const LOGIC_SUFFIX = /(?:组件|模块|服务|系统|管理器|控制器|处理器|调度器|监听器|适配器|面板|视图|模型|仓库|引擎|中心|状态机|总线|客户端|服务端)$/
+const LOGIC_BULLET = /^(?:[-*+•]\s+|\d+[.)．）、]\s*|[（(][一二三四五六七八九十\d]+[）)]\s*)(.+)$/
+const LOGIC_ARROW = /(?:→|⇒|--?>|=>|—>)/
+const LOGIC_CALL = /^(\S+?)\s*(调用|依赖|使用|发布|订阅|写入|读取|触发|通知)\s*(\S+)$/
 
-function logicLayerOfTitle(title) {
-  const clean = stripMechanismNumber(title)
-  if (!clean || clean.length > 16) return ''
-  if (/^[\u4e00-\u9fa5A-Za-z0-9_·]{1,10}层$/.test(clean)) return clean
-  if (/^(?:表现|展示|界面|命令|系统|逻辑|数据|存储|网络|服务|接口|核心|基础|应用|领域|运行时|战斗|资源|事件|渲染|输入)分层?$/.test(clean)) return clean
-  return ''
+function logicText(value) {
+  return String(value ?? '').replace(/[`*]/g, '').replace(/__(.+?)__/g, '$1').trim()
 }
 
-function logicCleanName(value) {
-  return String(value ?? '')
-    .replace(/[（(].*?[）)]/g, '')
-    .replace(/[：:].*$/, '')
-    .replace(/[*_`]/g, '')
-    .trim()
+function logicLayerOfTitle(title) {
+  const clean = stripMechanismNumber(logicText(title)).replace(/[（(].*?[）)]/g, '').trim()
+  if (/^(?:所属层|分层|架构分层|整体分层|结构分层|模块分层|组件分层)$/.test(clean)) return ''
+  return /^[\u4e00-\u9fa5A-Za-z0-9_·]{1,12}层$/.test(clean) ? clean : ''
 }
 
 function logicReadableName(value) {
-  const name = logicCleanName(value)
-  if (!name || name.length < 2 || name.length > 30) return ''
-  if (LOGIC_FIELD_WORDS.has(name)) return ''
-  if (!/[\u4e00-\u9fa5A-Za-z]/.test(name)) return ''
+  const name = logicText(value).replace(/[（(].*?[）)]/g, '').trim()
+  if (!name || name.length > 48 || LOGIC_FIELD_WORDS.has(name.toLowerCase())) return ''
+  if (!/^[\u3400-\u9fffA-Za-z_][\u3400-\u9fff\w·]*(?:[.-][\u3400-\u9fff\w]+)*$/.test(name)) return ''
   return name
 }
 
-function logicBullet(line) {
-  const text = String(line ?? '').trim()
-  const bullet = /^(?:[-*+]|\d+[.)])\s+(.+)$/.exec(text)
-  if (!bullet) return null
-  const body = bullet[1].trim()
-  if (!body) return null
-  const layer = /[（(]([\u4e00-\u9fa5A-Za-z0-9_·]{1,12}层)[）)]/.exec(body)?.[1] || ''
-  const pair = /^([^：:]{2,30})[：:]\s*(.{2,200})$/.exec(body)
-  if (!pair) return null
-  const name = logicReadableName(pair[1])
-  if (!name) return null
-  return { name, layer, role: pair[2].trim() }
+function logicDeclaration(text, { layer, list, bullet, hasFields }) {
+  const explicit = LOGIC_COMPONENT.exec(text)
+  const [, raw, role] = /^([^：:]+?)(?:\s*(?:[：:—]|\s-\s)\s*(.*))?$/.exec(explicit?.[1] || text) || []
+  const name = logicReadableName(raw)
+  if (!name || logicLayerOfTitle(name) || (!role && LOGIC_CALL.test(name) && !explicit)) return null
+  const assigned = /[（(]([^()（）]+层)[）)]/.exec(raw)?.[1]
+  // A short title alone is not evidence that a narrative section is a component.
+  const identifier = /^[A-Z][\w.]*$/.test(name) || LOGIC_SUFFIX.test(name)
+  const compact = role && (layer || bullet) && !LOGIC_ARROW.test(role) && !LOGIC_CALL.test(role)
+  if (!explicit && !assigned && !list && !hasFields && !identifier && !compact) return null
+  if (bullet && !role && !explicit && !assigned && !list && !layer && !hasFields) return null
+  return { name, layer: logicLayerOfTitle(assigned) || layer, role }
 }
 
-function logicTableRows(source) {
-  const rows = []
-  for (const entry of String(source ?? '').split('\n')) {
-    const line = entry.trim()
-    if (!/^\|.*\|$/.test(line)) continue
-    const cells = line.slice(1, -1).replace(/\\\|/g, '\u0000').split('|').map((cell) => cell.replace(/\u0000/g, '|').trim())
-    if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue
-    rows.push(cells)
+function logicCells(text) {
+  return text.replace(/^\||\|$/g, '').replace(/\\\|/g, '\u0000').split('|').map(cell => logicText(cell.replace(/\u0000/g, '|')))
+}
+
+function logicColumns(cells) {
+  const column = pattern => cells.findIndex(cell => pattern.test(cell))
+  return {
+    name: column(/^(?:(?:组件|模块|服务|类)(?:名|名称)?|名称|component|module|name)$/i),
+    role: column(/^(?:(?:主要|核心)?职责|说明|作用|功能|描述|用途|role|description)$/i),
+    layer: column(/^(?:层|层级|分层|所属层级?|layer)$/i),
+    contract: column(/^(?:接口|契约|实现接口|interfaces?)$/i),
+    dependency: column(/^(?:依赖|依赖项|依赖组件|dependencies)$/i),
+    from: column(/^(?:来源|源|起点|调用方|上游|from)$/i),
+    to: column(/^(?:目标|终点|被调用方|下游|to)$/i),
+    label: column(/^(?:关系|动作|调用方式|类型|label)$/i),
   }
-  return rows
+}
+
+function logicFlowKind(verb) {
+  if (!verb) return 'flow'
+  if (/发布|订阅|触发|通知|事件/.test(verb)) return 'event'
+  if (/写入|读取|数据/.test(verb)) return 'data'
+  return /依赖/.test(verb) ? 'depend' : 'call'
+}
+
+function logicRelations(text, addFlow, components) {
+  for (const clause of text.split(/[：:，,。；;！？]/)) {
+    const value = clause.trim().replace(/\.$/, '')
+    const chain = value.split(LOGIC_ARROW)
+    if (chain.length > 1) {
+      for (let i = 1; i < chain.length; i++) addFlow(chain[i - 1], chain[i], '')
+      continue
+    }
+    const call = LOGIC_CALL.exec(value)
+    if (!call) continue
+    const [, from, verb, to] = call
+    // Do not turn e.g. “负责读取当前状态” into two named nodes.
+    if (/\s/.test(value) || /^[A-Za-z_][\w.]*$/.test(from) || LOGIC_SUFFIX.test(from) || components.has(from)) {
+      addFlow(from, to, verb)
+    }
+  }
+}
+
+// Prefer the longest declared name at each position. Chinese prose needs no
+// surrounding spaces, but Card must not match inside CardPanel or MyCard.
+function logicDependencies(components) {
+  const byInitial = new Map()
+  for (const name of components.keys()) {
+    if (!byInitial.has(name[0])) byInitial.set(name[0], [])
+    byInitial.get(name[0]).push(name)
+  }
+  for (const group of byInitial.values()) group.sort((a, b) => b.length - a.length)
+  for (const component of components.values()) {
+    const { role } = component
+    const dependencies = new Set(component.dependencies)
+    for (let i = 0; i < role.length; i++) {
+      if (i && /\w/.test(role[i - 1]) && /\w/.test(role[i])) continue
+      const match = byInitial.get(role[i])?.find(name => role.startsWith(name, i)
+        && !(/\w$/.test(name) && /\w/.test(role[i + name.length] || '')))
+      if (!match) continue
+      dependencies.add(match)
+      i += match.length - 1
+    }
+    dependencies.delete(component.name)
+    component.dependencies = [...dependencies].slice(0, 12)
+  }
 }
 
 /**
@@ -1799,39 +1856,31 @@ function logicTableRows(source) {
  */
 export function parseLogicDesign(text, options = {}) {
   const lines = mechanismLines(text)
-  const headings = mechanismHeadings(lines)
-  const sections = []
-  if (headings.length) {
-    for (let index = 0; index < headings.length; index += 1) {
-      const head = headings[index]
-      const end = sectionEnd(headings, index, lines.length)
-      if (end <= head.line) continue
-      const body = mechanismExcerpt(lines, head.line, end)
-      if (body.trim()) sections.push({ title: head.title, line: head.line, body })
-    }
-  }
-  if (!sections.length) sections.push({ title: '全文', line: 1, body: mechanismExcerpt(lines, 1, lines.length) })
-
+  const headings = new Map(mechanismHeadings(lines).map(head => [head.line, head]))
+  const outline = []
   const components = new Map()
   const layers = []
   const flows = []
+  const flowKeys = new Set()
   const interfaces = []
   const stores = []
   const warnings = []
-  const addLayer = (name) => {
-    const clean = String(name ?? '').trim()
-    if (!clean || clean.length > 20 || layers.some((entry) => entry.name === clean)) return clean
-    layers.push({ id: `layer-${layers.length + 1}`, name: clean, purpose: '' })
-    return clean
+  const addLayer = (name, purpose = '') => {
+    if (!name) return
+    const existing = layers.find(entry => entry.name === name)
+    if (existing) existing.purpose ||= purpose.slice(0, 240)
+    else layers.push({ id: `layer-${layers.length + 1}`, name, purpose: purpose.slice(0, 240) })
   }
   const addComponent = ({ name, layer, role, kind, line }) => {
     const clean = logicReadableName(name)
     if (!clean) return
+    addLayer(layer)
     const existing = components.get(clean)
     if (existing) {
-      if (!existing.role && role) existing.role = role
+      if (!existing.role && role) existing.role = role.slice(0, 240)
       if (!existing.layer && layer) existing.layer = layer
-      return
+      if (kind) existing.kind = kind
+      return existing
     }
     components.set(clean, {
       name: clean,
@@ -1843,57 +1892,136 @@ export function parseLogicDesign(text, options = {}) {
       interfaces: [],
       states: [],
     })
+    return components.get(clean)
   }
-  const addFlow = (from, to, label, kind = 'call') => {
-    const source = logicCleanName(from)
-    const target = logicCleanName(to)
+  const addFlow = (from, to, label = '') => {
+    const source = logicReadableName(from)
+    const target = logicReadableName(to)
     if (!source || !target || source === target) return
-    const key = `${source}\u0000${target}\u0000${label || ''}`
-    if (flows.some((entry) => `${entry.from}\u0000${entry.to}\u0000${entry.label || ''}` === key)) return
-    flows.push({ from: source, to: target, label: String(label || '').slice(0, 80), kind })
+    const key = `${source}\u0000${target}\u0000${label}`
+    if (flowKeys.has(key)) return
+    flowKeys.add(key)
+    flows.push({ from: source, to: target, label: label.slice(0, 80), kind: logicFlowKind(label) })
+  }
+  const addNames = (value, target, contract = false) => {
+    for (const raw of (value || '').split(/[,，、/；;\s]+/)) {
+      const name = logicReadableName(raw)
+      if (!name || /^(?:无|暂无|待定|没有|none)$/i.test(name)) continue
+      if (contract && !/^[A-Za-z_][\w.]*$|(?:接口|契约)$/.test(name)) continue
+      if (!target.includes(name)) target.push(name)
+    }
+  }
+  const addContracts = (value, component) => {
+    addNames(value, interfaces, true)
+    if (component) addNames(value, component.interfaces, true)
   }
 
-  for (const section of sections) {
-    const layerName = logicLayerOfTitle(section.title)
-    // A PascalCase sub-heading is the component itself; layer headings are handled above.
-    if (!layerName && /^[A-Z][A-Za-z0-9_]*$/.test(stripMechanismNumber(section.title))) {
-      addComponent({ name: stripMechanismNumber(section.title), layer: '', role: mechanismSummary(section.title, section.body), kind: 'component', line: section.line })
+  // Scan each source line once, inheriting the nearest layer rather than
+  // parsing overlapping parent/child excerpts (which also truncate at 8 KB).
+  let firstParagraph = ''
+  let fence = ''
+  let diagram = false
+  let columns = null
+  let item = null
+  for (const { text: raw, line } of lines) {
+    const trimmed = raw.trim()
+    if (!trimmed) { columns = null; continue }
+    const marker = /^(`{3,}|~{3,})/.exec(trimmed)
+    if (marker) {
+      if (!fence) {
+        fence = marker[1]
+        diagram = /^(?:mermaid|text|plaintext)?$/i.test(trimmed.slice(fence.length).trim())
+      } else if (marker[1].startsWith(fence)) fence = ''
+      columns = null
+      continue
     }
-    if (layerName) addLayer(layerName)
-    const facts = codeFacts(section.body)
-    for (const type of facts.types) {
-      const kind = type.kind.startsWith('interface') ? 'interface' : type.kind.startsWith('enum') ? 'enum' : type.kind.startsWith('record') ? 'record' : 'class'
-      addComponent({ name: type.name, layer: layerName, role: facts.types.length === 1 ? mechanismSummary(section.title, section.body) : '', kind, line: section.line })
-      if (kind === 'interface' && !interfaces.includes(type.name)) interfaces.push(type.name)
+    const section = outline.at(-1) || {}
+    const type = TYPE_DECL.exec(trimmed)
+    if (type) {
+      const kind = type[1].startsWith('record') ? 'record' : type[1] === 'struct' ? 'class' : type[1]
+      addComponent({ name: type[2], kind, layer: section.layer, line })
+      if (kind === 'interface') addContracts(type[2])
+      continue
     }
-    for (const row of logicTableRows(section.body)) {
-      if (row.length < 2) continue
-      const name = logicReadableName(row[0])
-      if (!name || /^(?:名称|组件|模块|服务|类)/.test(row[0])) continue
-      addComponent({ name, layer: layerName || logicLayerOfTitle(row[2] || ''), role: row[1], line: section.line })
+    if (fence) {
+      if (diagram && LOGIC_ARROW.test(trimmed)) logicRelations(trimmed, addFlow, components)
+      continue
     }
-    for (const raw of section.body.split('\n')) {
-      const bullet = logicBullet(raw)
-      if (bullet) addComponent({ name: bullet.name, layer: bullet.layer || layerName, role: bullet.role, line: section.line })
-      const interfaceLine = /(?:接口|契约)[:：]\s*([A-Za-z_][\w,，、/\s]{1,120})/.exec(raw.trim())
-      if (interfaceLine) {
-        for (const name of interfaceLine[1].split(/[,，、/\s]+/)) {
-          const clean = name.trim()
-          if (/^[A-Za-z_]\w*$/.test(clean) && !interfaces.includes(clean)) interfaces.push(clean)
+
+    const heading = headings.get(line)
+    const bullet = LOGIC_BULLET.exec(trimmed)
+    const body = logicText(heading ? stripMechanismNumber(heading.title).replace(/^[（(][一二三四五六七八九十\d]+[）)]\s*/, '') : bullet?.[1] || trimmed)
+    if (!body.includes('|')) columns = null
+    if (!heading && !bullet && body.includes('|')) {
+      const cells = logicCells(body)
+      if (cells.every(cell => /^:?-{2,}:?$/.test(cell))) continue
+      if (!columns) {
+        const header = logicColumns(cells)
+        const divider = logicCells(lines[line]?.text.trim() || '').every(cell => /^:?-{2,}:?$/.test(cell))
+        if (divider || header.name >= 0 || (header.from >= 0 && header.to >= 0)) {
+          columns = header
+          continue
+        }
+        // Keep compact, headerless | component | role | layer | rows.
+        if (!/^\|.*\|$/.test(body) || cells.length < 2 || !(section.list || section.layer || /^[A-Z]/.test(cells[0]) || LOGIC_SUFFIX.test(cells[0]) || logicLayerOfTitle(cells[2]))) continue
+        columns = { name: 0, role: 1, layer: 2 }
+      }
+      if (columns.from >= 0 && columns.to >= 0) {
+        addFlow(cells[columns.from], cells[columns.to], cells[columns.label])
+      } else if (columns.name >= 0 && (columns.role >= 0 || columns.layer >= 0 || columns.contract >= 0 || columns.dependency >= 0)) {
+        const component = addComponent({ name: cells[columns.name], role: cells[columns.role], layer: logicLayerOfTitle(cells[columns.layer]) || section.layer, line })
+        if (component) {
+          addContracts(cells[columns.contract], component)
+          addNames(cells[columns.dependency], component.dependencies)
         }
       }
-      const storeLine = /(?:存储|持久化|存档|数据库|缓存)[:：]\s*(.{2,120})/.exec(raw.trim())
-      if (storeLine) {
-        const name = storeLine[1].trim()
-        if (!stores.some((entry) => entry.name === name)) stores.push({ name, purpose: '' })
-      }
+      continue
     }
-    for (const match of section.body.matchAll(LOGIC_ARROW)) addFlow(match[1], match[2], '', 'flow')
-    for (const match of section.body.matchAll(LOGIC_CALL)) {
-      const verb = match[2]
-      const kind = /发布|订阅|触发|通知/.test(verb) ? 'event' : /写入|读取/.test(verb) ? 'data' : /依赖/.test(verb) ? 'depend' : 'call'
-      addFlow(match[1], match[3], verb, kind)
+
+    const [, key, value = ''] = /^([^：:]+?)\s*[：:]\s*(.*)$/.exec(body) || []
+    let next = line
+    if (heading || bullet) while (next < lines.length && !lines[next].text.trim()) next++
+    const hasFields = /^(?:[-+]\s+)?(?:职责|主要职责|核心职责|依赖|实现接口|所属层)\s*[：:]/.test(logicText(lines[next]?.text))
+    if (heading) {
+      item = null
+      while (outline.length && outline.at(-1).level >= heading.level) outline.pop()
+      const parent = outline.at(-1) || {}
+      const assigned = logicLayerOfTitle(key || body)
+      const layer = assigned || parent.layer
+      if (assigned) addLayer(assigned, value)
+      const list = /^(?:核心)?(?:组件|模块|服务)(?:清单|列表|一览)?$/.test(body)
+      const documentTitle = heading.level === 1 && headings.size > 1 && line === headings.keys().next().value && !hasFields && !LOGIC_COMPONENT.test(body)
+      const declaration = !assigned && !list && !documentTitle && logicDeclaration(body, { layer, list: parent.list, hasFields })
+      const component = declaration && addComponent({ ...declaration, line })
+      outline.push({ level: heading.level, layer, component, list })
+      continue
     }
+
+    const indent = raw.length - raw.trimStart().length
+    if (item && indent <= item.indent) item = null
+    const owner = item?.component || section.component
+    if (/^(?:接口|契约|对外接口|实现接口)$/.test(key)) {
+      addContracts(value.replace(/。$/, ''), owner)
+    } else if (/^(?:存储|持久化|存档|数据库|缓存)$/.test(key)) {
+      const name = value.slice(0, 120)
+      if (name && !stores.some(entry => entry.name === name)) stores.push({ name, purpose: '' })
+    } else if (owner && /^(?:主要职责|核心职责|职责|说明|描述|功能)$/.test(key)) {
+      owner.role = value.slice(0, 240)
+    } else if (owner && /^(?:依赖|依赖项)$/.test(key)) {
+      addNames(value, owner.dependencies)
+    } else if (owner && key === '所属层' && logicLayerOfTitle(value)) {
+      owner.layer = logicLayerOfTitle(value)
+      addLayer(owner.layer)
+    } else if (bullet && logicLayerOfTitle(key)) {
+      addLayer(logicLayerOfTitle(key), value)
+    } else if (bullet || LOGIC_COMPONENT.test(body)) {
+      const declaration = logicDeclaration(body, { layer: section.layer, list: section.list, bullet, hasFields })
+      if (declaration) item = { indent, component: addComponent({ ...declaration, line }) }
+    } else if (!key && !LOGIC_ARROW.test(body) && !LOGIC_CALL.test(body)) {
+      if (!firstParagraph && body.length >= 8) firstParagraph = body
+      if (owner && !owner.role) owner.role = body.slice(0, 240)
+    }
+    logicRelations(body, addFlow, components)
   }
 
   for (const name of [...components.keys()]) {
@@ -1903,24 +2031,17 @@ export function parseLogicDesign(text, options = {}) {
   for (const component of components.values()) {
     if (!component.layer || !layers.some((entry) => entry.name === component.layer)) component.layer = layers[0].name
   }
-  // Dependencies are only the components named in this component's role text.
-  const names = [...components.keys()]
-  for (const component of components.values()) {
-    component.dependencies = names.filter((name) => name !== component.name && component.role.includes(name)).slice(0, 12)
-  }
+  logicDependencies(components)
   const known = components.size > 0
   for (const flow of flows) {
     if (!components.has(flow.from) && !components.has(flow.to)) flow.external = true
   }
   if (!known) warnings.push('没有识别到组件：请用标题/列表写清分层与模块，或贴入 class/interface 声明。')
   if (!flows.length) warnings.push('没有识别到组件之间的调用或数据流；AI 生成网络时会再结合代码推断。')
-  const firstParagraph = sections
-    .flatMap((section) => section.body.split('\n'))
-    .map((line) => line.trim())
-    .find((line) => line && !/^(?:#{1,6}\s|\||[-*+]\s|\d+[.)]\s)/.test(line) && line.length >= 8 && !TYPE_DECL.test(line))
   return {
     format: 'mod-studio/logic-brief',
     version: 1,
+    parserRevision: 2,
     parsedAt: nowIso(),
     title: String(options.title ?? '').trim() || '逻辑结构设计',
     sourcePath: String(options.path ?? ''),

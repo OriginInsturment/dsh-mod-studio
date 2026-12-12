@@ -6,6 +6,7 @@
 const KIND_ORDER = ['ui', 'service', 'class', 'component', 'interface', 'record', 'enum', 'data', 'event']
 const KIND_BANDS = { ui: '界面', service: '服务', class: '类', component: '组件', interface: '接口', record: '记录', enum: '枚举', data: '数据', event: '事件' }
 const CODE_NAME = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*(?:\(\))?$/
+const namedEndpoint = text => CODE_NAME.test(text) || /^[\u3400-\u9fff\w]{1,30}(?:面板|组件|模块|服务|控制器|管理器|仓库|接口|总线|处理器)$/.test(text)
 const MAX_MENTIONED = 24
 
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim()
@@ -23,7 +24,11 @@ export function logicGraph(brief) {
   const seen = new Set()
   const components = (brief?.components || []).map(component => ({ ...component, name: clean(component.name) }))
     .filter(component => component.name && !seen.has(component.name) && seen.add(component.name))
-  for (const name of brief?.interfaces || []) {
+  const contracts = new Set((brief?.interfaces || []).map(clean))
+  for (const component of components) {
+    if (contracts.has(component.name) && kindOf(component.kind) === 'component') component.kind = 'interface'
+  }
+  for (const name of contracts) {
     const value = clean(name)
     if (value && !seen.has(value)) { seen.add(value); components.push({ name: value, kind: 'interface', layer: '', role: '' }) }
   }
@@ -40,9 +45,12 @@ export function logicGraph(brief) {
   const nodes = []
   const ids = new Map()
   const lower = new Map()
+  const aliases = new Map()
+  const remember = (map, key, id) => map.set(key, map.has(key) ? null : id)
   const register = (name, node) => {
     ids.set(name, node.id)
-    if (!lower.has(name.toLowerCase())) lower.set(name.toLowerCase(), node.id)
+    remember(lower, name.toLowerCase(), node.id)
+    if (name.includes('.')) remember(aliases, name.split('.').at(-1).toLowerCase(), node.id)
     nodes.push(node)
   }
   const prefix = layers[0]?.name && layers[0].name !== '逻辑结构' ? layers[0].name + ' · ' : ''
@@ -68,11 +76,16 @@ export function logicGraph(brief) {
   })
 
   const resolve = value => {
-    const text = clean(value)
-    if (ids.has(text)) return { id: ids.get(text), member: '' }
-    const { base, member } = splitEndpoint(text)
-    const id = ids.get(base) || lower.get(base.toLowerCase())
-    return id ? { id, member } : null
+    // Prefer the longest declared prefix: Game.Mana.Add() belongs to Game.Mana,
+    // not Game. Only use a short type name when it identifies one declaration.
+    const parts = clean(value).replace(/\(\)$/, '').split('.')
+    for (let n = parts.length; n > 0; --n) {
+      const name = parts.slice(0,n).join('.'), key = name.toLowerCase()
+      if (!ids.has(name) && !lower.has(key) && !aliases.has(key)) continue
+      const id = ids.get(name) || (lower.has(key) ? lower.get(key) : aliases.get(key))
+      return { id, member: parts.slice(n).join('.') }
+    }
+    return null
   }
   const edges = []
   const edgeKeys = new Set()
@@ -101,17 +114,22 @@ export function logicGraph(brief) {
     register(base, node)
     return node.id
   }
-  const unresolved = []
+  const unresolved = [], reasons = new Map()
   for (const flow of brief?.flows || []) {
     const fromText = clean(flow.from), toText = clean(flow.to)
     let from = resolve(fromText), to = resolve(toText)
-    const label = clean(flow.label) || to?.member || splitEndpoint(toText).member || '调用'
-    const same = splitEndpoint(fromText).base.toLowerCase() === splitEndpoint(toText).base.toLowerCase()
-    if ((!from || !to) && !same && CODE_NAME.test(fromText) && CODE_NAME.test(toText)) {
-      from = from || { id: mention(fromText) }
-      to = to || { id: mention(toText) }
+    const label = clean(flow.label) || (to ? to.member : splitEndpoint(toText).member) || '调用'
+    let reason = ''
+    if ((from && !from.id) || (to && !to.id)) reason = '名称有歧义'
+    else if ((!from && !namedEndpoint(fromText)) || (!to && !namedEndpoint(toText))) reason = '未识别端点'
+    else if (!from && !to && splitEndpoint(fromText).base.toLowerCase() === splitEndpoint(toText).base.toLowerCase()) reason = '组件内部调用'
+    else if (mentioned + Number(!from) + Number(!to) > MAX_MENTIONED) reason = '提及节点已达上限'
+    else {
+      from ??= { id: mention(fromText) }
+      to ??= { id: mention(toText) }
+      if (!link(from.id, to.id, label, ['event','depend'].includes(flow.kind) ? 'dashed' : 'default')) reason = '组件内部调用'
     }
-    if (!(from?.id && to?.id && link(from.id, to.id, label, flow.kind === 'event' ? 'dashed' : 'default'))) unresolved.push(flow)
+    if (reason) { unresolved.push(flow); reasons.set(flow,reason) }
   }
 
   const used = new Set(nodes.map(node => node.layer))
@@ -128,6 +146,7 @@ export function logicGraph(brief) {
   return {
     graph,
     unresolved,
+    reasons,
     perRow: widest > 8 ? 4 : 3,
     groupedByKind: byKind,
     mentioned,

@@ -1,0 +1,66 @@
+/* Both pages share one heading. Only the issue list/editor or the log can scroll on desktop. */
+.dd-page[data-proto=ai]>.wrap{display:flex;flex-direction:column;min-height:100%;box-sizing:border-box}
+.dd-page[data-proto=ai]>.wrap>.hero{flex:none;padding:14px 18px}
+.dd-page[data-proto=ai]>.wrap>.dd-message{flex:none;max-height:20vh;overflow:auto}
+.wf-analysis{display:flex;flex-direction:column;flex:1;min-height:0}
+.wf-analysis .ai-subnav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:12px 0;flex:none}
+.wf-analysis .ai-subnav .dd-seg{flex-wrap:wrap}
+.wf-analysis>.ag{gap:16px;margin:0}
+.wf-analysis .il .it2:is(.on,:hover){background:color-mix(in srgb,var(--ac) 12%,var(--panel))}
+.wf-analysis .il .it2.on{box-shadow:inset 3px 0 var(--ac)}
+.wf-analysis .it2 .st2{margin-left:6px;color:var(--mu);border-color:var(--line)}
+.wf-analysis .it2 .st2.w{color:var(--warn)}
+.wf-analysis .it2 .st2.a{color:var(--ac2)}
+.wf-analysis .fq :is(input,select,textarea),.wf-analysis .dd-drop textarea,.ai-console-bar :is(input,select){
+  width:100%;height:auto;min-height:36px;padding:7px 10px;line-height:1.55;box-sizing:border-box;
+  background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:8px;font-size:13px
+}
+.wf-analysis textarea{resize:none;overflow:auto;field-sizing:fixed}
+.wf-analysis .dd-drop{background:var(--panel2);border-color:color-mix(in srgb,var(--line),var(--ac));gap:4px;text-align:start}
+.wf-analysis .dd-drop textarea{font-family:Consolas,monospace}
+.wf-analysis .dd-drop input::file-selector-button{background:var(--panel);color:var(--tx);padding:5px 10px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+.wf-analysis .ctx .dd-hint{padding:8px 0 0}
+.wf-analysis .dd-issue-actions{background:var(--panel)}
+.wf-analysis .res .qt{background:var(--panel2)}
+.wf-analysis .res h5{color:var(--mu)}
+.wf-analysis .studio-tabs{display:flex;gap:6px;margin-bottom:8px}
+.wf-analysis .studio-tabs [aria-pressed=true]{border-color:var(--ac)}
+@container (min-width:951px){
+  .dd-page[data-proto=ai]>.wrap{height:100%}
+  .wf-analysis>.ag{grid-template-columns:clamp(235px,26%,300px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);flex:1;min-height:200px}
+  .wf-analysis>.ag>div{overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-gutter:stable}
+  .wf-analysis .panel:has(>.dd-issue-actions){overflow:clip}
+  .wf-analysis .dd-issue-actions{position:sticky;bottom:0}
+  .wf-analysis>.ag>div:last-child{scroll-padding-bottom:78px}
+}
+@container (max-width:950px){
+  .wf-analysis .il{max-height:26vh;overflow:auto}
+  .wf-analysis .ai-subnav .dd-tools{justify-content:start}
+}
+@container (max-width:520px){
+  .wf-analysis :is(.fq,.ctx,.dd-issue-actions,.dd-ctx-title){padding-inline:12px}
+  .wf-analysis .dd-drop{margin-inline:12px;padding:10px}
+  .wf-analysis .dd-issue-actions .sp{display:none}
+}
+
+.ai-console{display:flex;flex-direction:column;flex:1;min-height:280px;overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.ai-console-bar,.ai-console-meta,.ai-console form{display:flex;align-items:center;gap:8px;padding:10px 12px;flex:none}
+.ai-console-bar,.ai-console-meta{flex-wrap:wrap;background:var(--panel)}
+.ai-console-bar :is(input,select){width:auto;min-height:30px;padding:4px 8px;font-family:inherit}
+.ai-console-bar input{flex:1 1 175px}
+.ai-console-meta{padding-block:0 8px;color:var(--mu);border-bottom:1px solid var(--line);font-size:12px}
+.ai-console-meta label{cursor:pointer;accent-color:var(--ac)}
+.ai-console :is(.ai-output,form,.ai-console-notice){font:13px/1.7 Consolas,'Cascadia Mono',monospace}
+.ai-console .ai-output{padding:12px 14px;overflow:auto;flex:1;min-height:110px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;tab-size:4;scrollbar-gutter:stable}
+.ai-output>div{padding-left:9ch;text-indent:-9ch}
+.ai-output>div:hover{background:var(--panel2)}
+.ai-output time{color:var(--mu)}
+.ai-output strong{display:inline-block;min-width:5ch;text-indent:0}
+.ai-output span,.ai-console form b,.ai-output [data-level=info] strong{color:var(--ac2)}
+.ai-output [data-level=error] :is(strong,b){color:var(--bad)}
+.ai-output [data-level=warning] :is(strong,b){color:var(--warn)}
+.ai-output [data-level=success] strong{color:color-mix(in srgb,var(--dsw-alias-state-success-primary) 75%,var(--tx))}
+.ai-console form{border-top:1px solid var(--line)}
+.ai-console form input{flex:1;font:inherit;color:var(--tx);background:var(--bg);border:0;padding:4px}
+.ai-console-notice{padding:4px 12px;color:var(--mu)}
+@container (max-width:950px){.wf-analysis .ai-console{flex:none;height:clamp(380px,65vh,900px)}}

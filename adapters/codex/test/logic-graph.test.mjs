@@ -51,3 +51,28 @@ test('flows resolve Type.Member endpoints, mention code names and keep prose as 
   assert.equal(graph.layers.at(-1).label, '文中提及（不在组件表中）')
   assert.deepEqual(unresolved.map(flow => flow.from), ['校验', 'Current'])
 })
+
+test('qualified calls and mixed Chinese endpoints resolve without guessing ambiguous short names', () => {
+  const flows = [
+    {from:'法力面板',to:'Core.Mana.Pay()'}, {from:'Mana',to:'Game.Store.Save'},
+    {from:'Mana',to:'Store.Save'}, {from:'Mana',to:'Core.Mana.Reset'},
+    {from:'法力面板',to:'存档服务'}, {from:'存档服务',to:'Audit.Write'},
+  ]
+  const components = ['法力面板','Core.Mana','Core.Store','Game.Store'].map(name=>({name}))
+  const {graph,reasons,mentioned}=logicGraph({components,flows})
+  assert.deepEqual(graph.edges.map(e=>[label(graph,e.from),label(graph,e.to),e.label]),[
+    ['法力面板','Core.Mana','Pay'],['Core.Mana','Game.Store','Save'],['法力面板','存档服务','调用'],['存档服务','Audit','Write'],
+  ])
+  assert.equal(mentioned,2)
+  assert.equal(reasons.get(flows[2]),'名称有歧义')
+  assert.equal(reasons.get(flows[3]),'组件内部调用')
+})
+
+test('a full mention budget never produces a dangling external card',()=>{
+  const flows=Array.from({length:23},(_,i)=>({from:'Router',to:'Handler'+i}))
+  flows.push({from:'Unknown',to:'Missing'})
+  const {graph,reasons,mentioned}=logicGraph({components:[{name:'Router'}],flows})
+  assert.equal(mentioned,23)
+  assert.equal(graph.edges.length,23)
+  assert.equal(reasons.get(flows.at(-1)),'提及节点已达上限')
+})

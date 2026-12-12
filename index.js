@@ -5271,6 +5271,11 @@ export function createStore() {
   async function conceptSnapshot(kind = 'concept') {
     const record = concepts[conceptKind(kind)]
     if (!record) return null
+    // Refresh pre-upgrade diagrams from the saved snapshot only. Never reread a
+    // changed external document or create a new project revision on a view.
+    if (kind === 'logic' && !record.brief.parserRevision && record.text.trim()) {
+      record.brief = parseLogicDesign(record.text, { title: record.title, path: record.sourcePath, sourceFormat: record.sourceFormat })
+    }
     let stale = false
     let sourceMissing = false
     if (record.sourcePath && path.isAbsolute(record.sourcePath)) {

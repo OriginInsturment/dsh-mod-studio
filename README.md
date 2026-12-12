@@ -2,7 +2,12 @@
 
 在 DeepSeek Harness（DSH）里直接制作《杀戮尖塔 2》Mod：打开真实的 Godot 4.5.1 Mono 工程，用可视化预设编辑卡牌、遗物、能力、药水、事件、附魔与角色，把设计文档解析成可复核的内容，**预览后才写入** C# 与本地化文件。
 
-当前版本：**DSH 原生 1.1.5**（`dsh-mod-studio@1.1.5`，插件行 `mod-studio`，路由 `/api/mod-studio`）。仓库同时保留 Codex 适配器（`adapters/codex`，1.1.x）与旧版独立插件（根目录，1.0.25）；**请只启用其中一种创作台**。
+当前版本：**DSH 原生 1.1.6**（`dsh-mod-studio@1.1.6`，插件行 `mod-studio`，路由 `/api/mod-studio`）。仓库同时保留 Codex 适配器（`adapters/codex`，1.1.x）与旧版独立插件（根目录，1.0.25）；**请只启用其中一种创作台**。
+
+## 1.1.6 更新
+
+- **AI 分析**：固定输入区尺寸，优化窄屏布局。切换到「控制台」可按级别、文件名和错误码筛选当前工程的操作与编译记录，输入 `help` 查看内置命令。
+- **逻辑结构图**：改进中文分层、组件表格与调用链识别，长名称自动换行，跨层连线绕开卡片。旧参考在查看时按已保存的原文重绘，不修改原文件。
 
 ## 1.1.5 更新（1.1.4 修复补丁）
 
@@ -28,6 +33,7 @@
 | 同步 | 预览差异 → 确认写入；所有权清单保证只管理创作台生成的文件；冲突项跳过、手改文件不覆盖；条目黄点提示未写入 |
 | 本地化 | `zhs` 为主语言；补全缺失键、按语言统计覆盖、在线翻译（显式确认后发送）；只写创作台管理的键 |
 | 验证 | 真实 `dotnet build` 结果与诊断；版本适配（游戏 / 工程 / BaseLib / RitsuLib / compat）；依赖仓库标签检查 |
+| AI 分析 | 记录实测问题、选择分析资料；在只读控制台查看操作记录、最近编译诊断和输出末尾 |
 | 工程与发布 | 工程设置（基础库、依赖、编辑器）；本地 Git 状态、提交草稿、提交/标签；Steam 创意工坊 `item.vdf` 与 `steamcmd` 发布 |
 | Agent | `mod_studio`（只读/预览）与 `mod_studio_write`（显式写入）两个工具，复用同一套宿主操作 |
 
@@ -44,7 +50,7 @@
 plugin_manager install_bundle target=file:<tarball 绝对路径>
 ```
 
-也可以在本地构建后安装 `adapters/dsh-native/out/dsh-mod-studio-1.1.5.tgz`。安装目录与数据目录分离：
+也可以在本地构建后安装 `adapters/dsh-native/out/dsh-mod-studio-1.1.6.tgz`。安装目录与数据目录分离：
 
 - 插件：DSH profile 的 `node_modules/dsh-mod-studio`；
 - 数据：默认 `DSH_HOME/studio-workspace/.studio`，可用插件配置的 `workspace`、`data`、`excludedRoots` 调整；
@@ -118,7 +124,7 @@ cd ../..
 node adapters/dsh-native/build-native.mjs --baseline <Codex dist/plugin 或已发布 tgz>
 ```
 
-产物：`adapters/dsh-native/out/package` 与 `out/dsh-mod-studio-1.1.5.tgz`。`--baseline` 也可以直接使用本仓库已发布的原生 tgz：vendor 补丁是幂等的，重复构建不会破坏引擎；构建会校验 `resolveHome()` 重定向与后续常量，并执行 `node --check`。
+产物：`adapters/dsh-native/out/package` 与 `out/dsh-mod-studio-1.1.6.tgz`。要包含本版逻辑解析器，请使用本次构建的 `release/plugin` 作为 `--baseline`，不要复用旧版本的引擎。
 
 测试：
 
@@ -128,11 +134,11 @@ npm ci
 node --test test/*.test.mjs
 ```
 
-当前 292 个用例，覆盖宿主守卫、文件读取、设计解析、生成与同步安全、面板 shell 与代码高亮。
+当前 304 个适配器用例，覆盖宿主守卫、文件读取、设计解析、生成与同步安全、面板、控制台、结构图与代码高亮。
 
 ## 版本
 
-- DSH 原生版：`1.1.x`（本 README，当前 1.1.5）
+- DSH 原生版：`1.1.x`（本 README，当前 1.1.6）
 - Codex 适配器：`1.1.x`（与原生版分开编号）
 - 旧版独立插件：`1.0.x`（仓库根目录）
 

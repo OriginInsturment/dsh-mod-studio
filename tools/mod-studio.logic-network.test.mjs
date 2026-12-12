@@ -77,6 +77,18 @@ check('concept reference saved separately', savedConcept?.kind === 'concept' && 
 check('both kinds are stored', (await store.conceptSnapshot('logic'))?.title === '夜暗逻辑结构' && (await store.conceptSnapshot('concept'))?.title === '夜暗概念')
 const logicText = await store.conceptText('logic')
 check('logic source text on demand', logicText?.text.includes('ManaService') && logicText.kind === 'logic')
+const refs = path.join(process.env.DSH_HOME, 'mod-studio', 'concepts')
+const logicFile = path.join(refs, (await fs.readdir(refs)).find(name => name.endsWith('.logic.json')))
+const oldRecord = JSON.parse(await fs.readFile(logicFile, 'utf8'))
+delete oldRecord.brief.parserRevision
+oldRecord.brief.components = []
+const oldText = JSON.stringify(oldRecord)
+await fs.writeFile(logicFile, oldText)
+const reopened = createStore()
+await reopened.load()
+const refreshed = await reopened.conceptSnapshot('logic')
+check('old snapshots are redrawn from saved text', refreshed?.brief.parserRevision === 2 && refreshed.brief.components.some(c => c.name === 'ManaService' && c.layer === '逻辑层'))
+check('view does not overwrite original or bump revision', refreshed?.revision === oldRecord.revision && await fs.readFile(logicFile, 'utf8') === oldText)
 await store.clearConcept('logic')
 check('clear logic keeps concept', (await store.conceptSnapshot('logic')) === null && (await store.conceptSnapshot('concept'))?.title === '夜暗概念')
 

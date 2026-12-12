@@ -7,7 +7,7 @@ import os from 'node:os'
 const here = fileURLToPath(new URL('./', import.meta.url))
 // Native DSH release number. The Codex adapter keeps its own 1.1.x numbering, so
 // every version string in the bundled panel is rewritten to this value.
-const VERSION = '1.1.5'
+const VERSION = '1.1.6'
 const adapter = path.resolve(here, '..', 'codex')
 const baselineIndex = process.argv.indexOf('--baseline')
 const baseline = baselineIndex >= 0
@@ -143,7 +143,7 @@ await writeFile(path.join(out, 'package.json'), json({
   license: 'MIT',
   exports: { '.': './index.js', './client': './client.js', './icon': './icon.svg', './locale/*.json': './locale/*.json' },
   engines: { dsh: '>=0.2.1', node: '>=22' },
-  files: ['index.js', 'host.js', 'client.js', 'data-root.mjs', 'vendor', 'locale/*.json', 'docs', 'icon.svg', 'LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.txt'],
+  files: ['index.js', 'host.js', 'client.js', 'data-root.mjs', 'vendor', 'cordis.patch.yml', 'locale/*.json', 'docs', 'icon.svg', 'LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.txt'],
   dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web', immediately: true, inject: ['@deepseek-ai/dsh-client-ui-layout'] } },
 }))
 await writeFile(path.join(out, 'cordis.patch.yml'), "- insert:\n    - id: mod-studio\n      name: dsh-mod-studio\n")
@@ -154,9 +154,10 @@ await cp(path.join(here, 'docs'), path.join(out, 'docs'), { recursive: true }).c
 for (const name of ['LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.txt', 'icon.svg']) {
   await cp(path.join(base, name), path.join(out, name)).catch(() => {})
 }
-for (const [from, to] of [['assets/cards.svg', 'icon.svg'], ['LICENSE', 'LICENSE'], ['NOTICE.md', 'NOTICE.md'], ['../THIRD-PARTY-NOTICES.txt', 'THIRD-PARTY-NOTICES.txt']]) {
+for (const [from, to] of [['assets/cards.svg', 'icon.svg'], ['LICENSE', 'LICENSE'], ['NOTICE.md', 'NOTICE.md']]) {
   await cp(path.join(adapter, from), path.join(out, to)).catch(() => {})
 }
+await cp(path.join(adapter, 'release', 'THIRD-PARTY-NOTICES.txt'), path.join(out, 'THIRD-PARTY-NOTICES.txt'))
 await mkdir(path.join(out, 'docs'), { recursive: true })
 await cp(path.join(here, 'docs', 'DETAIL.md'), path.join(out, 'docs', 'DETAIL.md'))
 for (const optional of ['README.md', 'session.mjs']) await rm(path.join(out, optional), { force: true })
@@ -164,4 +165,3 @@ for (const optional of ['README.md', 'session.mjs']) await rm(path.join(out, opt
 const archive = path.join(outRoot, `dsh-mod-studio-${VERSION}.tgz`)
 execFileSync('tar', ['-czf', archive, '-C', outRoot, 'package'])
 console.log(JSON.stringify({ out, archive, pageBytes: page.length, clientBytes: client.length, hostBytes: hostBuild.outputFiles[0].text.length }, null, 2))
-

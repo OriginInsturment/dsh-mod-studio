@@ -178,11 +178,10 @@ export function LogicBrief({concept,textOpen,textState,onText}){
     const bucket=byLayer.has(component.layer)?byLayer.get(component.layer):byLayer.get(layers[0]?.name)
     if(bucket)bucket.push(component)
   }
-  const unresolved=new Set(model.unresolved)
   const notes=[
     model.groupedByKind&&model.graph.layers.length>1&&'文档只写了一个分层，结构图按组件类型分栏。',
     model.mentioned>0&&model.mentioned+' 个节点只出现在调用描述里、不在组件表中，放在「文中提及」一栏。',
-    model.unresolved.length>0&&model.unresolved.length+' 条调用的端点是文字描述，无法对应到组件，见「调用列表」。',
+    model.unresolved.length>0&&model.unresolved.length+' 条调用未画线，原因见「调用列表」。',
   ].filter(Boolean)
   const content=view==='map'
     ?(model.graph.nodes.length
@@ -201,9 +200,9 @@ export function LogicBrief({concept,textOpen,textState,onText}){
       :h('div',{className:'dd-cb-flows'},
         flows.length?h('table',null,
           h('thead',null,h('tr',null,h('th',null,'来源'),h('th',null,''),h('th',null,'目标'),h('th',null,'关系'),h('th',null,'结构图'))),
-          h('tbody',null,...flows.map((flow,index)=>h('tr',{key:index,className:unresolved.has(flow)?'off':''},
+          h('tbody',null,...flows.map((flow,index)=>h('tr',{key:index,className:model.reasons.has(flow)?'off':''},
             h('td',null,h('code',null,flow.from)),h('td',{className:'arrow'},'→'),h('td',null,h('code',null,flow.to)),
-            h('td',null,flow.label||flow.kind||'—'),h('td',null,unresolved.has(flow)?'文字描述':'已连线')))))
+            h('td',null,flow.label||flow.kind||'—'),h('td',null,model.reasons.get(flow)||'已连线')))))
           :hint('文档里没有识别到调用或数据流。'))
   return h('div',{className:'dd-cb dd-logic'},
     h(BriefHead,{concept,eyebrow:'逻辑结构设计文档',title:concept?.title||brief.title||'逻辑结构设计',
@@ -697,15 +696,15 @@ function DesignSession({ctx}){
   const editor=ctx.tab==='design',analysis=ctx.tab==='analysis',code=ctx.tab==='code'
   useEffect(()=>{setBatch(null);notify('')},[ctx.tab])
   const title={design:'设计文档',analysis:'AI 分析',code:'代码结构',ancients:'先古',monsters:'怪物',orbs:'充能球'}[ctx.tab]
-  const subtitle=analysis?'在游戏里实测时遇到问题，在这里记下来，创作台把相关内容、代码和记录一起交给 AI 分析。':editor?'在这里写设计：AI 从中提取机制和预设，你复核后导入。':kindsText(ctx.tab)
+  const subtitle=analysis?'记录实测问题，选择交给 AI 的资料；在控制台排查当前工程的操作和编译错误。':editor?'在这里写设计：AI 从中提取机制和预设，你复核后导入。':kindsText(ctx.tab)
   const tools=box('dd-tools',hint(status),status==='保存失败'&&btn('重试保存',()=>save(pending.current)),history.length>1&&select('AI 结果批次',result?.id||'',history.map(r=>r.id),id=>{offer(history.find(r=>r.id===id));setBatch(null)},(_,index)=>batchLabel(history[index],index)),btn('刷新 AI 结果',()=>refresh()))
   return h(ProtoPage,{page:editor||batch?'doc':code?'code':analysis?'ai':'list',wrap:!code||!!batch,className:'dd-page dd-work'},
     (!code||batch)&&(!editor||batch)&&h('section',{className:'hero studio-heading'},h('h2',null,batch?'设计文档':title),!batch&&h('p',null,subtitle)),
-    (!code||batch)&&(!editor||batch)&&tools,
+    !analysis&&(!code||batch)&&(!editor||batch)&&tools,
     message&&h('div',{role:'status',className:'dd-message'},message),
-    !w?!message&&hint('正在读取工程记录…'):h(Fragment,null,
+    analysis?h(Analysis,{...props,tools,w:w?currentDesign(w):null,loading:!message}):!w?!message&&hint('正在读取工程记录…'):h(Fragment,null,
       !batch&&!analysis&&result?.items&&result.id!==w.lastBatch&&row(hint('收到 '+result.items.length+' 项 AI 识别或关联建议'),btn('复核结果',()=>setBatch(result),true)),
-      batch?h(Review,{...props,batch,close:()=>setBatch(null)}):h(editor?Editor:analysis?Analysis:code?Code:Entities,{...props,tools,key:ctx.tab,w:analysis?currentDesign(w):w})))
+      batch?h(Review,{...props,batch,close:()=>setBatch(null)}):h(editor?Editor:code?Code:Entities,{...props,tools,key:ctx.tab})))
 }
 function kindsText(tab){
   return {monsters:'分为两部分：适用于所有怪物的规则，和具体的怪物设计。',ancients:'游戏里的先古之民：出现条件、选项池、对话。',orbs:'被动、激发和数值。'}[tab]+'由手写代码实现，这里不提供预设表单。'
