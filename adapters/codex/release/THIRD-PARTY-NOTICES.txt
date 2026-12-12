@@ -1,4 +1,4 @@
-Creation Studio for Codex 1.1.0 — Third-party notices
+Creation Studio for Codex 1.1.7 — Third-party notices
 
 The plugin’s upstream code license is in plugin/LICENSE. See plugin/NOTICE.md for asset attribution, restrictions and translation service information. The MIT license for the studio code does not apply to all of its assets.
 

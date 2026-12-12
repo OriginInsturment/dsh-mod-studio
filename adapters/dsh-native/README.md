@@ -1,77 +1,34 @@
-# Creation Studio for native DSH (1.1.6)
+# 杀戮尖塔2创作台 · DSH 原生端
 
-The 1.1.6 Creation Studio for DeepSeek Harness. It runs as a normal DSH plugin —
-no Codex process, no MCP AppBridge — and keeps the 1.1 panel, preview/write
-rules and generation pipeline.
+DSH 插件名为 `dsh-mod-studio`，插件项为 `mod-studio`，原生路由为 `/api/mod-studio`。DSH 直接加载 `index.js` 与 `client.js`。运行时不需要安装 Codex，也不需要 MCP 服务。
 
-- Package: `dsh-mod-studio@1.1.6`, plugin row `mod-studio`, route `/api/mod-studio`.
-- Host: `index.js` (DSH entry), `host.js` (guards from the Codex adapter host),
-  `vendor/` (upstream studio engine), `data-root.mjs`.
-- Client: `client.js` (sidebar entry + main panel; the panel runs the shared
-  1.1 UI in a same-origin iframe and calls the route).
-- Agent tools: `mod_studio` (read/preview, never `write=true`) and
-  `mod_studio_write` (open/create/import/sync/localize/ai-result/clear).
-- Data lives outside the repo: `DSH_HOME/studio-workspace/.studio` by default,
-  configurable with `workspace`, `data`, `excludedRoots`.
+## 从源码构建
 
-## Build
-
-Prerequisites (the native build reuses the Codex adapter sources and its generated
-panel bundle):
+在源码包根目录执行，使用 Node.js 22 或更高版本以及支持 `--mtime` 的系统 `tar`：
 
 ```sh
-cd adapters/codex
-npm ci
-node build.mjs --out-dir <absolute path>/release110
+npm ci --prefix adapters/codex
+node scripts/studio.mjs build dsh
 ```
 
-Then:
+依赖锁仍在 `adapters/codex/`，用于安装共用构建工具，不要求先构建或安装另一端。旧命令 `node adapters/dsh-native/build-native.mjs` 转交上述根入口，旧的 `--baseline` 参数不再可用。
+
+- 版本取根目录 `version.json` 的 `dsh` 项。1.1.7 在 1.1.6 的功能基础上提供双端独立构建与共享工程保护。
+- 每轮在新的输出目录生成 `package/` 和 `dsh-mod-studio-<版本>.tgz`，拒绝覆盖非空目录。具体位置见根命令输出。
+- 引擎、面板与主题由 `shared/build.mjs` 从同一份源码生成。仅对 DSH 自己的引擎副本重定向数据目录，保留原生路由、主题桥、对话草稿与 DSH 元数据。不读取旧包、另一端输出或个人安装目录。
+
+## 原生端冒烟检查
+
+在源码根目录执行，下方参数指向这次生成的包目录或 TGZ 解出的 `package/`：
 
 ```sh
-node adapters/dsh-native/build-native.mjs [--baseline <codex dist/plugin dir or .tgz>]
+node adapters/dsh-native/verify.mjs /path/to/package
 ```
 
-`--baseline` defaults to `adapters/codex/dist/plugin`. Outputs
-`adapters/dsh-native/out/package` and
-`adapters/dsh-native/out/dsh-mod-studio-1.1.6.tgz`. The vendor engine's
-`resolveHome()` is redirected to `data-root.mjs`, so the plugin never mutates the
-host `DSH_HOME`. The vendor patch is idempotent (a native tgz can be used as the
-baseline) and the build fails if the redirection or the following engine
-constants are missing.
+验证进程使用临时数据目录和两个合成工程，直接加载包内入口、宿主和引擎。模拟 DSH 的配置、服务和槽位注册，检查工具权限、旧工程拒绝清除、路由、客户端注册、工程间切页恢复、过期预览拒写、改名后只删预设保留代码、删除角色不写其他卡牌。未连接真实 DSH 窗口，不代替原生界面、安装、编译或游戏验收。
 
-## Test
+## 使用边界
 
-```sh
-cd adapters/codex
-node --test test/*.test.mjs
-```
-
-The suite covers host guards, file reads, design parsing, generation, sync
-safety, the panel shell, diagnostic console, graph layout and code-reader highlighter (304 tests).
-
-## Install
-
-Install the tgz as a local DSH bundle, or install a local directory. The plugin
-replaces `dsh-mod-studio@1.0.x`; do not enable both.
-
-## Previous verification (1.1.5)
-
-Measured in isolated DSH profiles and a headless-Edge fixture against this
-artifact, not in the upstream CI:
-
-- Host: workspace defaults, read-only source mount, project creation, drafts →
-  preview → write → C# readback, project switching, out-of-workspace/token/
-  traversal rejection, stale source mount recovery, refused `clear` surfaced to
-  the agent, `git-status` text.
-- UI: panel, cards/source/settings/verify pages, pending badge,
-  cancel-without-write, confirm-write, readback equality, no pending after write,
-  syntax-coloured code reader in light and dark themes.
-- Theme: follows DSH light/dark (including live `theme/change`).
-- Editor: detection and guarded launch; release version/record; local Git
-  commit/tag; online translation with confirmation.
-- Real game source mount is read-only (verified `project.godot` unchanged).
-
-Known differences from the Codex build: "hand to AI" places the context in a new
-conversation draft instead of sending it; no automatic remote push or formal
-publish. Game compilation was exercised with a real `dotnet build`, including
-error parsing.
+- 按需将 TGZ 作为本地 DSH 插件安装，不能同时启用两个同名版本。构建和验证不修改插件安装或用户配置。
+- `mod_studio` 用于读取与预览，不接受 `write=true`；`mod_studio_write` 用于打开、创建、导入、同步或清除工程等。面板的「交给 AI」只创建草稿，需在对话中确认发送。
+- 默认工作区为 `DSH_HOME/studio-workspace`，数据保存在其 `.studio` 子目录。可配置 `workspace`、`data` 和 `excludedRoots`。不要让两个宿主共用私有数据目录，也不要同时写入同一工程。操作说明见 [使用说明](docs/DETAIL.md)。

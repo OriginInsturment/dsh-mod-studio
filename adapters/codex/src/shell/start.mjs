@@ -20,6 +20,7 @@ export function StartScreen(ctx) {
       setPath(value)
       const result=await api('source-configure',{path:value})
       ctx.setSource(result.state)
+      setIssue(previous=>previous?.scope==='mount'?null:previous)
       setEditing(false)
       setPath('')
       await ctx.loadState()

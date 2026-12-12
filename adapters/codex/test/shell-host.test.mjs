@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, writeFile, readFile, readdir, rename, symlink } from 'node:fs/promises'
+import { mkdir, writeFile, readFile, readdir, rename, symlink, link } from 'node:fs/promises'
 import path from 'node:path'
 import { workflowFixture } from './fixtures.mjs'
 import { createHost } from '../src/host.mjs'
@@ -31,11 +31,61 @@ test('recent projects reflect availability and order',async()=>{
   await rename(next,next+'-moved')
   assert.equal((await list())[0].available,false)
 })
+test('switching projects returns the target tab immediately, never the previous tab',async()=>{
+  const {host,project}=await workflowFixture()
+  const next=project+'2'
+  await mkdir(next)
+  await writeFile(path.join(next,'project.godot'),'config_version=5')
+  await writeFile(path.join(next,'Two.csproj'),'<Project><PropertyGroup><RootNamespace>Two</RootNamespace></PropertyGroup></Project>')
+  const select=async root=>(await host.dispatch('set-project',{root})).body
+  await host.dispatch('ui-state',{projectRoot:project,tab:'cards'})
+  const opened=await select(next)
+  assert.equal(opened.ok,true)
+  assert.equal(opened.lastTab,undefined)
+  await host.dispatch('ui-state',{projectRoot:opened.root,tab:'design'})
+  assert.equal((await select(project)).lastTab,'cards')
+  assert.equal((await select(next)).lastTab,'design')
+})
+
+test('a malformed unrelated draft does not block startup, but linked drafts are rejected',async()=>{
+  const {home,project,config,load}=await workflowFixture()
+  const dir=path.join(config.data,'mod-studio','drafts')
+  await mkdir(dir,{recursive:true})
+  await writeFile(path.join(dir,'unused.json'),'{broken')
+  const reopened=await createHost(config,load)
+  assert.equal((await reopened.dispatch('state')).body.root,project)
+  await writeFile(path.join(home,'other.json'),'{}')
+  await link(path.join(home,'other.json'),path.join(dir,'linked.json'))
+  await assert.rejects(reopened.dispatch('state'),/Linked JSON/)
+  await assert.rejects(createHost(config,load),/Linked JSON/)
+})
+
+test('unavailable source mount shows a notice until remounted; excluded sources cannot be reused',async()=>{
+  const {source,config,load}=await workflowFixture()
+  await assert.rejects(createHost({...config,excludedRoots:[source]},load),/excluded/)
+  const moved=source+'-moved'
+  await rename(source,moved)
+  const reopened=await createHost(config,load)
+  assert.equal((await reopened.dispatch('startup-issue')).body.issue?.scope,'mount')
+  assert.equal((await reopened.dispatch('source-configure',{path:moved})).body.ok,true)
+  assert.equal((await reopened.dispatch('startup-issue')).body.issue,null)
+})
+
 test('forget removes only the selected recent entry',async()=>{
   const {host,project}=await workflowFixture()
   assert.equal((await host.dispatch('recent-list')).body.recent.length,1)
   assert.deepEqual((await host.dispatch('recent-forget',{root:project})).body.recent,[])
   assert.equal((await host.dispatch('state')).body.root,project)
+})
+
+test('rapid tab changes persist in arrival order even while state is being read',async()=>{
+  const {host,project}=await workflowFixture()
+  const tabs=Array.from({length:16},(_,i)=>['cards','character','design','code'][i%4])
+  const writes=tabs.flatMap(tab=>[host.dispatch('ui-state',{projectRoot:project,tab}),host.dispatch('state')])
+  const latest=host.dispatch('ui-state',{projectRoot:project,read:true})
+  for (const reply of await Promise.all(writes)) assert.equal(reply.status,200,reply.body.error?.message)
+  assert.equal((await latest).body.tab,tabs.at(-1))
+  assert.equal((await host.dispatch('state')).body.lastTab,tabs.at(-1))
 })
 
 test('remembered page is stored per project and rejects foreign tabs',async()=>{
@@ -53,7 +103,7 @@ test('remembered page is stored per project and rejects foreign tabs',async()=>{
 })
 test('new project actions reject absent and stale project identities',async()=>{
   const {host}=await workflowFixture()
-  for(const action of ['compile-record','project-file-read','project-record-read','project-record-append','pending-summary'])
+  for(const action of ['compile-record','project-file-read','project-record-read','project-record-append','pending-summary','delete-character-preset','replace-character','delete-character','delete-card','mechanism-write','concept-text'])
     for(const projectRoot of [undefined,'stale']){
       const r=await host.dispatch(action,{projectRoot})
       assert.equal(r.status,409)
@@ -185,6 +235,31 @@ test('design and settings guard the project and preserve the manifest',async()=>
   assert.equal(saved.version,undefined)
   assert.ok(saved.dependencies.length)
 })
+test('destructive content actions require confirmation for the active project',async()=>{
+  const {host,project}=await workflowFixture()
+  for(const action of ['delete-character-preset','delete-character','replace-character','delete-card']){
+    const reply=await host.dispatch(action,{projectRoot:project,className:'Example'})
+    assert.equal(reply.body.error?.code,'studio-codex/confirm',action)
+  }
+})
+
+test('AI graph writeback checks the design and retains earlier graphs after 20 other batches',async()=>{
+  const {host,project}=await workflowFixture()
+  const {designDigest}=await import('../src/shell/design-model.mjs')
+  const {writeRecord,readRecord}=await import('../src/project-data.mjs')
+  const graph={id:'graph',designDigest:await designDigest({docs:[]}),dataflow:{nodes:[{id:'a',label:'A'}]}}
+  const send=(batch,extra)=>host.agent({action:'ai-result',projectRoot:project,batch,...extra})
+  await assert.rejects(send({...graph,designDigest:'0'.repeat(64)}),/摘要/)
+  const previous=Array.from({length:20},(_,i)=>({id:'batch-'+i,items:[]}))
+  await writeRecord(project,'design','ai-history',{version:1,batches:[...previous,graph]})
+  const batch={id:'new',designDigest:graph.designDigest,hierarchy:{layers:[{id:'ui',label:'UI'}],nodes:[{id:'b',label:'B',layer:'ui'}]}}
+  const {data:{token}}=await send(batch)
+  await send(batch,{token,write:true})
+  const {batches}=await readRecord(project,'design','ai-history')
+  assert.deepEqual(batches.slice(1),[...previous,graph])
+  assert.deepEqual(batches[0].hierarchy,batch.hierarchy)
+})
+
 test('AI handback requires matching selection and a preview of the same batch',async()=>{
   const {host,project}=await workflowFixture()
   const q={action:'ai-result',projectRoot:project,batch:{id:'one',items:[]}}

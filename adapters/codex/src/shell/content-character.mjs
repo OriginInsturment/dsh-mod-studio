@@ -54,13 +54,13 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
  const [confirmReplace,setConfirmReplace]=useState(false)
  const [pending,setPending]=useState('')
  const [notice,setNotice]=useState('')
- useEffect(()=>{setPresetToDelete(null);setConfirmReplace(false);setPending('');setNotice('')},[hero?.className])
+ useEffect(()=>{setPresetToDelete(null);setConfirmReplace(false);setPending('');setNotice('')},[root,hero?.className])
  async function runCharacterAction(name,body,success){
-   if(pending)return
+   if(pending||ctx.busy||!ctx.isCurrentProject())return
    setPending(name);setNotice('')
    try{
-     await ctx.flushDrafts?.()
-     const result=await ctx.api(name,{projectRoot:ctx.state.root,...body,drafts:ctx.drafts})
+     const result=await ctx.runHostAction(name,{...body,confirm:true,drafts:ctx.drafts})
+     if(!result||!ctx.isCurrentProject()||result.project?.root!==root)return
      if(result?.drafts){
        if(ctx.acceptProject&&result.project)ctx.acceptProject(result,result.drafts)
        else ctx.updateDrafts?.(()=>result.drafts)
@@ -77,7 +77,7 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
      return '已删除预设，代码保留'+(files?`；已解除 ${files} 个生成文件的归属`:'')
    })
  }
- const replaceCode=()=>runCharacterAction('replace-character',{className:hero.className,confirm:true},result=>{
+ const replaceCode=()=>runCharacterAction('replace-character',{className:hero.className},result=>{
    setConfirmReplace(false)
    return '已替换 '+(result?.file||hero.className)+'；原文件备份在 '+(result?.backup||'.modstudio/backups')
  })

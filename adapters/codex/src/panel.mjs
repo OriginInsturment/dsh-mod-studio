@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { applyDocumentTheme, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps'
 import { app, listDirectory } from './client-bridge.mjs'
-import { StudioDirectoryPanel, zh, en } from '../.build/panel-upstream.mjs'
+import { StudioDirectoryPanel, zh, en } from 'studio:panel-upstream'
 
 const mount = createRoot(document.getElementById('studio'))
 function applyHostContext(context) {

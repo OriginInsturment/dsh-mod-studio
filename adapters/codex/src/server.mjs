@@ -2,10 +2,9 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server'
 import { z } from 'zod'
 import { studioName, studioVersion } from './branding.mjs'
+import { READ_ACTIONS, WRITE_ACTIONS } from '../../../shared/contracts.mjs'
 
 export const UI_URI = `ui://dsh-mod-studio/v${studioVersion}/panel.html`
-const READ_ACTIONS = ['git-status','commit-draft','ai-result','status', 'defaults', 'docs', 'parse', 'import', 'preview', 'sync', 'drafts', 'knowledge', 'concept', 'concept-import']
-const WRITE_ACTIONS = ['ai-result','open', 'create', 'import', 'sync', 'localize', 'concept-import']
 
 function result(data, text = '', isError = false) {
   return { structuredContent: data, content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) }
@@ -38,7 +37,7 @@ export function createServer({ studio, html, icons = [] }) {
       title: write ? '修改创作台内容' : '读取与预览创作台',
       description: write
         ? 'After previewing ai-result, save with action=ai-result, projectRoot, same batch, token and write=true. Use upstream Creation Studio actions open/create/import/sync/localize. import and sync write only with write=true. Always preview intended code changes first.'
-        : 'Read git-status or commit-draft with projectRoot. Preview ai-result with projectRoot and batch {id,designDigest?,items?,flow?,issueId?,analysis?}. For nonempty items and flows echo the designDigest from the panel. Read status, docs, drafts or knowledge; parse designs, preview generation, dry-run import or sync. For STS2 use action=knowledge with topic=sts2-index for the catalog, sts2-guide for troubleshooting or sts2-t000 through sts2-t082 for a chapter. Check target versions before coding. This tool never accepts write=true.',
+        : 'Read git-status or commit-draft with projectRoot. Preview ai-result with projectRoot and batch {id,designDigest?,items?,flow?,dataflow?,hierarchy?,issueId?,analysis?}. For nonempty items, flows, dataflow and hierarchy graphs echo the designDigest from the panel. Read status, docs, drafts or knowledge; parse designs, preview generation, dry-run import or sync. For STS2 use action=knowledge with topic=sts2-index for the catalog, sts2-guide for troubleshooting or sts2-t000 through sts2-t082 for a chapter. Check target versions before coding. This tool never accepts write=true.',
       inputSchema: upstreamSchema.extend({projectRoot:z.string().optional(),batch:z.record(z.string(),z.unknown()).optional(),token:z.string().optional(), action: z.enum(write ? WRITE_ACTIONS : READ_ACTIONS), ...(!write ? { write: z.literal(false).optional() } : {}) }).strict(),
       annotations: { readOnlyHint: !write, destructiveHint: write, openWorldHint: false },
     }, async args => {

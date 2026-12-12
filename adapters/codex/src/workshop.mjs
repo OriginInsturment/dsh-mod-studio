@@ -388,7 +388,17 @@ export async function workshopPrepare({ root, state, contentPath, args = {} } = 
   const account = stringArgument(args.account, 64, '账号').trim()
   if (account && !/^[A-Za-z0-9][A-Za-z0-9_.-]{1,63}$/.test(account)) throw Error('账号名格式无效：只填写 Steam 账号名，不要填写密码或邮箱。')
   const saved = await readWorkshopState(root)
-  const publishedFileId = normalizeId(args.publishedFileId) || normalizeId(saved.publishedFileId)
+  const publishedFileId = Object.hasOwn(args, 'publishedFileId')
+    ? normalizeId(args.publishedFileId)
+    : normalizeId(saved.publishedFileId)
+  if (args.confirmNoExistingItem === true && publishedFileId) {
+    throw Error('不能同时填写已发布 ID 并确认没有创建物品。')
+  }
+  const lastResult = saved.lastResult && typeof saved.lastResult === 'object' && !Array.isArray(saved.lastResult) ? saved.lastResult : null
+  const outcomeUncertain = !!lastResult && lastResult.reconciled !== true && (lastResult.requiresReconciliation === true || lastResult.ok === false)
+  if (outcomeUncertain && !publishedFileId && args.confirmNoExistingItem !== true) {
+    throw Error('上次 SteamCMD 结果不确定。请核对创意工坊：填写已发布 ID，或确认该物品没有创建后再生成上传文件。')
+  }
 
   const extension = path.extname(previewSource).toLowerCase() === '.jpeg' ? '.jpg' : path.extname(previewSource).toLowerCase()
   const preview = path.join(dir, 'preview' + extension)
@@ -407,6 +417,10 @@ export async function workshopPrepare({ root, state, contentPath, args = {} } = 
     publishedFileId, at: new Date().toISOString(),
   }
   const patch = { prepared }
+  if (!publishedFileId && Object.hasOwn(args, 'publishedFileId')) patch.publishedFileId = ''
+  if (outcomeUncertain && (publishedFileId || args.confirmNoExistingItem === true)) {
+    patch.lastResult = { ...lastResult, reconciled: true, reconciledAt: new Date().toISOString() }
+  }
   if (account) patch.account = account
   if (publishedFileId) patch.publishedFileId = publishedFileId
   await writeWorkshopState(root, patch)
@@ -470,7 +484,7 @@ export async function workshopPublish({ root, state, args = {}, prepared = null 
   const ok = run.code === 0 && !run.timedOut && !run.error
   const lastResult = {
     at: new Date().toISOString(), ok, code: run.code, timedOut: run.timedOut,
-    command, tail, durationMs, error: run.error || '',
+    command, tail, durationMs, error: run.error || '', requiresReconciliation: !nextId,
   }
   const patch = { prepared: recorded ? { ...recorded, vdf: realVdf } : { vdf: realVdf }, lastResult }
   if (account) patch.account = account

@@ -1,7 +1,7 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react'
 import {box,row,space,hint,btn,stamp,request,compareSaved} from './design-ui.mjs'
 import {studioElement as h} from '../client-bridge.mjs'
-import {currentDesign,designDigest,extractable} from './design-model.mjs'
+import {currentDesign,designDigest,extractable,GRAPH_LIMITS} from './design-model.mjs'
 import {fitLines,hierarchyLayout} from './design-network-layout.mjs'
 
 const NODE_COLORS={event:'#7aa2ff',resource:'#9b8cff',state:'#5fd0c0',service:'#f2b84b',command:'#ff8a5c',ui:'#ff7aa8',data:'#6f8cff',class:'#7aa2ff',interface:'#5fd0c0',enum:'#b78ce8',record:'#9b8cff',component:'#8a93a8',external:'#c9a06a',other:'#8a93a8'}
@@ -12,9 +12,9 @@ export const kindLabel=kind=>NODE_LABELS[kindOf(kind)]||kindOf(kind)
 
 export function sanitizeGraph(graph,kind){
   if(!graph||typeof graph!=='object')return null
-  const nodes=(Array.isArray(graph.nodes)?graph.nodes:[]).filter(node=>node&&typeof node.id==='string'&&typeof node.label==='string').slice(0,200)
+  const nodes=(Array.isArray(graph.nodes)?graph.nodes:[]).filter(node=>node&&typeof node.id==='string'&&typeof node.label==='string').slice(0,GRAPH_LIMITS.nodes)
   const ids=new Set(nodes.map(node=>node.id))
-  const edges=(Array.isArray(graph.edges)?graph.edges:[]).filter(edge=>edge&&ids.has(edge.from)&&ids.has(edge.to)&&edge.from!==edge.to).slice(0,400)
+  const edges=(Array.isArray(graph.edges)?graph.edges:[]).filter(edge=>edge&&ids.has(edge.from)&&ids.has(edge.to)&&edge.from!==edge.to).slice(0,GRAPH_LIMITS.edges)
   return {
     title:typeof graph.title==='string'?graph.title:'',
     summary:typeof graph.summary==='string'?graph.summary:'',
@@ -391,7 +391,7 @@ export function NetworkPage({ctx,w,kind,history,refreshAI,notify}){
         '可以读取工程目录中的源码；只读，不要修改工程。',
         '把结果作为 AI 结果写回：先用 mod_studio 的 action=ai-result 预览（batch 中只放 id、designDigest 和 '+cacheKey+'），再用 mod_studio_write 同一 batch 加 token 与 write:true 写回。',
         'batch 结构必须是：'+schema,
-        'node id 必须唯一，edges 只能引用已存在的 node id；节点上限 120、边上限 260。',
+        'node id 必须唯一，edges 只能引用已存在的 node id；节点上限 '+GRAPH_LIMITS.nodes+'、边上限 '+GRAPH_LIMITS.edges+'。',
       ].join('\n')
       request(ctx,task,{project:{root:ctx.state.root,modId:project.modId,namespace:project.namespace,library:project.library},files,mechanisms,concept:concept?.brief||null,logic:logic?.brief||null,documents:extractable(w).map(doc=>({title:doc.title,content:doc.content.slice(0,40000)}))})
       notify('已把「'+label+'」生成请求放入新对话草稿；发送后回来点「刷新结果」。')

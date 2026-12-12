@@ -1,4 +1,5 @@
 import {transformCardScan} from './card-scan.mjs'
+import {transformCharacterOwnership} from './character-ownership.mjs'
 import {equipmentCatalog} from './equipment-catalog.mjs'
 import {transformKeyChanges} from './key-changes.mjs'
 import {transformRelics} from './relic-scan.mjs'
@@ -67,5 +68,6 @@ export function transformServer(input, topics = []) {
     if (transformed.split(before).length !== 2) throw Error('Unsupported compile anchor: ' + before)
     transformed = transformed.replace(before,after)
   }
+  transformed = transformCharacterOwnership(transformed)
   return "export const supportsSyncInspection = true\nexport { localizationEntries, readManifest as readStudioOwnership }\n"+transformCardScan(transformKeyChanges(transformRelics(transformTerms(transformed))),equipmentCatalog).replace(anchor, "    const candidates = []\n    await walkFiles(root, '', 0, candidates)")
 }

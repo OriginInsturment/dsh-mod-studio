@@ -177,4 +177,3 @@
 .cs-character .cs-charConfirmActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .cs-character .cs-charNotice { flex-basis: 100%; color: var(--dsw-alias-state-success-primary, #3c9d71); font-size: 12px; line-height: 1.6; }
 .cs-character .ms2-charPresetRow { justify-content: center; }
-

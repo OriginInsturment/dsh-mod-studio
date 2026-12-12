@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "reference": "v1.1.6",
+  "changeLevel": "L4",
+  "targets": [
+    "dsh",
+    "codex"
+  ],
+  "shared": [
+    "shared/",
+    "adapters/codex/src/shell/",
+    "adapters/codex/src/host.mjs",
+    "adapters/codex/src/panel.mjs"
+  ],
+  "contract": "shared/contracts.mjs",
+  "modelActionsChanged": false,
+  "dataMigrationRequired": false,
+  "changes": [
+    "AI 分析和调试控制台切换保留草稿",
+    "逻辑图分层、关系定位和按旧快照重绘",
+    "保留统一构建、预览及删除保护"
+  ],
+  "hosts": {
+    "dsh": {
+      "extraWrites": [
+        "clear"
+      ],
+      "transport": "/api/mod-studio",
+      "aiTransfer": "draft"
+    },
+    "codex": {
+      "extraWrites": [],
+      "transport": "stdio",
+      "aiTransfer": "confirmed-host-message"
+    }
+  },
+  "examples": [
+    {
+      "action": "ui-state",
+      "payload": {
+        "projectRoot": "<activeRoot>",
+        "tab": "cards"
+      },
+      "expect": 200
+    },
+    {
+      "action": "delete-character",
+      "payload": {
+        "projectRoot": "<staleRoot>",
+        "className": "Hero",
+        "confirm": true
+      },
+      "expect": 409
+    }
+  ],
+  "verification": "Use the build report for the exact source fingerprint and archive digests. Native windows and game execution are separate."
+}

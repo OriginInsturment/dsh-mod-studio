@@ -68,9 +68,8 @@ export async function receiveAI(root,args) {
   const token=digest(JSON.stringify([root,batches,batch]))
   if(!args.write)return {ok:true,data:{write:false,token,previousId:previous?.id,batch}}
   if(token!==args.token)throw Error('请先预览本次 AI 结果，确认工程和结果没有变化。')
-  // Keep the history bounded: every batch may be several MiB and is re-read on each
-  // preview, so older batches are dropped once the recent ones are covered.
-  await writeRecord(root,'design','ai-history',{version:1,batches:[{...batch,savedAt:new Date().toISOString()},...batches].slice(0,20)})
+  // Prior work and the last graph of each kind must survive unrelated replies.
+  await writeRecord(root,'design','ai-history',{version:1,batches:[{...batch,savedAt:new Date().toISOString()},...batches]})
   return {ok:true,data:{write:true,id:batch.id}}
 }
 

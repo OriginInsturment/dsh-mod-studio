@@ -66,6 +66,10 @@ test('external document reading requires an explicit absolute path', async () =>
   await writeFile(path.join(project, 'Design.md'), 'Selected project document')
   await writeFile(path.join(excluded, 'Design.md'), 'Excluded cwd document')
   const guarded = await createHost({ ...config, excludedRoots: [excluded] }, load)
+  for (const target of [path.join(excluded,'Design.md'),path.join(config.data,'source-area.json')]) {
+    await assert.rejects(guarded.dispatch('read-external-doc',{path:target}),/excluded|studio data/i)
+    await assert.rejects(guarded.dispatch('save-concept',{kind:'logic',projectRoot:project,path:target,external:true}),/excluded|studio data/i)
+  }
   const previousCwd = process.cwd()
   try {
     process.chdir(excluded)
@@ -73,6 +77,43 @@ test('external document reading requires an explicit absolute path', async () =>
     assert.equal(reply.body.text, 'Selected project document')
     await assert.rejects(guarded.dispatch('read-external-doc', { path: 'Design.md' }), /绝对路径/)
   } finally { process.chdir(previousCwd) }
+})
+
+test('upstream mechanism skeleton is scoped, previewed, explicitly confirmed, and never overwrites', async () => {
+  const { host, project } = await workflowFixture('ritsu', true)
+  const input = {
+    projectRoot: project,
+    mechanism: {
+      name: '计时器',
+      fields: [{ name: 'Ticks', type: 'int' }],
+      methods: [{ name: 'Advance', parameters: 'int elapsed', returnType: 'void' }],
+    },
+    className: 'TimerMechanism',
+    directory: 'Scripts/Mechanisms',
+  }
+
+  const stale = await host.dispatch('mechanism-plan', { ...input, projectRoot: project + '-stale' })
+  assert.equal(stale.status, 409)
+
+  const plan = await host.dispatch('mechanism-plan', input)
+  assert.equal(plan.status, 200, JSON.stringify(plan.body.error))
+  assert.equal(plan.body.exists, false)
+  assert.match(plan.body.content, /NotImplementedException/)
+  const target = path.join(project, plan.body.path)
+
+  const unconfirmed = await host.dispatch('mechanism-write', input)
+  assert.equal(unconfirmed.status, 400)
+  await assert.rejects(readFile(target), { code: 'ENOENT' })
+
+  const written = await host.dispatch('mechanism-write', { ...input, confirm: true })
+  assert.equal(written.status, 200, JSON.stringify(written.body.error))
+  const content = await readFile(target, 'utf8')
+  assert.match(content, /class TimerMechanism/)
+  assert.match(content, /NotImplementedException/)
+
+  const duplicate = await host.dispatch('mechanism-write', { ...input, confirm: true })
+  assert.equal(duplicate.status, 400)
+  assert.equal(await readFile(target, 'utf8'), content)
 })
 
 test('settings require the rendered project identity and cannot alter a switched project', async () => {

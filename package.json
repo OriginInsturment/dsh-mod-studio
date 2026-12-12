@@ -3,6 +3,18 @@
   "version": "1.0.25",
   "private": false,
   "type": "module",
+  "scripts": {
+    "setup": "npm ci --prefix adapters/codex --no-audit --no-fund",
+    "plan": "node scripts/studio.mjs plan",
+    "adapt": "node scripts/studio.mjs adapt",
+    "version:sync": "node scripts/sync-version.mjs",
+    "verify:source": "node scripts/studio.mjs verify",
+    "pack:source": "node scripts/studio.mjs source",
+    "build:dsh": "node scripts/studio.mjs build dsh",
+    "build:codex": "node scripts/studio.mjs build codex",
+    "build:all": "node scripts/studio.mjs build all",
+    "test": "node scripts/studio.mjs test"
+  },
   "description": "Slay the Spire 2 Creation Studio: create Godot 4.5.1 Mono mod projects, inspect project content, parse design documents, generate semantic C# through an ownership-checked pipeline, and use the mod_studio agent tool or CLI.",
   "keywords": [
     "deepseek",

@@ -117,7 +117,42 @@ function dependencyState(id, installedVersion, requiredVersion, known) {
   if (!known) return 'unknown'
   if (!installedVersion) return 'missing'
   if (!requiredVersion) return 'ok'
-  return compareVersions(installedVersion, requiredVersion) >= 0 ? 'ok' : 'update-required'
+  return compareSemverVersions(installedVersion, requiredVersion) >= 0 ? 'ok' : 'update-required'
+}
+
+function prereleaseIdentifiers(value) {
+  const text = normalize(value).split('+', 1)[0]
+  const separator = text.indexOf('-')
+  return separator < 0 ? null : text.slice(separator + 1).split('.')
+}
+
+function comparePrereleaseIdentifier(left, right) {
+  const leftNumeric = /^\d+$/.test(left)
+  const rightNumeric = /^\d+$/.test(right)
+  if (leftNumeric && rightNumeric) {
+    const a = BigInt(left)
+    const b = BigInt(right)
+    return a < b ? -1 : a > b ? 1 : 0
+  }
+  if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+/** Compare numeric versions with SemVer prerelease ordering. */
+export function compareSemverVersions(left, right) {
+  const core = compareVersions(left, right)
+  if (core !== 0) return core
+  const a = prereleaseIdentifiers(left)
+  const b = prereleaseIdentifiers(right)
+  if (!a && !b) return 0
+  if (!a) return 1
+  if (!b) return -1
+  const count = Math.min(a.length, b.length)
+  for (let index = 0; index < count; index += 1) {
+    const compared = comparePrereleaseIdentifier(a[index], b[index])
+    if (compared !== 0) return compared
+  }
+  return a.length - b.length
 }
 
 /**
@@ -143,7 +178,7 @@ export async function checkVersions({ root, project, state } = {}) {
   if (!install) notes.push('未检测到游戏安装目录：请在工程 csproj 中填写 Sts2Dir，或安装《杀戮尖塔 2》。')
   else if (!installed) notes.push('已找到游戏目录，但无法从 release_info.json 读取本机版本号。')
   if (!targetVersion) notes.push('工程尚未声明目标游戏版本：请检查 csproj 的 Sts2GameVersion。')
-  if (installed && targetVersion && compareVersions(installed, targetVersion) !== 0) {
+  if (installed && targetVersion && compareSemverVersions(installed, targetVersion) !== 0) {
     notes.push(`工程目标版本 ${targetVersion} 与本机安装 ${installed} 不一致：请切换到对应游戏分支，或按目标版本重新编译。`)
   }
   if (channel === 'beta' && normalize(info.stableVersion) && targetVersion === normalize(info.stableVersion)) {
@@ -167,7 +202,7 @@ export async function checkVersions({ root, project, state } = {}) {
   if (library === 'base') {
     if (!info.baseLibDir) notes.push('未检测到 BaseLib 安装目录：请先在创意工坊订阅并启用 BaseLib。')
     else if (!normalize(info.baseLibVersion)) notes.push('已找到 BaseLib，但无法读取 BaseLib.json 中的版本号。')
-    if (baseRequirement?.minVersion && normalize(info.baseLibVersion) && compareVersions(info.baseLibVersion, baseRequirement.minVersion) < 0) {
+    if (baseRequirement?.minVersion && normalize(info.baseLibVersion) && compareSemverVersions(info.baseLibVersion, baseRequirement.minVersion) < 0) {
       notes.push(`BaseLib ${normalize(info.baseLibVersion)} 低于清单要求 ${baseRequirement.minVersion}：请更新创意工坊中的 BaseLib。`)
     }
   } else if (library === 'ritsu') {
@@ -177,13 +212,13 @@ export async function checkVersions({ root, project, state } = {}) {
     if (compat.length && targetVersion && !compat.includes(targetVersion)) {
       notes.push(`RitsuLib 没有游戏版本 ${targetVersion} 的兼容程序集（可用：${compat.join('、')}）：请更新 RitsuLib 或调整工程目标版本。`)
     }
-    if (ritsuRequirement?.minVersion && normalize(info.ritsuVersion) && compareVersions(info.ritsuVersion, ritsuRequirement.minVersion) < 0) {
+    if (ritsuRequirement?.minVersion && normalize(info.ritsuVersion) && compareSemverVersions(info.ritsuVersion, ritsuRequirement.minVersion) < 0) {
       notes.push(`RitsuLib ${normalize(info.ritsuVersion)} 低于清单要求 ${ritsuRequirement.minVersion}：请更新创意工坊中的 RitsuLib。`)
     }
   }
 
   const status = installed && targetVersion
-    ? (compareVersions(installed, targetVersion) === 0 ? 'match' : 'update-available')
+    ? (compareSemverVersions(installed, targetVersion) === 0 ? 'match' : 'update-available')
     : 'unknown'
   return {
     game: {
@@ -256,7 +291,7 @@ function tagVersions(stdout) {
   return [...versions]
 }
 function highestVersion(versions) {
-  return versions.slice().sort((left, right) => compareVersions(right, left))[0] || ''
+  return versions.slice().sort((left, right) => compareSemverVersions(right, left))[0] || ''
 }
 
 /**
@@ -314,7 +349,7 @@ export async function checkDependencyRepos({ root, contentPath } = {}) {
       ? 'unknown'
       : !latest || !required
         ? 'unknown'
-        : compareVersions(latest, required) >= 0 ? 'ok' : 'update-required'
+        : compareSemverVersions(latest, required) >= 0 ? 'ok' : 'update-required'
     dependencies.push({ id, repo, ref, required, latest, status, ...(error ? { error } : {}) })
   }
   return { configured: true, file: DEPENDENCY_FILE.join('/'), git: !!git, dependencies, checkedAt: new Date().toISOString() }

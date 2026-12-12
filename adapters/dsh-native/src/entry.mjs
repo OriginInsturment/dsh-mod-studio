@@ -1,5 +1,5 @@
 /**
- * 杀戮尖塔2创作台 1.1.6 · 原生 DSH 宿主入口。
+ * 杀戮尖塔2创作台 · 原生 DSH 宿主入口。
  *
  * 与 Codex 适配器的区别：这里直接是 DSH 原生插件，不经过 MCP AppBridge 或 Codex 进程。
  * 面板通过 DSH 的 connection.fetch 路由与宿主通信；工程与草稿落盘到本机，
@@ -8,7 +8,7 @@
 import path from 'node:path'
 import os from 'node:os'
 import { mkdir } from 'node:fs/promises'
-import { createHost } from './host.js'
+import { createHost, READ_ACTIONS, WRITE_ACTIONS as COMMON_WRITES } from './host.js'
 import { setStudioDataRoot } from './data-root.mjs'
 
 import z from '@deepseek-ai/schemastery'
@@ -21,13 +21,13 @@ export const Config = z.object({
 
 export const inject = ['connection']
 
+const VERSION = '__DSH_VERSION__'
 const ROUTE = '/api/mod-studio'
 const json = (value, status = value?.status || 200) => Response.json(value, { status, headers: { 'cache-control': 'no-store' } })
 const failure = (message, status = 403) => ({ status, body: { ok: false, error: { code: 'studio-native/denied', message } } })
 
 const DESIGN_KINDS = ['character', 'cards', 'relics', 'powers', 'potions', 'events', 'enchantments']
-const READ_ACTIONS = ['status', 'defaults', 'docs', 'parse', 'import', 'preview', 'sync', 'drafts', 'knowledge', 'git-status', 'commit-draft', 'ai-result', 'concept', 'concept-import']
-const WRITE_ACTIONS = ['ai-result', 'open', 'create', 'import', 'sync', 'localize', 'concept-import', 'clear']
+const WRITE_ACTIONS = [...COMMON_WRITES, 'clear']
 const SHARED_PROPERTIES = {
   project: { type: 'string', description: 'Absolute mod project folder for open.' },
   source: { type: 'string', description: 'Absolute read-only game source folder for open.' },
@@ -99,6 +99,7 @@ function registerTool(ctx, studio) {
       }),
       async execute(args, exec) {
         exec?.signal?.throwIfAborted()
+        if (!(canWrite ? WRITE_ACTIONS : READ_ACTIONS).includes(args?.action)) throw new Error(name + ' 不支持该操作。')
         if (!canWrite && args?.write === true) throw new Error('mod_studio 是只读工具；请先用它预览，再用 mod_studio_write 写入。')
         const host = await studio()
         let result
@@ -118,12 +119,12 @@ function registerTool(ctx, studio) {
       },
     }))
     register('mod_studio', false, [
-      'Read and preview the Slay the Spire 2 Creation Studio (native DSH 1.1.6). This tool never writes files.',
+      `Read and preview the Slay the Spire 2 Creation Studio (native DSH ${VERSION}). This tool never writes files.`,
       'Actions: status, defaults, docs, drafts, knowledge, parse, preview, import (dry run unless write=true), sync (dry run), git-status, commit-draft, ai-result (preview), concept, concept-import.',
       'Read a design or draft state before changing anything; preview generated C# before asking for a write. Unrecognised prose is reported, never turned into invented gameplay code.',
     ].join('\n'))
     register('mod_studio_write', true, [
-      'Change the Slay the Spire 2 Creation Studio (native DSH 1.1.6). The studio panel is the visual surface for the same host.',
+      `Change the Slay the Spire 2 Creation Studio (native DSH ${VERSION}). The studio panel is the visual surface for the same host.`,
       'Actions: open (source is read-only), create, import (write=true), sync (write=true), localize, ai-result (write=true with the preview token), concept-import, clear.',
       'Always preview with mod_studio first. Sync skips conflicts and never overwrites hand-edited files; source areas are read only.',
     ].join('\n'))
@@ -143,8 +144,7 @@ export function apply(ctx, config = {}) {
   async function start() {
     const { workspace, data, excludedRoots } = resolvePaths(config)
     await mkdir(workspace, { recursive: true })
-    setStudioDataRoot(data)
-    return createHost({ workspace, data, excludedRoots }, () => import('./vendor/index.js'))
+    return createHost({ workspace, data, excludedRoots, setDataRoot: setStudioDataRoot }, () => import('./vendor/index.js'))
   }
   const studio = () => (ready ??= start().catch(error => { ready = null; throw error }))
 

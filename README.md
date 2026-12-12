@@ -2,7 +2,13 @@
 
 在 DeepSeek Harness（DSH）里直接制作《杀戮尖塔 2》Mod：打开真实的 Godot 4.5.1 Mono 工程，用可视化预设编辑卡牌、遗物、能力、药水、事件、附魔与角色，把设计文档解析成可复核的内容，**预览后才写入** C# 与本地化文件。
 
-当前版本：**DSH 原生 1.1.6**（`dsh-mod-studio@1.1.6`，插件行 `mod-studio`，路由 `/api/mod-studio`）。仓库同时保留 Codex 适配器（`adapters/codex`，1.1.x）与旧版独立插件（根目录，1.0.25）；**请只启用其中一种创作台**。
+**1.1.7 · 同一套源码，两个独立安装包。** [DSH 原生版](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.1.7) 使用 TGZ，[Codex 版](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/codex-v1.1.7) 使用插件 ZIP。开发者使用单独的 `creation-studio-1.1.7-…-source.zip`；GitHub 自动生成的 Source code 不是插件安装包。
+
+## 1.1.7 更新
+
+- 在完成 1.1.6 的控制台、逻辑解析及结构图适配后，统一两端的业务规则、工程验收用例和打包入口，宿主通信和私有数据独立。
+- 修复角色改名后只删预设可能误删旧代码、删除角色或卡牌时夹带其他未确认修改的问题。检测到未完成的同步或仍在使用的角色池时会阻止操作。
+- 快速切页按顺序保存；保留历史 AI 结果，避免普通回复挤掉已生成的网络图。完整变更与输入基线见 [双端说明](CHANGELOG-DUAL.md)。
 
 ## 1.1.6 更新
 
@@ -50,7 +56,7 @@
 plugin_manager install_bundle target=file:<tarball 绝对路径>
 ```
 
-也可以在本地构建后安装 `adapters/dsh-native/out/dsh-mod-studio-1.1.6.tgz`。安装目录与数据目录分离：
+本地测试使用本轮构建报告列出的 TGZ；不要把测试版与正式版混装。安装目录与数据目录分离：
 
 - 插件：DSH profile 的 `node_modules/dsh-mod-studio`；
 - 数据：默认 `DSH_HOME/studio-workspace/.studio`，可用插件配置的 `workspace`、`data`、`excludedRoots` 调整；
@@ -115,31 +121,21 @@ plugin_manager install_bundle target=file:<tarball 绝对路径>
 
 ## 从源码构建
 
-```sh
-cd adapters/codex
-npm ci
-node build.mjs --out-dir <绝对路径>/release
-
-cd ../..
-node adapters/dsh-native/build-native.mjs --baseline <Codex dist/plugin 或已发布 tgz>
-```
-
-产物：`adapters/dsh-native/out/package` 与 `out/dsh-mod-studio-1.1.6.tgz`。要包含本版逻辑解析器，请使用本次构建的 `release/plugin` 作为 `--baseline`，不要复用旧版本的引擎。
-
-测试：
+参照 [双端接手说明](AI-START.md) 与 [版本清单](version.json)。根目录运行：
 
 ```sh
-cd adapters/codex
-npm ci
-node --test test/*.test.mjs
+npm run verify:source
+npm run setup
+npm test
+npm run build:all
 ```
 
-当前 304 个适配器用例，覆盖宿主守卫、文件读取、设计解析、生成与同步安全、面板、控制台、结构图与代码高亮。
+只需一端时用 `npm run build:codex` 或 `npm run build:dsh`。输出在新建的 `studio-out/` 子目录；无需将另一端的安装包当作构建基线。随包的 `source-lock.json` 按实际文件计算。用 Git 维护时请完整取回固定提交，不用浅克隆；没有 Git 历史时请使用 `npm run pack:source` 导出的独立源码 ZIP。
 
 ## 版本
 
-- DSH 原生版：`1.1.x`（本 README，当前 1.1.6）
-- Codex 适配器：`1.1.x`（与原生版分开编号）
+- DSH 原生版：`1.1.7`（`v1.1.7`）
+- Codex 适配器：`1.1.7`（`codex-v1.1.7`）
 - 旧版独立插件：`1.0.x`（仓库根目录）
 
 历史改动见 [CHANGELOG.md](CHANGELOG.md)，发布包见 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases)。

@@ -1,18 +1,21 @@
 # Creation Studio for Codex
 
-**Codex v1.1.0** · 下载 GitHub Release 附件 dsh-mod-studio-codex-1.1.0.zip，解压后按 [中文安装说明](release/README-zh.md) 配置。不要将自动生成的仓库源码 ZIP 当作插件安装包。DSH 原生版本沿用上游编号。
+双端开发请先读 [根目录 AI-START](../../AI-START.md)。推荐使用根目录的 `npm run build:codex` 或 `npm run build:all`，不会修改本机市场 dist。本文的旧本机安装流程仅供已获确认的本机安装使用。源码 ZIP 中不提供历史原型素材和维护仓库的辅助提取工具。
+
+**Codex 1.1.7** · 基于 DSH v1.1.6 的共享核心，携带双端写入保护。按 [中文安装说明](release/README-zh.md) 配置。不要将自动生成的仓库源码 ZIP 当作插件安装包。
 
 To package a portable copy, build to a fresh --out-dir without --workspace, then copy the three files from release/ to its root and zip the entire directory including .agents/. Refresh the dependency license notices when the lockfile changes.
 
 Codex host adapter for dsh-mod-studio. The original studio UI, parser, semantic
 generator and Host operations are reused; the DSH package remains unchanged.
 
-Current reviewed base: **1.0.25**, commit `a9d38c4`; Codex release:
-**1.1.0**. The vendor bundle includes DOCX support. New concept,
-character, pool and compile actions use the selected project identity; concept
-document paths are checked for both explicit paths and saved document UIDs.
-Concept storage is restricted to the independent data directory. The panel maps
-DSH colors to host theme variables and adapts its header to narrow viewports.
+Current reviewed core package: **1.0.25**, source commit `8c6ad26`; Codex
+release: **1.1.7**, adapted to DSH `v1.1.6`. The pinned source adds
+external document references, DOCX/code-text decoding, mechanism parsing and
+skeleton previews, card deletion, and on-demand concept text. The Codex host
+keeps project identity checks, explicit write confirmation, and separate data
+storage. The panel also restores the last page per project, caches inspection
+results against project files, and marks changed entries until they are written.
 
 Previous t1 validation: 24/24 adapter tests, five synthetic upstream test suites, and official
 AppBridge + real stdio MCP checks for source/project selection, dark/light theme
@@ -160,3 +163,15 @@ To refresh after reviewing the workspace notes, run node sync-knowledge.mjs <abs
 使用临时工程在 Edge、官方 AppBridge 和 stdio MCP 中检查首屏、概览、迁移、验证、
 最近列表、知识库和明暗主题。延迟创建、旧编译结果使用模拟响应验证。
 未验收原生 Codex 窗口、真实工程编译或游戏运行。
+
+## 1.1.7（基于 DSH 1.1.6）
+
+- AI 分析新增当前工程控制台；逻辑图支持中文分层、表格、调用链和长名称。旧参考只从已保存的快照重绘。
+
+- 沿用上游 Codex 适配中的游戏/依赖版本检查、创意工坊内容准备与发布流程，以及配套界面调整。
+- 纳入 v1.1.2/v1.1.3 核心变化：DOCX 与代码文本读取、概念正文读取、机制解析与 C# 骨架预览/新建、卡牌删除；适配独立的 Codex 文件边界和状态存储。
+- v1.1.4–1.1.5：切换工程恢复目标页；代码阅读器支持 C#、JSON 和 XML 着色。概念设计、逻辑结构两种参考分别保存，逻辑图可拖拽和复位。数据流与结构分层网络通过 AI 结果预览、确认写回，不自动发送，后续批次不截断原历史。
+- 角色预设与代码分开删除。只删除预设保留已生成代码；删除角色代码前应核对角色池及关联内容。删除和替换需明确确认；保护手工编辑，无关草稿不随删除操作写入。
+- `upstream.json` 固定在 DSH v1.1.6 tag 提交 `8c6ad26`；其 `package.json` 仍声明核心包版本 `1.0.25`。维护仓库校验 Git 对象和六个核心文件；解压的源码包使用导出校验清单和六个核心文件哈希。两端共用转换后的引擎与写入保护。
+- 创意工坊发布必须在界面确认；测试流程不启动 SteamCMD。
+- `node verify-ui.mjs --suite upgrade115` 用隔离工程检查切换恢复、明暗着色、改名后删除预设和逻辑图交互。浏览器测试不替代原生窗口验收。

@@ -1,4 +1,5 @@
 import {createEditBufferStore} from './edit-buffer-store.mjs'
+export { READ_ACTIONS, WRITE_ACTIONS } from '../../../shared/contracts.mjs'
 import {editorState} from './editors.mjs'
 import {releaseAction} from './release-host.mjs'
 import {checkDependencyRepos, checkVersions} from './version-check.mjs'
@@ -52,8 +53,7 @@ function externalDocumentPath(value) {
 
 // External references are explicit, user-picked local files: Design docs absorb
 // Markdown/text/DOCX bodies, PDFs only register a source reference.
-async function readExternalDocument(input) {
-  const absolute = externalDocumentPath(input?.path)
+async function readExternalDocument(absolute) {
   const info = await stat(absolute).catch(() => null)
   if (!info?.isFile()) throw new Error('文件不存在或不是普通文件：' + absolute)
   if (info.size > EXTERNAL_DOC_LIMIT) throw new Error('文档超过 20 MiB。')
@@ -118,7 +118,7 @@ export function startupReason(error){
   return '请检查工程路径和访问权限，或重新选择工程。'
 }
 
-export async function createHost({ workspace, data, excludedRoots = [], previewFrames }, loadStudio) {
+export async function createHost({ workspace, data, excludedRoots = [], previewFrames, setDataRoot }, loadStudio) {
   const workspaceRoot = await realpath(workspace)
   const dataRoot = await closestReal(path.resolve(data))
   const excluded = excludedRoots.map(value => path.resolve(value))
@@ -174,6 +174,8 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   // Validate saved selections before the upstream load can scan a directory.
   if (!within(workspaceRoot, dataRoot) || dataRoot === workspaceRoot) throw new Error('Data must be in a separate workspace subdirectory.')
   checkExcluded(dataRoot)
+  // Reject a native rebind before recovery can modify another profile's state.
+  if (setDataRoot) await setDataRoot(dataRoot)
   await mkdir(dataRoot, { recursive: true })
   async function guardData(file) {
     if (!within(dataRoot, await closestReal(file))) throw new Error('Saved data path leaves the workspace data directory.')
@@ -215,17 +217,16 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   const mounted = await readJson(await guardData(path.join(dataRoot, 'source-area.json'))).catch(() => null)
   if (mounted?.sourcePath) {
     try { await sourcePath(mounted.sourcePath) }
-    catch (error) { startupIssue ??= { root: selected?.root ?? null, scope: 'mount', message: '上次挂载的游戏源码无法打开：' + startupReason(error) } }
-  }
-  const draftDir = await guardData(path.join(dataRoot, 'mod-studio', 'drafts'))
-  const draftFiles = await readdir(draftDir).catch(error => { if (error.code === 'ENOENT') return []; throw error })
-  for (const file of draftFiles.filter(name => name.endsWith('.json'))) {
-    // One unreadable draft is skipped instead of failing every studio action.
-    try { await readJson(await guardData(path.join(draftDir, file))) }
-    catch (error) { console.error('Skipping unreadable studio draft ' + file + ': ' + error.message) }
+    catch (error) {
+      // The engine rereads source-area.json. Never let it load a rejected path.
+      if (!['ENOENT','ENODEV','ENXIO','ENOTDIR'].includes(error.code)) throw error
+      startupIssue ??= { root: mounted.sourcePath, scope: 'mount', message: '上次挂载的游戏源码无法打开：' + startupReason(error) }
+    }
   }
   async function guardStudioStorage() {
-    for (const name of ['concepts','projects']) {
+    // Validate links before every operation, but let the store parse only the
+    // selected project's draft. A broken draft elsewhere must not block startup.
+    for (const name of ['concepts','projects','drafts']) {
       const folder = await guardData(path.join(dataRoot, 'mod-studio', name))
       const files = await readdir(folder).catch(error => { if (error.code === 'ENOENT') return []; throw error })
       for (const file of files.filter(entry => entry.toLowerCase().endsWith('.json'))) {
@@ -239,7 +240,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   // rather than skipped.
   await guardStudioStorage()
 
-  process.env.DSH_HOME = dataRoot
+  if (!setDataRoot) process.env.DSH_HOME = dataRoot
   const { apply, supportsSyncInspection, localizationEntries, readStudioOwnership } = await loadStudio()
   const routes = new Map()
   let tool
@@ -258,21 +259,29 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   const assetRoute = routes.get('/api/mod-studio/asset')
   const frameRoute = routes.get('/api/mod-studio/frame')
   if (!api || !assetRoute || !tool) throw new Error('Upstream Host is missing required routes or the mod_studio tool.')
-  let queue = Promise.resolve()
-  const serial = operation => {
-    const result = queue.then(operation)
-    queue = result.catch(() => {})
-    return result
+  function createQueue() {
+    let queue = Promise.resolve()
+    return operation => {
+      const result = queue.then(operation)
+      queue = result.catch(() => {})
+      return result
+    }
   }
-  async function state() {
-    const response = await api(new Request('http://studio.invalid/api/mod-studio', { method: 'POST', body: '{"action":"state"}' }))
-    const body = await response.json()
+  const serial = createQueue()
+  // Keep tab writes ordered and independent of long compiles. Reads of the
+  // same file must join this queue too: on Windows they can block rename().
+  const serialUI = createQueue()
+  async function withLastTab(body) {
     // The remembered page travels with the state so the panel can restore it
     // before the first paint instead of racing a second round trip.
     if (body?.root && body?.project) {
-      try { const ui = await local.ui.get(body.root); if (ui?.tab) body.lastTab = ui.tab } catch {}
+      try { const ui = await serialUI(() => local.ui.get(body.root)); if (ui?.tab) body.lastTab = ui.tab } catch {}
     }
     return body
+  }
+  async function state() {
+    const response = await api(new Request('http://studio.invalid/api/mod-studio', { method: 'POST', body: '{"action":"state"}' }))
+    return response.json()
   }
   const initial = await state()
   if (initial.ok && selected?.root && !startupIssue && !initial.project) await recover('上次工程加载失败，请检查工程配置与文件。')
@@ -342,6 +351,14 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     const target = path.isAbsolute(input) ? input : path.resolve(current.root || workspaceRoot, input)
     return contentPath(target, current.root)
   }
+  async function guardExternalDocument(input) {
+    const requested = externalDocumentPath(input)
+    checkExcluded(requested)
+    const resolved = await realpath(requested)
+    checkExcluded(resolved)
+    if (within(dataRoot, resolved)) throw Error('Cannot reference a document inside studio data.')
+    return externalDocumentPath(resolved)
+  }
   async function guardConceptInput(args) {
     if (!args.docUid || (typeof args.text === 'string' && args.text.trim())) return
     const current = await state()
@@ -373,11 +390,11 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (typeof action !== 'string' || !payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid studio action or payload.')
     const args = { ...payload, action }
     await guardStudioStorage()
-    if (action === 'read-external-doc') return { status: 200, body: await readExternalDocument(args) }
+    if (action === 'read-external-doc') return { status: 200, body: await readExternalDocument(await guardExternalDocument(args.path)) }
     if (action === 'external-list') return { status: 200, body: { ok: true, ...(await listExternalFiles(args.path)) } }
     if (action === 'import-external-buffer') return { status: 200, body: await readExternalBuffer(args) }
     // The panel restores its page from this copy instead of a second round trip.
-    if (action === 'state') return { status: 200, body: await state() }
+    if (action === 'state') return { status: 200, body: await withLastTab(await state()) }
     if (action === 'startup-issue') return { status: 200, body: { ok: true, issue: startupIssue } }
     if (action === 'recent-list' || action === 'recent-forget') {
       const entries = action === 'recent-list' ? await local.recent.list() : await local.recent.forget(args.root)
@@ -394,6 +411,10 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       const success = data => ({status:200,body:{ok:true,...data}})
       const reads = projectReads(root,contentPath,localizationEntries,readStudioOwnership)
       try {
+        if (['delete-character','delete-character-preset','replace-character','delete-card'].includes(action)) {
+          if (args.confirm !== true) return {status:400,body:{ok:false,error:{code:'studio-codex/confirm',message:'请先确认删除或替换操作。'}}}
+          if (await projectPath(root) !== root) throw Error('工程实际路径已改变，请重新打开。')
+        }
         if(action==='translate-localization'&&args.confirmOnline!==true)throw Error('请先确认将中文本地化内容发送给在线翻译服务。')
         if (action === 'compile-record') return success({record:await local.compile.get(root)})
         if (action.startsWith('studio-') || ['translate-localization','edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','project-design-save','project-file-open','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','compile-project','project-settings','adapt-check','adapt-deps'].includes(action)) {
@@ -515,7 +536,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (action === 'source-configure') args.path = args.path ? await sourcePath(args.path) : ''
     const externalConcept = ['parse-concept', 'save-concept'].includes(action) && args.external === true && !!args.path
     if (externalConcept) {
-      const absolute = externalDocumentPath(args.path)
+      const absolute = await guardExternalDocument(args.path)
       if (/\.pdf$/i.test(absolute)) throw new Error('PDF 概念文档请先转为 DOCX 或 Markdown。')
       const info = await stat(absolute).catch(() => null)
       if (!info?.isFile()) throw new Error('文件不存在或不是普通文件：' + absolute)
@@ -548,6 +569,8 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       await local.compile.save(args.projectRoot,{...body,...buildInfo,compileId:args.compileId,at,projectRoot:args.projectRoot,passed:body.passed === true})
       body.recordedAt = at
     }
+    if (body.ok && action === 'set-project') await withLastTab(body)
+    if (body.ok && ['source-clear','source-configure'].includes(action) && startupIssue?.scope === 'mount') startupIssue = null
     if (body.ok && ['set-project','create-project'].includes(action)) await remember(body.project || body.state?.project)
     if (action === 'project-defaults' && body.ok) body.defaultParent = workspaceRoot
     return { status: response.status, body }
@@ -582,6 +605,11 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (['parse', 'import', 'concept-import'].includes(args.action) && args.path) args.path = await guardDocument(args.path)
     if (args.action === 'concept-import') await guardConceptInput(args)
     const result = await tool.execute(args, { signal: new AbortController().signal })
+    if (args.action === 'defaults' && result?.data) {
+      result.data.defaultParent = workspaceRoot
+      result.text = String(result.text || '').replace(/^Default parent:.*$/m, () => 'Default parent: ' + workspaceRoot)
+    }
+    if (args.action === 'open' && args.source && result.data?.project && startupIssue?.scope === 'mount') startupIssue = null
     if (args.action === 'open' || (args.action === 'create' && result.data?.opened)) await remember((await state()).project)
     return result
   }
@@ -612,7 +640,11 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     return { url: 'data:' + mimeType + ';base64,' + bytes.toString('base64') }
   }
   return {
-    dispatch: (action, payload) => action === 'cancel-compile' ? cancelCompile(payload) : action === 'ui-state' ? dispatchNow(action, payload) : serial(() => dispatchNow(action, payload)),
+    dispatch(action, payload) {
+      if (action === 'cancel-compile') return cancelCompile(payload)
+      const enqueue = action === 'ui-state' ? serialUI : serial
+      return enqueue(() => dispatchNow(action, payload))
+    },
     agent: args => serial(() => agentNow(args)),
     image: (...args) => serial(() => imageNow(...args)),
     parameters: tool.parameters,

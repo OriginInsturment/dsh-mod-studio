@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { stat, link, utimes, cp, mkdtemp, readFile, mkdir, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { stat, link, utimes, cp, mkdtemp, readFile, mkdir, writeFile, rm } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import os from 'node:os'
@@ -8,10 +9,24 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { verifyPin, versions } from '../../../shared/checks.mjs'
 
-test('isolated package build preserves local install output and starts with its declared workspace', async () => {
+test('isolated package build preserves local install output and starts with its declared workspace', async t => {
   const root = fileURLToPath(new URL('../', import.meta.url))
-  const home = await mkdtemp(path.join(os.tmpdir(), 'studio-package-'))
+  const packageInfo = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
+  const lock = JSON.parse(await readFile(path.join(root, 'package-lock.json'), 'utf8'))
+  const branding = await readFile(path.join(root, 'src/branding.mjs'), 'utf8')
+  const sourcePlugin = JSON.parse(await readFile(path.join(root, 'plugin.json'), 'utf8'))
+  assert.equal(packageInfo.version, versions.codex)
+  assert.equal(lock.version, packageInfo.version)
+  assert.equal(lock.packages[''].version, packageInfo.version)
+  assert.equal(sourcePlugin.version, packageInfo.version)
+  const brandingVersion = /^export const studioVersion = '([^']+)'/m.exec(branding)?.[1]
+  assert.equal(brandingVersion, packageInfo.version)
+  const tempRoot = process.env.STUDIO_TEST_TMP || os.tmpdir()
+  await mkdir(tempRoot, { recursive: true })
+  const home = await mkdtemp(path.join(tempRoot, 'studio-package-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
   const outputRoot = path.join(home, 'test-marketplace')
   await mkdir(path.join(outputRoot, 'plugin/assets'), { recursive: true })
   await writeFile(path.join(outputRoot, 'plugin/assets/cards.png'), 'obsolete color icon')
@@ -27,9 +42,15 @@ test('isolated package build preserves local install output and starts with its 
   assert.equal(manifest.$schema, 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json')
   assert.equal(manifest.mcpServers['creation-studio'].command, 'node')
   const source = JSON.parse(await readFile(path.join(installed, 'upstream.json'), 'utf8'))
-  assert.equal(source.version, '1.0.25')
-  assert.equal(source.commit.length, 40)
+  assert.deepEqual(source, verifyPin())
+  assert.deepEqual(Object.keys(source.files).sort(), ['client.js', 'design.js', 'docx.js', 'index.js', 'scaffold.js', 'semantic.js'])
+  const upstreamRoot = path.resolve(root, '../..')
+  for (const [file, expected] of Object.entries(source.files)) {
+    const content = (await readFile(path.join(upstreamRoot, file), 'utf8')).replace(/\r\n/g, '\n')
+    assert.equal(createHash('sha256').update(content).digest('hex'), expected, `Incorrect upstream pin for ${file}`)
+  }
   const plugin = JSON.parse(await readFile(path.join(installed, 'plugin.json'), 'utf8'))
+  assert.equal(plugin.version, versions.codex)
   const iconPath = plugin.extensions['com.openai'].interface.composerIcon
   assert.match(iconPath, /\.svg$/, 'Keep a single lightweight icon for the monochrome sidebar')
   assert.match(await readFile(path.join(installed, iconPath), 'utf8'), /<svg\b/)
@@ -44,6 +65,7 @@ test('isolated package build preserves local install output and starts with its 
   const transport = new StdioClientTransport({ command: process.execPath, args: declaration.args.map(expand), cwd: expand(declaration.cwd), env: environment, stderr: 'pipe' })
   try {
     await client.connect(transport)
+    assert.equal(client.getServerVersion().version, versions.codex)
     assert.equal(client.getServerVersion().icons[0].mimeType, 'image/svg+xml')
     assert.match(client.getServerVersion().icons[0].src, /^data:image\/svg\+xml;base64,/)
     const state = await client.callTool({ name: 'mod_studio', arguments: { action: 'status' } })
@@ -67,6 +89,7 @@ test('isolated package build preserves local install output and starts with its 
     assert.ok((await topicText('sts2-guide')).includes('常用词解释'))
     assert.equal(await topicText('../sts2-t072'), knowledge.structuredContent.data.text)
     const openTool = (await client.listTools()).tools.find(tool => tool.name === 'open_creation_studio')
+    assert.equal(openTool._meta.ui.resourceUri, 'ui://dsh-mod-studio/v'+versions.codex+'/panel.html')
     const page = (await client.readResource({ uri: openTool._meta.ui.resourceUri })).contents[0].text
     assert.ok(page.includes('StudioDirectoryPanel'))
     assert.ok(page.includes('sts2-index') && page.includes('sts2-t073'))
@@ -95,12 +118,29 @@ test('isolated package build preserves local install output and starts with its 
     assert.ok(readConcept.structuredContent.data.concept)
     const projectRoot=opened.structuredContent.data.project.root
     const panel=async(action,extra={})=>(await client.callTool({name:'creation_studio_action',arguments:{action,payload:{projectRoot,...extra}}})).structuredContent
+    const logicText='# Logic\n## 表现层\n- View：显示当前状态。\n## 逻辑层\n- Status：计算状态。\nView 调用 Status。'
+    const logic=(await panel('save-concept',{kind:'logic',text:logicText})).body.concept
+    assert.equal(logic.brief.format,'mod-studio/logic-brief')
+    assert.equal((await panel('concept-text',{kind:'logic'})).body.conceptText.text,logicText)
+    assert.equal((await panel('clear-concept',{kind:'logic'})).body.ok,true)
+    assert.equal((await panel('concept',{kind:'logic'})).body.concept,null)
+    assert.equal((await panel('concept-text',{kind:'concept'})).body.conceptText.text,conceptText)
+    assert.equal((await panel('replace-character',{className:'Other',projectRoot:home,confirm:true})).status,409)
+    const tools=(await client.listTools()).tools
+    assert.match(tools.find(t=>t.name==='mod_studio').description,/dataflow.*hierarchy/)
+    const batch={id:'flow1',designDigest:createHash('sha256').update('[]').digest('hex'),dataflow:{nodes:[{id:'a',label:'A'}]}}
+    const graph=await client.callTool({name:'mod_studio',arguments:{action:'ai-result',projectRoot,batch}})
+    assert.ok(graph.structuredContent.data.token)
+    const savedGraph=await client.callTool({name:'mod_studio_write',arguments:{action:'ai-result',projectRoot,batch,token:graph.structuredContent.data.token,write:true}})
+    assert.equal(savedGraph.structuredContent.data.write,true)
+    assert.deepEqual((await panel('project-record-read',{kind:'design',name:'ai-history'})).body.value.batches[0].dataflow,batch.dataflow)
     const seed=await client.callTool({name:'mod_studio_write',arguments:{action:'import',text:'## 卡牌\n### CodexStrike\n- 类名：CodexStrike\n- 类型：攻击\n- 费用：1\n- 目标：任意敌人\n- 效果：造成 9 点伤害。',write:true}})
     assert.ok(!seed.isError)
     const plan=await panel('sync-inspect')
     assert.equal(plan.status,200,JSON.stringify(plan.body.error))
     const summary=(await panel('pending-summary')).body
     assert.equal(summary.unwritten,plan.body.changes.length)
+    assert.ok(summary.changedItems.some(x=>x.kind==='cards'&&x.className==='CodexStrike'&&x.type==='create'))
     assert.equal(summary.writeCounts.cards,plan.body.changes.filter(x=>/Scripts\/Cards\/|\/cards\.json$/.test(x.path)).length)
     const output=plan.body.changes.find(x=>x.path.endsWith('CodexStrike.cs'))
     assert.ok(output,JSON.stringify(plan.body).slice(0,850))
@@ -109,6 +149,9 @@ test('isolated package build preserves local install output and starts with its 
     await assert.rejects(readFile(target),{code:'ENOENT'})
     await mkdir(path.dirname(target),{recursive:true})
     await writeFile(target,'// handwritten')
+    const edited=(await panel('pending-summary')).body
+    assert.ok(edited.conflicts.includes(output.path))
+    assert.ok(!edited.changedItems.some(x=>x.className==='CodexStrike'))
     assert.notEqual((await panel('sync-apply',{token:plan.body.token})).status,200)
     const next=(await panel('sync-inspect')).body
     assert.ok(next.conflicts.some(x=>x.path===output.path))
@@ -130,6 +173,7 @@ test('isolated package build preserves local install output and starts with its 
     const potion=path.join(project,generated.find(x=>x.path.endsWith('DemoPotion.cs')).path)
     await utimes(potion,1234567890,1234567890)
     const unchanged=(await apply()).body.report
+    assert.deepEqual((await panel('pending-summary')).body.changedItems,[])
     assert.equal((await stat(potion)).mtimeMs,1234567890000)
     assert.deepEqual([...unchanged.written,...unchanged.updated,...unchanged.removed],[])
     const zhs=path.join(project,'DefaultNamespaceProject','localization','zhs')

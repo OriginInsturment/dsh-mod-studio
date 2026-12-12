@@ -605,8 +605,9 @@ export function Editor({ctx,w,save,notify,setBatch,tools}){
   }
   return h(Fragment,null,
     box('tabs3',tab('文档',()=>show(false),!concept),tab('概念参考',()=>show(true),concept),space(),tools),
+    !concept&&box('dd-switch',...['目录','正文','识别'].map(t=>btn(t,()=>view(t),t===panel,false,{key:t}))),
     concept?h(Concept,{ctx,doc,notify}):box('dl dd-docs mode-'+panel+(wide?' wide':''),
-      box('lst dd-panel list',box('lh',h('b',null,'文档'),space(),btn('＋ 新建',()=>add('设计'),'tiny'),btn('引用',()=>openExternal(true),'tiny')),
+      box('lst dd-panel list',box('lh',h('b',null,'文档'),space(),btn('＋ 新建',()=>add('设计'),true,false,{'aria-label':'新建文档'}),btn('引用',()=>openExternal(true),true)),
         ...categories.map(c=>{const list=w.docs.filter(d=>d.category===c);return h(Fragment,{key:c},
           box('fold',c+' · '+(c==='设计'?list.length:'不提取')),
           ...list.map(d=>h('div',{key:d.id,className:'di'+(c==='设计'?'':' x')+(doc===d?' on':''),...clickable(()=>choose(d.id))},

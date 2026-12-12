@@ -1,4 +1,4 @@
-// DSH 原生版 AppBridge 垫片：面板里的 1.1.0 界面通过同源路由与宿主通信。
+// DSH 原生版 AppBridge 垫片：共享面板通过同源路由与宿主通信。
 // 不依赖 Codex；「交给 AI」把资料放进当前 DSH 工作区的新对话草稿。
 export class App {
   async connect() {}

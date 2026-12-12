@@ -1,0 +1,7 @@
+# DSH 接手
+
+先读根 AI-START.md。专属代码是本目录的 src/entry.mjs、src/shim.mjs、src/client-template.js 和原生打包。两端共用的动作从 shared/contracts.mjs 导入；原生 clear 另有工程身份保护。
+
+1. 根目录执行 `npm run build:dsh`。不需要 Codex 成品、安装目录或旧 TGZ，禁止指定 --baseline。公共源码的实际位置见 AI-RULES.md。
+2. 核对 TGZ 中 package/ 内容、版本、数据根和只读操作；verify.mjs 在隔离进程模拟 DSH 注册并验证真实插件入口和路由。AI 转交是草稿，不能当作已发送。真正的 DSH 桌面窗口需独立验收。
+3. 发现共性问题交共同集成人处理，不在 shim 中复制业务。普通用户更新正式 DSH 使用官方发布包。

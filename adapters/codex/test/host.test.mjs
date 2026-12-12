@@ -16,12 +16,16 @@ async function fixture() {
 }
 
 test('isolated empty Host exposes the same model tool and HTTP store', async () => {
-  const { host } = await fixture()
+  const { host, workspace } = await fixture()
   assert.equal(typeof host.agent, 'function')
   const reply = await host.dispatch('state')
   assert.equal(reply.body.root, null)
   const status = await host.agent({ action: 'status' })
   assert.equal(status.data.project, null)
+  const defaults = await host.agent({ action: 'defaults' })
+  const parent = await realpath(workspace)
+  assert.equal(defaults.data.defaultParent, parent)
+  assert.ok(defaults.text.includes('Default parent: ' + parent))
   await assert.rejects(host.agent({ action: 'surprise' }), /action|invalid|unknown/i)
 })
 

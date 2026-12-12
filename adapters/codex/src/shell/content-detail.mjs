@@ -50,7 +50,8 @@ export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,toggle,detailR
   const original=document&&sourceRange(document,linked)
   const pair=(key,value)=>h('div',{className:'kv2'},h('span',null,key),h('span',null,value))
   const group=(title,...children)=>h('div',{className:'dsec'},h('h5',null,title),...children)
-  const locked=draft&&protectedMembers(ctx).has(draft.uid)
+  const loading=!!ctx.edits&&!ctx.edits.loaded
+  const locked=loading||draft&&protectedMembers(ctx).has(draft.uid)
   const preview=()=>ctx.openPreview({file:row.file})
   const codeOwned=!!code?.file&&code.isGenerated!==false
   async function deleteCard(){
@@ -102,13 +103,13 @@ export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,toggle,detailR
     linked&&group('设计来源',hint(document.title||linked.name),original?h('blockquote',null,excerpt):hint('未定位到当前原文'),
       btn('查看设计文档',()=>ctx.navigate('design',{id:linked.docId,...(original?{section:linked.id}:{})}),'tiny')),
     h('div',{className:'acts4'},
-      draft?btn('编辑预设',()=>edit(draft),'accent ct-edit'):btn('导入为预设',()=>edit(importSource(ctx,code),'import'),'accent'),
-      draft&&btn('复制',()=>edit(draft,'copy')),
+      draft?btn('编辑预设',()=>edit(draft),'accent ct-edit',{disabled:loading}):btn('导入为预设',()=>edit(importSource(ctx,code),'import'),'accent',{disabled:loading}),
+      draft&&btn('复制',()=>edit(draft,'copy'),'',{disabled:loading}),
       code?.file&&btn(ctx.editor?.label||'打开文件',()=>ctx.openFile(code.file)),
       btn('交给 AI',()=>ctx.openAI(['请结合当前工程检查并完善',item.title,item.className,code?.file,original&&excerpt].filter(Boolean).join('\n'))),
       btn('预览并写入',preview),
       draft&&tab!=='cards'&&btn('删除预设',()=>confirm(true),'danger',{disabled:locked,title:locked?'请先保存或取消未完成的草稿。':''}),
-      (draft||code)&&tab==='cards'&&btn('删除卡牌…',()=>{say('');setReferences([]);setDel({preset:!!draft,code:!!code?.file&&codeOwned})},'danger')),
+      (draft||code)&&tab==='cards'&&btn('删除卡牌…',()=>{say('');setReferences([]);setDel({preset:!!draft,code:!!code?.file&&codeOwned})},'danger',{disabled:loading})),
     message&&hint(message),
     ...references.map(entry=>hint('仍被引用：'+entry.file+':'+entry.line+' · '+entry.name)),
     del&&tab==='cards'&&h('div',{className:'ct-shade'},h('div',{role:'dialog','aria-modal':true,'aria-label':'删除卡牌',className:'cs-box ct-box'},

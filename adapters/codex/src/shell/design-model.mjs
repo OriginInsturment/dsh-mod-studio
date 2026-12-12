@@ -160,12 +160,13 @@ function validFlow(f){
 const plain=v=>v!=null&&typeof v==='object'&&!Array.isArray(v)
 const text=(v,max=200)=>typeof v==='string'&&v.trim()!==''&&v.length<=max
 const optionalText=(v,max=600)=>v==null||typeof v==='string'&&v.length<=max
-function validGraphNodes(nodes,max=240){
+export const GRAPH_LIMITS={nodes:240,edges:500}
+function validGraphNodes(nodes,max=GRAPH_LIMITS.nodes){
   return Array.isArray(nodes)&&nodes.length>0&&nodes.length<=max&&unique(nodes)&&
     nodes.every(n=>plain(n)&&text(n.id,80)&&text(n.label,160)&&['kind','layer','lane','phase','detail'].every(k=>optionalText(n[k],120))&&optionalText(n.description,600))
 }
 function validGraphEdges(edges){
-  return edges==null||Array.isArray(edges)&&edges.length<=500&&
+  return edges==null||Array.isArray(edges)&&edges.length<=GRAPH_LIMITS.edges&&
     edges.every(e=>plain(e)&&text(e.from,80)&&text(e.to,80)&&optionalText(e.label,120)&&optionalText(e.kind,40))
 }
 function validGraphLinks(g){

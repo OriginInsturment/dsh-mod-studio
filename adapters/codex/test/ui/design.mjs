@@ -20,6 +20,7 @@ export async function run({frame,page,nav,shot,fixture}){
   assert.equal(await work.getByRole('button',{name:'新建文档'}).count(),1)
   assert.equal(await work.getByRole('combobox',{name:'新建文档'}).count(),0)
   await page.setViewportSize({width:440,height:620})
+  await work.locator('.dd-switch').getByRole('button',{name:'目录'}).click()
   await button('新建文档').click()
   await frame.getByLabel('插入模板',{exact:true}).selectOption('卡牌')
   await body.evaluate(el=>new Promise(r=>requestAnimationFrame(()=>r())))
@@ -74,7 +75,9 @@ export async function run({frame,page,nav,shot,fixture}){
   await saved()
   assert.equal((await read(empty.call)).docs[0].content,'保留末字以便重试')
   await button('概念参考').click()
-  await work.getByText(/仅作设计参考/).waitFor()
+  await work.getByRole('tab',{name:/概念设计文档/,selected:true}).waitFor()
+  await work.getByRole('tab',{name:/逻辑结构设计文档/,selected:false}).waitFor()
+  await work.getByText('还没有概念设计文档',{exact:true}).waitFor()
   await shot('doc-concept')
 
   let fail=true
