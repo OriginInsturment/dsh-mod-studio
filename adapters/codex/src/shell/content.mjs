@@ -8,14 +8,18 @@ import {Character} from './content-character.mjs'
 import {Terms} from './content-terms.mjs'
 import {timingChange} from './content-fields.mjs'
 import {Editor} from './content-editor.mjs'
+import {EntryEditor} from './entry-editor.mjs'
+import {SourceLibraryEditor} from './source-library.mjs'
 import {StudioPage} from './layout.mjs'
 import {catalog,labels,meta,pools,unknownPool,source,timings} from './content-catalog.mjs'
 import {ContentDetail,Badge} from './content-detail.mjs'
 import {pendingValues,cacheValues,galleryCard} from './card-values-model.mjs'
 import {PoolPage} from './content-pools.mjs'
-import {beginForm,commitPreset,baselineChanged} from './content-form.mjs'
+import {beginForm,commitPreset,baselineChanged,eventFormDraft} from './content-form.mjs'
 import {currentDesign} from './design-model.mjs'
 import {PendingEntries} from './review-pending.mjs'
+import {revisionSource,withDeckOwner} from './card-revision-id.mjs'
+import {entryRef} from './entry-actions.mjs'
 
 const bufferId=(kind,x)=>JSON.stringify([kind,x.uid])
 // Read-through cache for project-level reads that every tab switch used to repeat.
@@ -47,8 +51,9 @@ function LazyGameCard({tools,t,card,up,keywordIndex}){
 function Editing({ctx,form,props,keywordIndex,close,copy}){
   const {tab,edits}=ctx
   const [difference,compare]=useState(''),accept=useRef()
-  const [draft,display]=useState(form.value),[choice,ask]=useState(false),[error,report]=useState('')
-  const live=useRef(form.value),rev=useRef(form.rev||0),handle=useRef(),answer=useRef(),saving=useRef(false)
+  const [draft,display]=useState(()=>tab==='events'&&form.mode==='resume'?eventFormDraft(form.value,ctx.contentTools):form.value)
+  const [choice,ask]=useState(false),[error,report]=useState('')
+  const live=useRef(draft),rev=useRef(form.rev||0),handle=useRef(),answer=useRef(),saving=useRef(false)
   const baseline=useRef(form.baseline===undefined?'unknown':form.baseline)
   const conflict=baselineChanged(ctx.drafts[tab],draft,baseline.current)
   const id=bufferId(tab,draft)
@@ -121,7 +126,7 @@ function Library(ctx){
   const target=focus.pendingId?null:focus.file||focus.id||ctx.focusFile
   const [filters,filter]=useState(()=>target||focus.pendingId?{}:view.filters||{})
   const catalogData=useMemo(()=>catalog(ctx,filters),[ctx.state,ctx.drafts,ctx.tab,filters,ctx.pending])
-  const {rows,visible,counts,groups,typeKey,directory}=catalogData
+  const {rows,visible,counts,groups,typeKey,directory,rarities,rarity}=catalogData
   const ready=!edits||edits.loaded
   const buffers=(edits?.list()||[]).filter(x=>x.kind===tab)
   const [mode,setMode]=useState(focus.pool&&pools[tab]?'pools':'library')
@@ -133,6 +138,14 @@ function Library(ctx){
   const destination=useRef(null)
   const cards=tab==='cards',key=pools[tab],title=titles[tab]
   const keywordIndex=tools.keywordLibraryIndex(project,drafts.keywords)
+  function resume(record){
+    if(record.value?.sourceCard!==true)return open({...record,mode:'resume'})
+    const row=revisionSource(project.modId,rows,record)
+    if(!row){notice('原卡文件或类名已变化。修改稿已保留，请核对工程后重新扫描。');return}
+    const entry=entryRef('cards',row.item,row.code)
+    setId(row.id);notice('')
+    open({mode:'source',entry,source:row.code})
+  }
   const patch=next=>{notice('');filter({...filters,...next})}
   const edit=(value,op=value?'edit':'new')=>{
     if(!ready){notice('请先完成草稿读取。');return}
@@ -170,7 +183,7 @@ function Library(ctx){
     loaded.current=true
     if(focus.section==='resume'){
       const record=buffers.find(r=>r.id===focus.id)
-      if(record)open({...record,mode:'resume'})
+      if(record)resume(record)
       else notice('未找到这份暂存草稿。')
       return
     }
@@ -180,7 +193,34 @@ function Library(ctx){
     if(focus.section==='edit')edit(match.draft)
   },[ready,target])
   const selected=problem?null:visible.find(x=>x.id===id)||visible[0]
-  const unsaved=cards?pendingValues(ctx,rows).filter(x=>!x.row||x.row!==selected):[]
+  const unsaved=cards?pendingValues(ctx,rows).filter(x=>!x.row||x.row!==selected||mode!=='library'):[]
+  useEffect(()=>{
+    if(cards&&filters.rarity&&!rarity)filter(prev=>({...prev,rarity:''}))
+  },[cards,filters.rarity,rarity])
+  function flipOrder(){
+    if(selected)setId(selected.id)
+    patch({descending:!filters.descending})
+    requestAnimationFrame(()=>{
+      const grid=detail.current?.parentElement?.firstElementChild
+      const tile=grid?.querySelector('.ct-tile[aria-pressed="true"]')
+      if(tile&&grid&&grid.scrollHeight>grid.clientHeight){
+        const a=tile.getBoundingClientRect(),b=grid.getBoundingClientRect()
+        if(a.top<b.top||a.bottom>b.bottom)grid.scrollTop+=(a.top-b.top)-(b.height-a.height)/2
+      }
+    })
+  }
+  useLayoutEffect(()=>{
+    if(form||mode!=='library')return
+    const panel=detail.current,grid=panel?.parentElement?.firstElementChild,main=panel?.closest('main')
+    if(!panel||!grid||!main)return
+    const saved=view.libraryOffset
+    if(saved){
+      main.scrollTop=saved.main
+      grid.scrollTop=saved.list
+      if(saved.id===selected?.id)panel.scrollTop=saved.detail
+    }
+    return()=>{view.libraryOffset={id:selected?.id,main:main.scrollTop,list:grid.scrollTop,detail:panel.scrollTop}}
+  },[form,mode,selected?.id])
   useEffect(()=>{
     if(!focus.pendingId&&focus.id&&id===focus.id){
       destination.current?.focus({preventScroll:true})
@@ -194,9 +234,15 @@ function Library(ctx){
       detail.current?.focus();detail.current?.scrollIntoView({block:'start'})
     })
   }
-  const close=uid=>{open(null);if(uid){setId(uid);filter({});notice('')}}
+  const close=uid=>{
+    open(null)
+    if(!uid)return
+    setId(uid)
+    if(!visible.some(x=>x.id===uid))filter(cards?{descending:filters.descending}:{})
+    notice('')
+  }
   const showCard=(id,pool)=>{
-    setId(id);filter(pool?{pool}:{});notice('');setMode('library')
+    setId(id);filter(cards?{pool,descending:filters.descending}:{pool});notice('');setMode('library')
     requestAnimationFrame(()=>{
       const library=detail.current?.closest('.libg')
       last.current=library?.querySelector('.ct-tile[aria-pressed="true"]')
@@ -204,13 +250,24 @@ function Library(ctx){
       detail.current?.scrollIntoView({block:library?.clientWidth<=900?'start':'nearest'})
     })
   }
+  if(form?.mode==='source'){
+    const {entry}=form
+    const current=rows.find(r=>r.code?.file===entry.file&&r.code.className===entry.className&&
+      (r.code.namespace||'')===(entry.namespace||''))
+    const back=()=>{
+      if(current)close(current.id)
+      else{open(null);notice(cards?'原卡已失效，请重新扫描并选择卡牌。':'原条目已失效，请重新扫描并选择'+title+'。')}
+    }
+    const source=current?.code||form.source
+    return h(EntryEditor,{key:JSON.stringify(entry),ctx,entry,mode:'source',type:title,close:back,keywordIndex,
+      ...(cards?{card:withDeckOwner(source,project)}:{renderPage:page=>h(SourceLibraryEditor,{...page,source,keywordIndex})})})
+  }
   if(form)return h(Editing,{key:form.value.uid,ctx,props,form,keywordIndex,close,copy:value=>edit(value,'copy')})
   const protectTools=!ready||buffers.some(r=>drafts[tab]?.some(item=>item.uid===r.value.uid))
   if(mode==='advanced'&&!protectTools)return h(StudioPage,{className:'ct-advanced'},bar(btn('← 返回'+title+'库',()=>setMode('library'))),original)
   const types=[...new Set(rows.flatMap(x=>tab==='relics'?timings(x.item):[x.item[typeKey]]).filter(Boolean))]
-  const rarities=[...new Set(rows.map(x=>x.item.rarity).filter(Boolean))]
   const filterLabel=({relics:'触发时机',potions:'使用时机',events:'出现幕'})[tab]||'类型'
-  const {query='',type='',rarity='',source:from='',group='all'}=filters
+  const {query='',type='',source:from='',group='all'}=filters
   const names=Object.keys(props.presets||{})
   const poolLabels=Object.fromEntries([...directory].map(([id,x])=>[id,x.label||id]))
   return h(ProtoPage,{page:cards?'cards':'content',className:'ct-page ct-library'},
@@ -221,16 +278,18 @@ function Library(ctx){
         key&&segment(cards?'卡池':title+'池',()=>setMode('pools'),mode==='pools')),
       mode==='library'&&h(Fragment,null,input(query,v=>patch({query:v}),{placeholder:'搜索名称或类名','aria-label':'搜索'+title,type:'search'}),
           (types.length>0||cards)&&select(filterLabel,type,['',...(cards?tools.CARD_TYPES:types)],v=>patch({type:v}),{'':'全部'+filterLabel,...tools.TYPE_LABEL,...labels}),
-          (rarities.length>0||cards)&&select('稀有度',rarity,['',...(cards?tools.CARD_RARITIES:rarities)],v=>patch({rarity:v}),{'':'全部稀有度',...tools.RARITY_LABEL}),
+          (rarities.length>0||cards)&&select('稀有度',rarity,['',...rarities],v=>patch({rarity:v}),{'':'全部稀有度',...tools.RARITY_LABEL}),
           cards&&select('卡池筛选',filters.pool,['',...directory.keys(),unknownPool],pool=>patch({pool,group:'all'}),{'':'全部卡池',[unknownPool]:'归属未识别',...poolLabels}),
           select('来源',from,['','draft','code','conflict'],v=>patch({source:v}),{'':'全部来源',draft:'预设',code:'代码',conflict:'冲突'})),
       h('span',{className:'sp'}),cards&&mode==='library'&&h('div',{className:'seg2'},[false,true].map(v=>segment(v?'升级后':'升级前',()=>toggle(v),up===v))),
       btn(h(Fragment,null,h(PI,{name:'plus2'}),'新建'+title),()=>edit(),'accent ct-new',{disabled:!ready})),
     mode==='library'&&h('div',{className:'chips3'},groups.map(x=>segment(x.label+' '+x.count,()=>patch({group:x.id}),group===x.id,x.id)),
+      cards&&btn(filters.descending?'稀有度 ↓ 降序':'稀有度 ↑ 升序',flipOrder,'tiny ct-rank-order',{
+        'aria-label':filters.descending?'稀有度降序':'稀有度升序',title:filters.descending?'切换为升序':'切换为降序'}),
       h('span',{className:'sp'}),cards&&mode==='library'&&select('卡牌模板','',['',...names],k=>{if(k)edit(props.presets[k].card,'template')},{'':'从模板新建',...Object.fromEntries(names.map(k=>[k,props.presets[k].label]))}),
       btn('完整工具',()=>setMode('advanced'),'tiny',{disabled:protectTools,title:protectTools?'请先保存或取消当前类型的预设编辑。':''}),btn('从设计生成',()=>props.onGenerateFromDesign(tab),'tiny')),
     !ready&&bar(hint(edits.error||'正在读取暂存草稿…'),edits.error&&btn('重试读取',()=>edits.load())),
-    buffers.length>0&&bar(h('strong',null,'未完成 · '+buffers.length),buffers.map(r=>btn('继续编辑 '+r.title,()=>open({...r,mode:'resume'}),'tiny',{key:r.id,title:r.value.className}))),
+    buffers.length>0&&bar(h('strong',null,'未完成 · '+buffers.length),buffers.map(r=>btn('继续编辑 '+r.title,()=>resume(r),'tiny',{key:r.id,title:r.value.className}))),
     unsaved.length>0&&bar(h('strong',null,'未保存的描述或数值'),unsaved.map(({session,row})=>row?
       btn('继续编辑 '+(row.item.title||row.item.className),()=>showCard(row.id),'tiny',{key:session.key,title:row.file}):
       btn('卡牌已不在列表 · 撤销 '+session.target.className,()=>cacheValues(ctx,session,null),'tiny',{key:session.key,title:session.target.file,disabled:!!session.busy}))),
@@ -259,9 +318,10 @@ function Library(ctx){
             changed&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'}),
             h(Badge,{ctx,item:x,variant:'ic'}),h('b',null,name),h('small',null,meta(ctx,x)))
         })),
-      selected&&h(ContentDetail,{key:selected.id,ctx:{...ctx,languages,designWorkspace:workspace},row:selected,edit,keywordIndex,upgraded:up,detailRef:detail,goBack:()=>last.current?.focus()}))))
+      selected&&h(ContentDetail,{key:selected.id,ctx:{...ctx,languages,designWorkspace:workspace},row:selected,edit,
+        editSource:(entry,source)=>{setId(selected.id);open({mode:'source',entry,source})},keywordIndex,upgraded:up,toggle,detailRef:detail,goBack:()=>last.current?.focus()}))))
 }
 export function ContentPage(ctx){
   const Page=ctx.tab==='character'?Character:ctx.tab==='tips'?Terms:Library
-  return h(Page,{...ctx,key:JSON.stringify([ctx.state.root,ctx.tab,ctx.focusFile,ctx.focus])})
+  return h(Page,{...ctx,key:JSON.stringify([ctx.state.root,ctx.state.project?.modId,ctx.tab,ctx.focusFile,ctx.focus])})
 }

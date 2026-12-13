@@ -17,7 +17,7 @@ export async function run({frame,page,fixture,nav,shot}){
  ],flow:{nodes:[],edges:[]}}))
  await nav('character')
  assert.equal(await frame.locator('.cs-character summary').filter({hasText:'更多操作'}).count(),0)
- for(const name of ['基于该角色创建预设','展开详情','重新检测','从设计生成']){
+ for(const name of ['以此新建','展开详情','重新检测','从设计生成']){
   await frame.locator('.cs-character').getByRole('button',{name,exact:true}).waitFor({timeout:3000})
  }
 
@@ -33,7 +33,7 @@ export async function run({frame,page,fixture,nav,shot}){
   await frame.getByRole('button',{name:'定位'+name,exact:true}).click()
   assert.ok(await frame.locator('.cs-character h3:focus').innerText().then(text=>text.includes(name)))
  }
- await frame.locator('.cs-character .dk').getByText('先基于该角色创建预设').first().waitFor()
+ await frame.locator('.cs-character .dk').getByText('需先选择可编辑的角色预设').first().waitFor()
  assert.equal(await frame.locator('.cs-character .ct-switch').count(),1)
  assert.equal(await frame.locator('.cs-character > .ms2-pageHead').count(),0)
  await frame.locator('.cs-charSource').getByText('来自 角色与核心机制').waitFor({timeout:4000})

@@ -1,0 +1,55 @@
+/* Portal keeps the diff and decisions out of the preview's scroll container. */
+#studio .ms2-modal:has(.impl-panel){width:min(1040px,95vw);height:min(88dvh,860px);max-height:calc(100dvh - 40px)}
+#studio .ms2-modal:has(.impl-panel)>.ms2-modalHead{flex:none}
+#studio .ms2-modal:has(.impl-panel)>.ms2-modalBody{min-height:0;flex:1;padding:0;overflow:hidden}
+.impl-panel{--border:var(--dsw-alias-border-l1);--muted:var(--dsw-alias-label-secondary);--surface:var(--dsw-alias-bg-base);--blue:light-dark(#3c4ab7,#b5beff);--red:light-dark(#a12332,#ffa9b0);--green:light-dark(#136846,#78e6b6);display:flex;flex-direction:column;min-height:0;flex:1;line-height:1.55;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.impl-panel .impl-steps,.impl-panel .impl-path,.impl-panel .impl-footer,.impl-panel .impl-info,.impl-panel .impl-switch{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.impl-panel .impl-steps{padding:14px 20px 10px;gap:8px 21px;color:var(--muted);font-size:13px}
+.impl-steps span{display:flex;align-items:center;gap:6px}
+.impl-steps b{display:grid;place-items:center;width:21px;height:21px;border:1px solid var(--border);border-radius:50%;font-size:12px}
+.impl-steps [aria-current]{color:var(--blue);font-weight:600}
+.impl-steps [aria-current] b{border-color:currentColor}
+.impl-panel .impl-path{padding:0 20px 14px;border-bottom:1px solid var(--border);gap:8px}
+.impl-path strong{font-size:12px;padding:2px 7px;background:var(--dsw-alias-bg-layer-2);border-radius:5px}
+.impl-path code{font-size:13px;min-width:0;max-height:12vh;overflow:auto}
+.impl-panel .impl-content{flex:1;overflow:auto;min-height:0;padding:18px 20px;overscroll-behavior:contain;scrollbar-gutter:stable}
+.impl-panel fieldset,.impl-panel .impl-content{display:flex;flex-direction:column;gap:14px}
+.impl-panel fieldset{border:0;margin:0;padding:0;min-width:0}
+.impl-panel .impl-content>*{flex-shrink:0}
+.impl-panel .impl-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.impl-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-weight:600;font-size:13px}
+.impl-panel .impl-field :is(input,select,textarea){width:100%;font:inherit;font-weight:400;color:inherit;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:9px 11px;height:auto}
+.impl-panel .impl-field textarea{resize:vertical;min-height:84px}
+.impl-panel .impl-field :focus-visible,.impl-panel .impl-lines:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.impl-panel .impl-info{justify-content:space-between}
+.impl-info span,.impl-material small{color:var(--muted)}
+.impl-panel p{margin:0;white-space:pre-wrap}
+.impl-panel .impl-note,.impl-panel .impl-alert{border-left:3px solid var(--blue);padding:9px 12px;background:var(--dsw-alias-bg-layer-2);font-size:13px;border-radius:3px}
+.impl-panel>.impl-note,.impl-panel>.impl-alert{flex:none;margin:0 20px 12px;max-height:15vh;overflow:auto}
+.impl-panel .impl-alert{border-color:var(--red);color:var(--red)}
+.impl-material{border:1px solid var(--border);border-radius:10px;overflow:hidden}
+.impl-material summary{cursor:pointer;padding:10px 12px;background:var(--dsw-alias-bg-layer-2)}
+.impl-panel pre,.impl-panel .impl-lines{margin:0;background:var(--surface);font:13px/1.65 var(--font-mono,Consolas,monospace);tab-size:4}
+.impl-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px}
+.impl-summary p{margin:6px 0 0}
+.impl-panel .impl-switch{position:sticky;top:-18px;padding-block:9px;background:var(--dsw-alias-bg-layer-1);margin-bottom:-10px;gap:6px}
+.impl-switch [aria-pressed=true]{border-color:var(--blue);color:var(--blue)}
+.impl-count{display:flex;gap:12px;margin-inline-start:auto;font-variant-numeric:tabular-nums;font-size:13px}
+.impl-count b:first-child,.impl-line.add{color:var(--green)}
+.impl-count b:last-child,.impl-line.remove{color:var(--red)}
+.impl-panel .impl-lines,.impl-panel .impl-code{border:1px solid var(--border);border-radius:9px;overflow:hidden}
+.impl-line{display:grid;grid-template-columns:4em 4em 2em minmax(0,1fr);padding-inline:0 9px}
+.impl-line.add,.impl-line.remove{background:color-mix(in srgb,currentColor 9%,transparent)}
+.impl-line span,.impl-line b{color:var(--muted);border-right:1px solid var(--border);padding:0 .55em;text-align:right;user-select:none}
+.impl-line b{text-align:center;color:inherit;border:0}
+.impl-line code{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.impl-panel .impl-footer{flex:none;border-top:1px solid var(--border);padding:12px 20px;justify-content:flex-end}
+.impl-panel .impl-footer .ms2-btn,.impl-panel .impl-switch .ms2-btn{max-width:100%;white-space:normal;height:auto;min-height:32px}
+.impl-footer [role=status]{font-size:13px;color:var(--muted);margin-right:auto}
+@media(max-width:620px){
+ .impl-panel .impl-controls{grid-template-columns:1fr}
+ .impl-panel .impl-steps{font-size:12px;gap:6px}
+ .impl-steps b{display:none}
+ .impl-line{grid-template-columns:3em 3em 1.4em minmax(0,1fr)}
+ .impl-line span,.impl-line b{padding:0 .2em}
+}

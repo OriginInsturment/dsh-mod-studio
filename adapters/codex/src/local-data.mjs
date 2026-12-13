@@ -5,8 +5,8 @@ import path from 'node:path'
 const key = root => process.platform === 'win32' ? root.toLowerCase() : root
 export function createLocalData(dataRoot, guardData) {
   const recentFile = path.join(dataRoot, 'codex/recent.json')
-  const recordFile = (root,kind) => path.join(dataRoot, 'codex',kind,
-    createHash('sha256').update(key(root)).digest('hex').slice(0,16) + '.json')
+  const recordFile = (root,kind,modId) => path.join(dataRoot, 'codex',kind,
+    createHash('sha256').update(modId===undefined?key(root):JSON.stringify([key(root),modId])).digest('hex').slice(0,16) + '.json')
   async function read(file, missing) {
     await guardData(file)
     try {
@@ -37,6 +37,16 @@ export function createLocalData(dataRoot, guardData) {
     return recent
   }
   return {
+    implementation: {
+      get:(root,modId)=>read(recordFile(root,'implementation',modId),null),
+      save:(root,value)=>save(recordFile(root,'implementation',value.modId),value)
+    },
+    implementationBackups: {
+      get:(root,modId)=>read(recordFile(root,'implementation-backups',modId),null),
+      save:(root,value)=>save(recordFile(root,'implementation-backups',value.modId),value)
+    },
+    entry: {get:root=>read(recordFile(root,'entry-edits'),null),save:(root,value)=>save(recordFile(root,'entry-edits'),value)},
+    entryAI: {get:root=>read(recordFile(root,'entry-ai'),null),save:(root,value)=>save(recordFile(root,'entry-ai'),value)},
     review: {
       get:root=>read(recordFile(root,'review'),undefined),
       save:(root,value)=>save(recordFile(root,'review'),value),

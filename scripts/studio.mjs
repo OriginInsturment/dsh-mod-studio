@@ -54,7 +54,7 @@ async function source() {
   const stage=path.join(dir,'studio')
   const lock=await exportSource(stage)
   // The reviewed engine tag can precede the common product release.
-  const release=versions.codex===versions.dsh ? versions.codex : versions.sourceRelease
+  const release=versions.codex===versions.dsh ? versions.codex : 'codex-'+versions.codex
   const archive=path.join(dir,'creation-studio-'+release+'-'+lock.id.slice(0,12)+'-source.zip')
   zip(stage,archive)
   const report=await verifyArchive(archive,stage,folder=>({sourceId:verifySource(folder).id}))

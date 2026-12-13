@@ -49,7 +49,9 @@ export async function freshFixture(name){
  if(name==='design'){
    const {designDigest}=await import('../../src/shell/design-model.mjs')
    const excerpts=['第二幕遇到行商，每次从旅途池抽一个晨光印记，权重为 2，首次对话共 2 行。','巡林狼是精英，普通生命 42，扑击造成 7 点伤害，之后休息，受韧性规则影响。','晨光球回合结束时提供 3 点格挡，激发时提供 6 点格挡。','韧性规则只适用于巡林狼，提供 2 点护甲。']
-   docs.push({id:'main',title:'晨光机制',content:excerpts.join('\n'),category:'设计',status:'定稿'})
+   // One local design definition and one card conflicting with the Scout preset.
+   const local='## 机制\n### 旅途池\n每次旅行只抽取一件遗物。\n\n## 卡牌\n### 占用类名\n类名：Scout\n类型：攻击\n费用：1\n效果：造成 5 点伤害。'
+   docs.push({id:'main',title:'晨光机制',content:excerpts.join('\n')+'\n\n'+local,category:'设计',status:'定稿'})
    const items=[['ancient1','ancient','行商','Traveler'],['monster1','monster','巡林狼','Wolf'],['orb1','orb','晨光球','DawnOrb'],['rule1','monsterRule','韧性规则'],['old','ancient','已失效']].map(([id,kind,name,file])=>({id,kind,name,docId:id==='old'?'old':'main',files:file?['Scripts/'+file+'.cs']:[],rules:id==='monster1'?['rule1']:[]}))
    const details=[
      {acts:[2],pools:[{name:'旅途池',weight:2,relics:['Seal'],drawRule:'每池抽一个'}],dialogues:[{group:'首次',lines:2}]},

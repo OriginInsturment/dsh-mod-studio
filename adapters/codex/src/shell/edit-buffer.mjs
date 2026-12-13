@@ -2,6 +2,7 @@ import {useEffect,useMemo,useReducer,useRef} from 'react'
 
 export function createEditSession(ctx,notify=()=>{},auto=true){
   const root=ctx.state?.root,records=new Map(),failed=new Map(),statuses=new Map()
+  const stored=new Map()
   let current,preview,previewGuard,queue=Promise.resolve(),loading,error='',loaded=!root,clock=0
   const alive=()=>ctx.isCurrentProject?.()!==false
   const publish=(id,status)=>{
@@ -16,10 +17,10 @@ export function createEditSession(ctx,notify=()=>{},auto=true){
   function load(){
     if(loaded||loading)return loading||Promise.resolve()
     error=''
-    loading=call('read').then(({records:items})=>{
+    loading=call('read',{includeSourceCards:true}).then(({records:items})=>{
       if(!alive())return
       if(!Array.isArray(items))throw Error('草稿读取失败')
-      for(const r of items){records.set(r.id,r);clock=Math.max(clock,r.rev)}
+      for(const r of items){records.set(r.id,r);stored.set(r.id,r.rev);clock=Math.max(clock,r.rev)}
       loaded=true
     }).catch(e=>{error=e.message}).finally(()=>{loading=null;if(alive())notify()})
     return loading
@@ -32,10 +33,11 @@ export function createEditSession(ctx,notify=()=>{},auto=true){
       let needPut=!remove||failed.get(id)?.needPut===true
       try{
         if(needPut){
-          await call('put',{record})
+          await call('put',{record,...(record.value?.sourceCard===true?{previousRev:stored.get(id)||0}:{})})
+          stored.set(id,rev)
           needPut=false
         }
-        if(remove&&records.get(id)===record)await call('remove',{id,rev})
+        if(remove&&records.get(id)===record){await call('remove',{id,rev});stored.delete(id)}
         if(records.get(id)!==record)return
         if(remove)records.delete(id)
         failed.delete(id)
@@ -54,6 +56,24 @@ export function createEditSession(ctx,notify=()=>{},auto=true){
     load,get ready(){return loading||Promise.resolve()},get loaded(){return loaded},get error(){return error},
     status:id=>statuses.get(id)||(records.has(id)?'saved':'idle'),
     list:()=>[...records.values()],
+    async reloadSource(id,discard=false){
+      await queue
+      const prior=records.get(id)
+      if(!alive()||prior?.value.sourceCard!==true)throw Error('修改稿已变化，请重新打开。')
+      const {records:items}=await call('read',{includeSourceCards:true})
+      if(!alive()||!Array.isArray(items)||prior!==records.get(id))throw Error('修改稿已变化，请重新打开。')
+      const fresh=items.find(item=>item.id===id&&item.value?.sourceCard===true)
+      if(!discard){
+        if(failed.has(id)||!fresh||fresh.rev!==prior.rev)throw Error('另一窗口修改了此稿。请保留输入，核对并载入最新稿。')
+        return
+      }
+      // Never remove another window's persisted record on a failed local save.
+      failed.delete(id)
+      if(fresh){
+        records.set(id,fresh);stored.set(id,fresh.rev);clock=Math.max(clock,fresh.rev)
+      }else{records.delete(id);stored.delete(id)}
+      publish(id,fresh?'saved':'idle')
+    },
     retry,
     resume(id){const r=records.get(id);if(r&&alive())ctx.navigate(r.kind,{id,section:'resume'})},
     async flush(){

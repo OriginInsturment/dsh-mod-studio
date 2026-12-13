@@ -1,0 +1,14 @@
+.ct-rolePage[data-proto] fieldset{min-width:0;padding:0;margin:0;border:0}
+.ct-rolePage[data-proto] .role-fields{display:block}
+.ct-rolePage[data-proto] .role-status{margin-bottom:14px}
+.ct-rolePage[data-proto] .ms2-fields :is(.s4,.ms2-hint,.ct-check){grid-column:1/-1}
+.ct-rolePage[data-proto] .ms2-fields :is([readonly],small){color:var(--mu)}
+.ct-rolePage[data-proto] .ms2-fields small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.ct-rolePage[data-proto] .ms2-fields input[type=checkbox]{width:auto;margin:0}
+.ct-rolePage[data-proto] .ms2-fields textarea{min-height:6em}
+.ct-rolePage[data-proto] .ct-rolePreview :is(small,code,.role-fact span){color:var(--mu);font-size:12px}
+.ct-rolePage[data-proto] .ct-rolePreview h3{font-size:18px;margin:8px 0 0}
+.ct-rolePage[data-proto] .ct-rolePreview h3 i{display:inline-block;width:12px;height:12px;margin-right:9px;border-radius:50%}
+.ct-rolePage[data-proto] .role-fact{border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px;padding:7px 0}
+.ct-rolePage[data-proto] .role-fact span{flex-shrink:0}
+.ct-rolePage[data-proto] .role-fact strong{font-size:13px;text-align:right}

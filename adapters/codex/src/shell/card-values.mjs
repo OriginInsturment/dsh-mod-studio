@@ -1,8 +1,7 @@
 import {Fragment,useEffect,useLayoutEffect,useMemo,useReducer,useRef,useState} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {btn,hint,bar,input} from './content-ui.mjs'
-import {fileKey} from './model.mjs'
-import {presetValues,presetIssue,editValue,editDescription,valueTable,valuePayload,saveValues,valueSession,cacheValues,
+import {ownsCard,presetValues,presetIssue,editValue,editDescription,valueTable,valuePayload,saveValues,valueSession,cacheValues,
   valueLabel,guardValuePreview,renderDetail,recordWrite,undoValues} from './card-values-model.mjs'
 
 export function CardValuePreviewGuard({ctx}){
@@ -10,7 +9,7 @@ export function CardValuePreviewGuard({ctx}){
   useLayoutEffect(()=>{
     const release=guardValuePreview(ctx,n=>new Promise(resolve=>{answer.current=resolve;show(n)}))
     return ()=>{release();answer.current?.(false)}
-  },[ctx.edits,ctx.reviewWarnings,ctx.state.root])
+  },[ctx.edits,ctx.reviewWarnings,ctx.state.root,ctx.state.project?.modId])
   const decide=allow=>{answer.current?.(allow);answer.current=null;show(0)}
   if(!count)return null
   return h(ctx.Modal,{title:count+' 张卡的描述或数值尚未保存',onClose:()=>decide(false)},
@@ -61,25 +60,27 @@ function useDetailPreview(ctx,session,item,data,enabled){
   return rendered?.data===data?rendered:{pending:true}
 }
 
-export function CardValues({ctx,row,renderCard}){
+export function CardValues({ctx,row,renderCard,actions}){
   const {draft,code,file}=row
   const [session]=useState(()=>valueSession(ctx,row))
   const [,redraw]=useReducer(n=>n+1,0)
   const [source,loaded]=useState(null),[readError,fail]=useState(''),[preview,review]=useState(null)
   const [undoChoice,askUndo]=useState(null)
-  const generated=!draft&&(code?.isGenerated||ctx.state.manifest?.files?.some(x=>fileKey(x)===fileKey(file)))
+  const generated=!draft&&(code?.isGenerated||ownsCard(ctx.state,file))
   const {target,working,busy,refresh}=session
+  const [expanded,expand]=useState(!!working)
+  const active=expanded||!!working
   // A save can outlive this selection. Notify only the mounted editor for this card.
   useLayoutEffect(()=>{session.notify=redraw;return ()=>{delete session.notify}},[session])
   useEffect(()=>{
-    if(draft||generated)return
+    if(draft||generated||!active)return
     let live=true
     loaded(null);fail('');review(null);askUndo(null)
     ctx.api('card-values-read',target).then(result=>{
       if(live&&ctx.isCurrentProject?.()!==false)loaded(result)
     }).catch(error=>{if(live)fail(error.message)})
     return ()=>{live=false}
-  },[target,!!draft,generated,refresh,ctx.state.scan?.scannedAt])
+  },[target,!!draft,generated,refresh,ctx.state.scan?.scannedAt,active])
 
   const current=useMemo(()=>draft?presetValues(draft,ctx.contentTools.generateCardDescription):source,
     [draft,source,ctx.contentTools.generateCardDescription])
@@ -129,7 +130,10 @@ export function CardValues({ctx,row,renderCard}){
     }catch(error){session.error=error.message;review(null)}
     finally{session.busy=false;session.notify?.()}
   }
-  return h(Fragment,null,renderCard(detail.card||row.item),h('section',{className:'dsec ct-values','aria-label':'描述与动态变量'},
+  return h(Fragment,null,renderCard(detail.card||row.item),actions,
+    h('details',{className:'dsec ct-values',open:expanded,onToggle:e=>expand(e.currentTarget.open)},
+    h('summary',null,'描述与动态变量',dirty&&h('small',null,' · 未保存')),
+    expanded&&h('div',{className:'ct-valuesBody'},
     !dirty&&detail.error&&hint('卡图预览失败：'+detail.error),
     dirty&&h('div',{role:'status'},detail.pending?'正在更新详情卡图…':detail.error?'卡图预览失败：'+detail.error:
       ready?'修改仅在详情卡图中预览，尚未保存。':'详情卡图暂时显示已保存版本。'),
@@ -143,6 +147,7 @@ export function CardValues({ctx,row,renderCard}){
       h('h5',null,'动态变量')),
     !rows.length&&!blocked&&hint('本卡未声明动态数值。费用、关键词和写在代码里的常量不在此表中。'),
     rows.length>0&&valueGrid(rows,disabled,(...args)=>change(editValue(data,...args))),
+    !draft&&rows.some(r=>r.readonly||r.derivedFrom||r.linked&&!r.canSplit)&&hint('需要改公式或条件分支？请用「编辑卡牌」→「内嵌源码」。'),
     !draft&&editable&&hint('只改声明和升级值，战斗中的额外计算不变。'),
     rows.some(r=>r.linked&&r.canSplit&&!r.readonly)&&hint('共用值默认联动，单独修改右列可拆分。'),
     (issue||session.error)&&h('div',{className:'ct-warning',role:'alert'},issue||session.error),
@@ -156,5 +161,5 @@ export function CardValues({ctx,row,renderCard}){
     !draft&&session.undoToken&&!dirty&&(undoChoice?h('div',{className:'ct-valueDiff'},
       h('strong',null,'撤回上次写入？'),hint('将恢复本卡上次写入前的文件。若文件已有其他修改，撤回将被拒绝。'),
       bar(btn('取消',()=>askUndo(null),'tiny'),btn('确认撤回',undo,'tiny danger',{disabled:!!(busy||ctx.busy)}))):
-      bar(btn('撤回上次写入',()=>askUndo(session.undoToken),'tiny',{disabled:!!(busy||ctx.busy)})))))
+      bar(btn('撤回上次写入',()=>askUndo(session.undoToken),'tiny',{disabled:!!(busy||ctx.busy)}))))))
 }

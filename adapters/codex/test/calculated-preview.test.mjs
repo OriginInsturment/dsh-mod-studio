@@ -116,3 +116,11 @@ test('draft text keeps the sign of inverseDiff and the untargeted alternative',(
   const item={descriptionManual:true,description:'{IsTargeting:目标|减少}{ExtraDamage:inverseDiff()}',dynamicVars:[{key:'ExtraDamage',value:3,upgrade:-1}]}
   assert.deepEqual([false,true].map(u=>plainCardText(item,u)),['减少3','减少2'])
 })
+
+test('other cards and multiplier temporaries cannot supply native amounts or upgrades',async()=>{
+  const item=await card('new DamageVar(4,ValueProp.Move),new CalculationBaseVar(6),new CalculatedBlockVar(ValueProp.Move).WithMultiplier((x,y)=>{var tmp=new CardsVar(71);return 2;})',
+    'this.DynamicVars.Damage.UpgradeValueBy(2); other.DynamicVars.Damage.UpgradeValueBy(90);',
+    '// new EnergyVar(72)\nvoid Elsewhere(){new BlockVar(73,ValueProp.Move);}')
+  assert.deepEqual([item.damage,item.upgradeDamage,item.cards,item.energy,item.block],[4,2,0,0,0])
+  assert.deepEqual(values(item,'{Damage} {CalculatedBlock}'),['4 6','6 6'])
+})

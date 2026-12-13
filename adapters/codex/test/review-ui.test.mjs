@@ -4,6 +4,7 @@ import {createElement as h} from 'react'
 import {renderToStaticMarkup as render} from 'react-dom/server'
 import {Editor} from '../src/shell/design.mjs'
 import {parseDesignText} from '../../../design.js'
+import {normalizeAiItems} from '../src/ai-document.mjs'
 import {workspace,fromRules} from '../src/shell/design-model.mjs'
 import {ExtractionReview,reviewSession,acceptInspection,reviewSummary,chooseReview,clearReview,reviewDestination} from '../src/shell/extraction-review.mjs'
 import {reviewRows} from '../src/shell/review-model.mjs'
@@ -26,10 +27,21 @@ function start(){
   return {session,slot}
 }
 const panel=(session,options={})=>render(h(ExtractionReview,{session,ctx,...options}))
+for(const [source,label] of [['model','AI 识别'],['local','本地识别']])test(source+' preview publishes its batch selector with the rows, even without a history refresh',()=>{
+  const {session}=start()
+  session.batches=[{id:'a',seq:1,source:'ai',count:1,remaining:1}]
+  const next=fixture('b')
+  Object.assign(next.batch,{seq:2,source,createdAt:'2026-12-12T08:00:00Z'})
+  acceptInspection(session,next)
+  assert.deepEqual(session.batches.map(b=>b.id),['b','a'])
+  assert.ok(panel(session).includes('value="b" selected="">第 2 批 · '+label+' · 《初稿》 · 3 项'))
+  acceptInspection(session,next)
+  assert.equal(session.batches.length,2)
+})
 test('design: three stable tabs and empty review actions; no saving on first read',()=>{
   const session=reviewSession({},'fixture')
   assert.match(render(h(Editor,{ctx,w,session})),/文档.*提取复核.*概念参考/s)
-  assert.match(panel(session),/去写文档.*刷新 AI 结果/s)
+  assert.match(panel(session),/去写文档.*刷新批次/s)
 })
 test('review: filter keeps hidden decisions, unresolved conflicts cannot be checked, keep-only confirmation and clear',()=>{
   const {session,slot}=start()
@@ -76,6 +88,15 @@ test('review: history has per-item results, return and specific content targets'
   assert.match(panel(session),/星火.*缺少费用.*打开.*晨光一击.*对象已变更/s)
   assert.deepEqual(reviewDestination(result),['cards',{pendingId:'uid',section:'pending'}])
   assert.deepEqual(reviewDestination({...result,pendingId:null,uid:'abc',action:'create'}),['cards',{id:'abc'}])
+})
+test('model event review shows verified stages and option text before import',()=>{
+  const session=reviewSession({},'fixture')
+  session.w=workspace(null,[{uid:'d',title:'旅途',content:'山谷\n第一阶段\n走出山谷'}])
+  const {items}=normalizeAiItems(session.w.docs[0],{items:[{kind:'events',name:'山谷',line:1,end:3,
+    parts:[{name:'第一阶段',line:2}],fields:[{key:'option',value:'走出山谷',line:3}]}]})
+  const batch={id:'model',source:'model',seq:2,docIds:['d'],items}
+  acceptInspection(session,{batch,rows:reviewRows({workspace:session.w,batch}),token:'example'})
+  assert.match(panel(session),/事件阶段.*第一阶段.*走出山谷/s)
 })
 
 test('review: field choices override whole-item choices without posting new values',()=>{

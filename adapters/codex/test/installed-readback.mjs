@@ -6,6 +6,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {readConfig} from '../src/config.mjs'
 import {studioVersion} from '../src/branding.mjs'
+import {verifyEntrypoints} from './verify-entrypoints.mjs'
 
 async function canonical(p){
  try{return await realpath(p)}catch(e){
@@ -70,16 +71,13 @@ async function main(root,dir){
  const transport=new StdioClientTransport({command:process.execPath,args:[...args,'--data',dir],cwd:root,env:{...config.env,STUDIO_DATA:dir},stderr:'pipe'})
  try{
    await client.connect(transport)
-   const tools=(await client.listTools()).tools
-   assert.equal(tools.length,5)
+   const {tools,uri}=await verifyEntrypoints(client,version)
    const status=await client.callTool({name:'mod_studio',arguments:{action:'status'}})
    const selectedProject=status.structuredContent.data.project
    assert.equal(selectedProject,null)
-   const uri=tools.find(t=>t.name==='open_creation_studio')._meta.ui.resourceUri
-   assert.equal(uri,'ui://dsh-mod-studio/v'+version+'/panel.html')
    const page=await client.readResource({uri})
-   assert.ok(page.contents[0].text.includes('杀戮尖塔2创作台'))
-   assert.equal(client.getServerVersion().version,version)
+   assert.equal(page.contents[0].uri,uri)
+   assert.ok(page.contents[0].text.includes('杀戮尖塔2创作台')&&page.contents[0].text.includes(version))
    console.log(JSON.stringify({version,tools:tools.map(t=>t.name),uri,selectedProject,matchedFiles}))
  }finally{await client.close()}
 }

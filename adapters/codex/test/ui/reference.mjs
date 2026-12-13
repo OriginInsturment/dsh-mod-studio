@@ -45,7 +45,11 @@ export function targets(rows){
  })
 }
 export async function references(browser,output){
- const html=await readFile(new URL('../../../../../../docs/superpowers/specs/2026-12-09-integrated-prototype.html',import.meta.url),'utf8')
+ const file='docs/superpowers/specs/2026-12-09-integrated-prototype.html'
+ const html=await readFile(new URL('../../../../../../'+file,import.meta.url),'utf8').catch(err=>{
+   if(err.code!=='ENOENT')throw err
+   return readFile(new URL('../../../../../../../'+file,import.meta.url),'utf8')
+ })
  const rows=referenceCases()
  assert.equal(createHash('sha256').update(html).digest('hex'),'4fa0664c22c1b6b36cfa718683949ad86e526d7f6e7a5845e7f6728be6d08288')
  matrixCompleteness(rows)

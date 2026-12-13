@@ -8,9 +8,9 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { adapter, json, versions } from '../../shared/checks.mjs'
 import { smokeStudio } from '../../shared/smoke.mjs'
+import { verifyEntrypoints } from './test/verify-entrypoints.mjs'
 
 const pluginRoot = '${PLUGIN_ROOT}'
-const toolNames = ['creation_studio_action', 'creation_studio_image', 'mod_studio', 'mod_studio_write', 'open_creation_studio']
 
 function declaration(file, workspace) {
   const args = [pluginRoot + '/server.mjs']
@@ -27,11 +27,7 @@ function declaration(file, workspace) {
 
 async function inspect(client, workspace) {
   const version = versions.codex
-  assert.equal(client.getServerVersion().version, version)
-  const { tools } = await client.listTools()
-  assert.deepEqual(tools.map(tool => tool.name).sort(), toolNames)
-  const uri = tools.find(tool => tool.name === 'open_creation_studio')._meta.ui.resourceUri
-  assert.equal(uri, `ui://dsh-mod-studio/v${version}/panel.html`)
+  const { tools, uri } = await verifyEntrypoints(client, version)
   const page = (await client.readResource({ uri })).contents[0]
   assert.equal(page.uri, uri)
   assert.ok(page.text.includes('杀戮尖塔2创作台') && page.text.includes(version), 'Unexpected Codex panel')

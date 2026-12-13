@@ -3,17 +3,19 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js'
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js'
 import {mkdir} from 'node:fs/promises'
 import path from 'node:path'
+import {fileURLToPath} from 'node:url'
 import assert from 'node:assert/strict'
 const names={overview:'概览',character:'角色',cards:'卡牌',powers:'状态',relics:'遗物',potions:'药水',events:'事件',enchantments:'附魔',ancients:'先古',monsters:'怪物',orbs:'充能球',tips:'词条',design:'设计文档',code:'代码结构',analysis:'AI 分析',verify:'验证',settings:'工程设置',git:'Git 仓库',release:'发布',source:'源码区',knowledge:'知识库'}
 export async function runSuite({suite,frame,page,dist,use,artifacts,errors}){
- if(!['ai-recognition','extraction-review','upgrade115','special-pools','pending-nav','desktop','shell','project','content','design','workflows','acceptance','baseline'].includes(suite))throw Error('Unsupported UI suite '+suite)
+ if(!['card-revision','all-entries','quick-edit','card-library','entry-actions','ai-recognition','doc-results','plain-docs','mixed-notes','extraction-review','upgrade115','special-pools','pending-nav','desktop','shell','project','content','design','workflows','acceptance','baseline'].includes(suite))throw Error('Unsupported UI suite '+suite)
  const output=path.join(artifacts,'integrated-evidence',process.env.STUDIO_RUN_ID||'latest',suite)
  await mkdir(output,{recursive:true})
  let current
- async function fixture(name){
+ async function fixture(name,model=false){
    const f=await freshFixture(name)
    const client=new Client({name:'isolated-studio',version:'1.0.0'})
-   await client.connect(new StdioClientTransport({command:process.execPath,args:[path.join(dist,'plugin/server.mjs'),'--workspace',path.dirname(f.root),'--data',f.data],stderr:'pipe'}))
+   const server=model||suite==='ai-recognition'?fileURLToPath(new URL('./model-stdio.mjs',import.meta.url)):path.join(dist,'plugin/server.mjs')
+   await client.connect(new StdioClientTransport({command:process.execPath,args:[server,'--workspace',path.dirname(f.root),'--data',f.data],stderr:'pipe'}))
    const call=async(action,payload={})=>{
      if(action==='project-design-save'&&payload.name==='workspace'&&!Object.hasOwn(payload,'revision')){
        const {revision}=await call('project-record-read',{kind:'design',name:'workspace'})

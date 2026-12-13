@@ -3,13 +3,25 @@
 :root[data-theme="light"] .dd-page .dd-docs .di.on {background:color-mix(in srgb,var(--ac) 12%,var(--panel));color:var(--tx)}
 :root[data-theme="light"] .dd-page .dd-docs .tbar b {color:var(--tx)}
 :root[data-theme="light"] .dd-page .dd-docs .tbar b:hover {background:var(--panel)}
+@scope (.dd-page[data-proto] .dd-docs .lst) {
+ .dd-doc-select{color:var(--tx);font-variant-numeric:tabular-nums}
+ .dd-doc-actions{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;padding:7px 12px;border-bottom:1px solid var(--line)}
+ .dd-doc-actions .btn.sm{grid-column:span 2;padding:4px 1px;justify-content:center}
+ .dd-doc-actions .btn.sm:nth-child(n+4){grid-column:span 3}
+ .di{gap:7px;padding:0 12px;cursor:default}
+ .di input,.dd-doc-select input{accent-color:var(--ac);width:15px;height:15px;flex:none;margin:0}
+ .dd-doc-name{display:flex;align-items:center;flex:1;min-width:0;gap:6px;color:inherit;text-align:left;border:none;background:transparent;font:inherit;cursor:pointer;padding:10px 0}
+ .dd-doc-name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .di .dd-doc-name small{flex:none;color:var(--mu);font-size:11px}
+ .dd-doc-name small[data-status="ready"]{color:var(--ac2)}
+ .dd-doc-name small[data-status="failed"]{color:var(--red,var(--tx))}
+}
 @scope (.dd-page[data-proto] .dd-docs .outline) {
- .dd-ai-task{display:grid;gap:9px;padding:12px 14px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.55;background:var(--panel)}
+ .dd-ai-task{display:grid;gap:9px;margin:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--tx);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+ .dd-ai-task ul{max-height:11em;overflow:auto;margin:0;padding-left:1.4em;overscroll-behavior:contain}
+ .dd-ai-task strong{color:var(--ac2);font-variant-numeric:tabular-nums}
+ .dd-ai-task progress{width:100%;height:6px;accent-color:var(--ac)}
  .dd-ai-task .btn{justify-content:center}
- .dd-ai-task small{font-size:12px;color:var(--mu)}
- .dd-ai-documents{display:grid;gap:4px;max-height:160px;overflow:auto;color:var(--tx)}
- .dd-ai-documents>div{border-radius:6px;background:var(--panel2);padding:4px 8px}
- .dd-ai-actions{display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap}
  .dd-ai-group+.dd-ai-group{border-top:1px solid var(--line)}
  .dd-ai-group{padding:4px 7px}
  .dd-ai-group button{display:flex;align-items:center;gap:8px;width:100%;min-height:33px;text-align:left;border:none;line-height:1.45;white-space:normal;overflow-wrap:anywhere;border-radius:7px;appearance:none;background:transparent;cursor:pointer;font-family:inherit}
@@ -19,6 +31,9 @@
  .dd-ai-toggle span{margin-left:auto;min-width:24px;padding:2px 7px;text-align:center;border-radius:10px;color:var(--mu);background:var(--panel2);font-size:12px;font-variant-numeric:tabular-nums}
  .dd-ai-group .dd-ai-name{padding:6px 8px 6px 24px;color:var(--tx);font-size:13px;font-weight:400}
  .dd-ai-group .dd-ai-name:before{content:'';width:4px;height:4px;background:var(--mu);border-radius:50%;flex:none}
+ .dd-ai-group .dd-ai-name.dd-phase{padding-left:43px;color:var(--mu);min-height:30px}
+ .dd-ai-group .dd-ai-name.dd-phase:before{width:7px;height:7px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);border-radius:0;background:none;transform:translateY(-2px)}
+ .dd-ai-group .dd-ai-name.dd-phase[aria-current]{color:var(--ac2)}
  .dd-ai-group button:hover{background:var(--panel2)}
  .dd-ai-group .dd-ai-name[aria-current]{color:var(--ac2);background:color-mix(in srgb,var(--ac) 12%,transparent)}
  .dd-ai-group .dd-ai-name[aria-current]:before{background:currentColor}

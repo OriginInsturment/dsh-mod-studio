@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFile,writeFile,copyFile,link,rm,mkdir,rename,readdir} from 'node:fs/promises'
+import {readFile,writeFile,copyFile,link,rm,mkdir,rename,readdir,realpath} from 'node:fs/promises'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {createHost} from '../src/host.mjs'
+import {createLocalData} from '../src/local-data.mjs'
 import {transformServer} from '../src/transform-server.mjs'
 import {workflowFixture} from './fixtures.mjs'
 
@@ -28,7 +29,7 @@ async function fixture(t){
   const engine=path.join(f.home,'engine.mjs')
   await writeFile(engine,transformServer(await readFile(upstream('index.js'),'utf8')))
   const host=await createHost(f.config,()=>import(pathToFileURL(engine).href))
-  const call=(step,params={})=>host.dispatch('card-values-'+step,{projectRoot:f.project,file,className:'Demo',...params})
+  const call=(step,params={})=>host.dispatch('card-values-'+step,{projectRoot:f.project,modId:'ExampleMod',file,className:'Demo',...params})
   const ok=async(...params)=>{
     const {body}=await call(...params)
     assert.equal(body.ok,true,body.error?.message)
@@ -53,7 +54,7 @@ test('preview binds class, project and values; a confirmed edit preserves BOM, C
   assert.equal((await call('apply',{...params,projectRoot:'wrong'})).status,409)
   assert.equal(await readFile(target,'utf8'),source)
   const {backup}=await ok('apply',params)
-  assert.ok(backup.startsWith(config.data+path.sep))
+  assert.equal(path.dirname(await realpath(backup)),await realpath(path.join(config.data,'card-backups')))
   assert.deepEqual(await readFile(backup),Buffer.from(source))
   const text=await readFile(target,'utf8')
   assert.equal(text.replace(/^ +[^\r\n]*UpgradeValueBy\(1[mM]?\);\r\n/m,''),source.replace('DamageVar(5','DamageVar(8').replace('By(2)','By(4)'))
@@ -88,9 +89,46 @@ test('inherited upgrade effects do not permit a new independent delta',async t=>
   assert.ok(!body.ok||body.rows.every(r=>r.readonly))
 })
 
+test('project classes named like framework card bases cannot authorize a guessed inherited upgrade',async t=>{
+  const {project,target,scan,ok,call}=await localized(t)
+  for(const base of ['CustomCardModel','CardModel']){
+    const parent='public abstract class '+base+' : Game.CardModel { protected override void OnUpgrade(){ DynamicVars.Damage.UpgradeValueBy(2); } }'
+    await writeFile(path.join(project,'Scripts','Parent.cs'),parent)
+    const child=source.replace('CardModel',base).replace('DynamicVars.Damage.UpgradeValueBy(2);','base.OnUpgrade();')
+    await writeFile(target,child)
+    await scan()
+    const {rows,revision}=await ok('read')
+    assert.ok(rows.some(row=>row.name==='Damage')&&rows.every(row=>row.readonly&&!row.canSplit),base)
+    const changes=[{id:'var:Damage',before:5,after:8}]
+    assert.equal((await call('preview',{revision,changes})).body.ok,false)
+    const payload={revision,changes:[],description:'仍可编辑说明：'+base}
+    const {token}=await ok('preview',payload)
+    await ok('apply',{...payload,token,confirm:true})
+    assert.equal((await scan()).description,payload.description)
+    assert.equal(await readFile(target,'utf8'),child)
+  }
+})
+
+test('indirect project variable types shadow native constructors and defaultName, including a separate base file',async t=>{
+  const {project,target,scan,ok,call}=await localized(t)
+  await writeFile(path.join(project,'Scripts','MyVarBase.cs'),'public class MyVarBase : DynamicVar { public MyVarBase(int n):base("Custom",n){} }')
+  await writeFile(path.join(project,'Scripts','CardsVar.cs'),'public class CardsVar : MyVarBase { public const string defaultName="Custom"; public CardsVar(int n):base(n){} }')
+  for(const expression of ['new CardsVar(1)','new DynamicVar(CardsVar.defaultName,1)']){
+    const code=source.replace('new CardsVar(1)',expression)
+    await writeFile(target,code)
+    await scan()
+    const {rows,revision}=await ok('read')
+    assert.ok(rows.length&&rows.every(row=>row.readonly&&!row.canSplit),expression)
+    const changes=[{id:'var:Cards',before:1,after:3}]
+    assert.equal((await call('preview',{revision,changes})).body.ok,false)
+    await ok('preview',{revision,changes:[],description:'仍可编辑说明'})
+    assert.equal(await readFile(target,'utf8'),code)
+  }
+})
+
 test('one-card preset update cannot overwrite concurrent changes or unrelated fields',async t=>{
   const {host,project,config,call,params,target}=await fixture(t)
-  const save=async payload=>host.dispatch('card-values-preset',{projectRoot:project,...payload})
+  const save=async payload=>host.dispatch('card-values-preset',{projectRoot:project,modId:'ExampleMod',...payload})
   const cards=['A','B'].map(uid=>({uid,className:uid,hasAttack:true,damage:3,upgradeDamage:0,description:'manual'}))
   await host.dispatch('save-drafts',{projectRoot:project,drafts:{cards}})
   const [a,b]=(await host.dispatch('state',{})).body.drafts.cards
@@ -158,6 +196,7 @@ test('do not guess a native key for a shadowed type or cross-file global alias',
   const def=path.join(project,'Scripts','Other.cs')
   for(const [other,expression] of [
     ['namespace Mod;\npublic class CardsVar : DynamicVar { public const string Key="Custom"; public CardsVar(decimal n):base(Key,n){} }','new Mod.CardsVar(1)'],
+    ['public abstract class DynamicVar : Game.DynamicVar {}','new CardsVar(1)'],
     ['global using Weak = Game.WeakPower;','new DynamicVar(typeof(Weak).Name,1)'],
   ]){
     await writeFile(def,other)
@@ -178,6 +217,7 @@ test('recheck the active selection, source area and pending sync journal before 
   const mount=path.join(config.data,'source-area.json')
   await writeFile(mount,JSON.stringify({sourcePath:project}))
   assert.equal((await call('apply',params)).body.ok,false)
+  assert.ok(!(await readdir(path.dirname(journal))).includes('design'),'a blocked write must not create a workspace lock directory')
   await writeFile(mount,'{}')
   await writeFile(path.join(config.data,'mod-studio','state.json'),'{}')
   assert.equal((await call('apply',params)).status,409)
@@ -299,4 +339,58 @@ test('manual preset preview sums power stacks and uses game branch modifiers',as
     powers:[{name:'WeakPower',amount:1},{name:'WeakPower',amount:3,upgrade:1}]}})
   assert.match(result.descriptionRich,/4.*乙 弱/)
   assert.match(result.descriptionUpgradedRich,/5.*乙 强/)
+})
+
+test('quick edits require a mod identity and a preview cannot be replayed after undo or reopening',async t=>{
+  const {ok,call,host,project,target,params}=await fixture(t)
+  for(const modId of [undefined,'Different'])assert.equal((await call('apply',{...params,modId})).status,409)
+  const {undoToken}=await ok('apply',params)
+  await host.dispatch('scan',{projectRoot:project})
+  await ok('undo',{confirm:true,undoToken})
+  await host.dispatch('scan',{projectRoot:project})
+  assert.equal((await call('apply',params)).status,409)
+  const {token}=await ok('preview',params)
+  await host.agent({action:'open',project})
+  assert.equal((await call('apply',{...params,token})).status,409)
+  assert.equal(await readFile(target,'utf8'),source)
+})
+
+test('pending entry recovery bars source writes, undo and preset saves',async t=>{
+  const {ok,call,host,config,project,target,params}=await fixture(t)
+  const local=createLocalData(config.data,async p=>p)
+  const preset={uid:'A',className:'A',hasAttack:true,damage:3,upgradeDamage:0,description:'manual'}
+  await host.dispatch('save-drafts',{projectRoot:project,drafts:{cards:[preset]}})
+  const original=(await host.dispatch('state')).body.drafts.cards[0]
+  const pending={version:1,root:project,modId:'ExampleMod',history:[],pending:{id:'pending'}}
+  await local.entry.save(project,pending)
+  assert.equal((await call('apply',params)).status,409)
+  assert.equal((await call('preset',{baseline:JSON.stringify(original),preset:{...original,damage:4}})).status,409)
+  assert.equal(await readFile(target,'utf8'),source)
+  assert.deepEqual((await host.dispatch('state')).body.drafts.cards[0],original)
+  await local.entry.save(project,{...pending,pending:null})
+  const {undoToken}=await ok('apply',params)
+  await host.dispatch('scan',{projectRoot:project})
+  await local.entry.save(project,pending)
+  assert.equal((await call('undo',{confirm:true,undoToken})).status,409)
+  assert.match(await readFile(target,'utf8'),/DamageVar\(8/)
+})
+
+test('a changed on-disk mod identity blocks confirming an otherwise identical card',async t=>{
+  const {project,target,call,params}=await fixture(t)
+  await writeFile(path.join(project,'ExampleMod.json'),JSON.stringify({id:'Replaced',name:'Replacement'}))
+  assert.equal((await call('apply',params)).status,409)
+  assert.equal(await readFile(target,'utf8'),source)
+})
+
+test('preset saves enforce the same numeric bounds as the detail editor',async t=>{
+  const {host,project,call}=await fixture(t)
+  const preset={uid:'A',className:'A',hasAttack:true,damage:3,upgradeDamage:0,draw:1,upgradeDraw:0,
+    powers:[{name:'TestPower',amount:1,upgrade:0}]}
+  await host.dispatch('save-drafts',{projectRoot:project,drafts:{cards:[preset]}})
+  const a=(await host.dispatch('state')).body.drafts.cards[0]
+  for(const patch of [{damage:-1},{damage:2147483647,upgradeDamage:1},{draw:0,upgradeDraw:1},
+    {powers:[{...a.powers[0],amount:0}]}]){
+    assert.equal((await call('preset',{baseline:JSON.stringify(a),preset:{...a,...patch}})).body.ok,false)
+  }
+  assert.deepEqual((await host.dispatch('state')).body.drafts.cards[0],a)
 })

@@ -23,6 +23,32 @@
 .ct-detail .ct-icon{align-self:center;width:96px;height:96px}
 .ct-cardPreview{align-items:center;align-self:stretch;width:100%}
 .ct-cardPreview .ms2-gameCard{max-width:240px}
+.entry-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0;min-width:0}
+.dp>.entry-actions,.dp>.entry-files,.term-page .dp>p{margin-inline:16px}
+.entry-actions>.btn{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;text-align:center;gap:4px;min-width:0;min-height:34px;height:auto;padding:6px 8px;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.entry-actions>.btn:focus-visible{outline:2px solid var(--ac2,var(--dsw-alias-brand-primary));outline-offset:2px}
+.entry-actions>.danger{color:var(--bad,light-dark(#ad2932,#ff949a));background:none}
+.entry-actions>.btn:disabled{cursor:not-allowed;opacity:.58}
+.entry-actions .ct-editorLabel{display:inline-flex;align-items:center;gap:6px;font-size:inherit}
+.entry-actions .ct-editorLabel img{width:17px;height:17px;object-fit:contain}
+.entry-stack,.entry-field,.entry-field>label,.entry-primary{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere;line-height:1.5}
+.entry-stack{gap:14px;text-align:start}
+.entry-stack fieldset,fieldset.entry-stack{padding:0;margin:0;border:0;min-width:0}
+.entry-stack :is(input,select,textarea):not([type=checkbox]),.entry-primary select{min-width:0;max-width:100%;width:100%}
+.entry-field textarea{min-height:10em;resize:vertical}
+.entry-field small,.entry-stack .ms2-hint{color:var(--dsw-alias-text-secondary);font-size:12px}
+.entry-stack [role=alert]{color:light-dark(#9f272e,#ff9c96)}
+.entry-stack .ct-bar{justify-content:flex-end}
+.entry-report-row,.entry-diff{border-top:1px solid var(--dsw-alias-border-l1);padding-top:12px;min-width:0}
+.entry-report-row p,.entry-diff pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+.entry-diff pre{padding:8px;background:light-dark(#fff0ef,#46252a)}
+.entry-diff pre:last-child{background:light-dark(#e6f6e8,#14342e)}
+.entry-mechanism{padding:0 12px 14px;overflow-wrap:anywhere}
+.entry-mechanism .entry-actions{gap:5px}
+.entry-mechanism .entry-actions>.btn{font-size:12px;padding:5px 2px;line-height:1.45}
+.cs-character .cb{min-width:0}
+.cs-character .entry-actions{display:flex;gap:6px;flex-wrap:wrap}
+.entity-detail .entry-actions{max-width:520px}
 .ct-links,.ct-info{padding-top:14px;border-top:1px solid var(--dsw-alias-border-l1)}
 .ct-links p{margin-top:6px;white-space:pre-wrap;line-height:1.6}
 .ct-info p{margin-top:6px}

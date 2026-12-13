@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict'
+export async function run({frame,page,nav,shot,fixture}){
+  const project=await fixture('empty',true)
+  const button=name=>frame.getByRole('button',{name,exact:true})
+  await nav('design')
+  await button('新建文档').click()
+  await frame.getByLabel('文档标题').fill('测试卡组')
+  await frame.locator('.dd-text').fill('白卡：\n星火\n0费 攻击\n蓝卡：\n望月\nX费 技能')
+  await frame.getByText('已自动保存',{exact:true}).waitFor()
+  await button('仅当前').click()
+  await button('开始识别').click()
+  await button('确认发送').click()
+  await frame.locator('.er-footer').waitFor()
+  await button('查看星火').click()
+  const cost=frame.locator('.er-detail .er-fields tr').filter({has:frame.getByRole('rowheader',{name:'费用',exact:true})})
+  assert.equal(await cost.locator('td').last().innerText(),'0')
+  await shot('zero-cost')
+  await button('查看望月').click()
+  assert.match(await frame.locator('.er-detail').innerText(),/罕见/)
+  assert.equal((await project.call('review-state')).pending.length,0)
+  assert.equal(await page.evaluate(()=>window.messages||0),0)
+}

@@ -1,10 +1,12 @@
 import {PI} from './prototype.mjs'
-import {Fragment,useState} from 'react'
+import {Fragment,useLayoutEffect,useRef,useState} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {protectedMembers} from './content-pools.mjs'
 import {sourceRange} from './design-model.mjs'
-import {titles,powerSources,cardEvidence,appearances} from './content-model.mjs'
-import {btn,hint,box,bar} from './content-ui.mjs'
+import {titles,powerSources,appearances} from './content-model.mjs'
+import {EntryActions,entryRef} from './entry-actions.mjs'
+import {readLibraryCopy} from './library-copy.mjs'
+import {upgradeSwitch,btn,hint,box,bar} from './content-ui.mjs'
 import {CardValues} from './card-values.mjs'
 import {pools,poolOf,kindOf,triggerText,simpleTrigger,source,meta,itemLanguages,designSource,importSource} from './content-catalog.mjs'
 export function Badge({ctx,item,variant='bigic'}){
@@ -26,11 +28,19 @@ function sourceInfo(row,showClass){
       directory&&h('span',{className:'ct-fileDir','aria-hidden':true},directory)),
     showClass&&name&&name!==filename.replace(/\.cs$/i,'')&&h('span',{className:'ct-sourceClass',title:name},'类名：'+name))
 }
-export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,detailRef,goBack}){
+export function ContentDetail({ctx,row,edit,editSource,keywordIndex,upgraded,toggle,detailRef,goBack}){
   const {item,code,draft,conflict}=row
   const {tab,drafts,state:{project},contentTools:tools,t}=ctx
   const [remove,confirm]=useState(false)
   const [del,setDel]=useState(null),[busy,lock]=useState(false),[message,say]=useState(''),[references,setReferences]=useState([])
+  const pendingCopy=useRef(null)
+  const [copying,markCopy]=useState(false)
+  // A background refresh can return a new JS object for the same source
+  // while Roslyn is reading it. Only a different target cancels that click.
+  useLayoutEffect(()=>{
+    markCopy(false)
+    return ()=>{pendingCopy.current=null}
+  },[ctx.state.root,project.modId,tab,row.id,code?.file,code?.namespace,code?.className])
   const pool=row.poolNames?row.poolNames[0]:poolOf(ctx,item)
   const excluded=row.excludedLabels?.length?'从 '+row.excludedLabels.join('、')+' 排除':''
   const membership=[row.poolLabels?.join('、')||pool,excluded].filter(Boolean).join('；')
@@ -54,11 +64,31 @@ export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,detailRef,goBa
   const loading=!!ctx.edits&&!ctx.edits.loaded
   const locked=loading||draft&&protectedMembers(ctx).has(draft.uid)
   const preview=()=>ctx.openPreview({file:row.file})
-  const codeOwned=!!code?.file&&code.isGenerated!==false
+  const owned=ctx.state.manifest?.files||{}
+  const codeOwned=!!code?.file&&!conflict&&code.isGenerated!==false&&(Array.isArray(owned)?owned.includes(code.file):Object.hasOwn(owned,code.file))
+  const removeReason=locked?'请先保存或取消未完成的草稿。':!draft&&!codeOwned?'没有可删除的预设或归属明确的生成文件。':''
+  async function copy(){
+    if(draft)return edit(draft,'copy')
+    if(tab==='cards')return edit(importSource(ctx,code),'import')
+    if(pendingCopy.current)return
+    const request=pendingCopy.current={}
+    markCopy(true);say('')
+    try{
+      const seed=await readLibraryCopy(ctx,entryRef(tab,code,code),code)
+      if(pendingCopy.current===request)edit(seed,'import')
+    }catch(error){if(pendingCopy.current===request)say('无法核对新建内容：'+error.message)}
+    finally{if(pendingCopy.current===request){pendingCopy.current=null;markCopy(false)}}
+  }
+  const actions=h(EntryActions,{ctx,entry:entryRef(tab,item,code,linked),loading:loading||copying,conflict,preview,
+    editSource:code?.file&&editSource?entry=>editSource(entry,code):null,
+    preset:draft?()=>edit(draft):null,
+    copy,
+    remove:tab==='cards'?()=>{say('');setReferences([]);setDel({preset:!!draft,code:codeOwned})}:draft?()=>confirm(true):null,
+    removeReason})
   async function deleteCard(){
     if(busy||!del)return
     const preset=!!del.preset&&!!draft
-    const useCode=!!del.code&&!!code?.file
+    const useCode=!!del.code&&codeOwned
     if(!preset&&!useCode)return
     if(typeof ctx.deleteCard!=='function'){say('创作台客户端尚未更新，请刷新页面后再删除。');return}
     lock(true)
@@ -75,10 +105,13 @@ export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,detailRef,goBa
   return h('aside',{className:'dp ct-evidence',tabIndex:-1,ref:detailRef,'aria-label':'条目详情'},
     btn('↑ 返回列表',goBack,'tiny ct-listBack'),
     h(Fragment,null,
-      tab==='cards'?h(CardValues,{ctx,row,key:draft?.uid||item.className,
+      tab==='cards'?h(CardValues,{ctx,row,key:draft?.uid||item.className,actions,
         renderCard:card=>h('div',{className:'ct-cardPreview'},h(tools.GameCard,{t,card,size:'large',upgraded,keywordIndex,showStatus:false}),
-          hint(cardEvidence(item,project)))}):h(Badge,{ctx,item}),
-      tab!=='cards'&&h(Fragment,null,h('div',{className:'dname'},item.title||item.className),
+          upgradeSwitch(upgraded,toggle))}):h(Badge,{ctx,item}),
+      tab!=='cards'&&h('div',{className:'dname'},item.title||item.className),
+      tab!=='cards'&&actions,
+      copying&&h('span',{role:'status'},'正在核对原文件…'),
+      tab!=='cards'&&h(Fragment,null,
         h('div',{className:'dsub'},meta(ctx,item)),
         h('div',{className:'dtx'},item.descriptionPlain||item.description||item.smartDescription||'暂无说明'))),
 
@@ -104,14 +137,6 @@ export function ContentDetail({ctx,row,edit,keywordIndex,upgraded,detailRef,goBa
     languages.length>0&&group('语言',h('div',{className:'ct-languages'},languages.map(x=>h('span',{key:x.code},x.code+' · '+(x.total==null?'未识别':x.covered+'/'+x.total))))),
     linked&&group('设计来源',hint(document.title||linked.name),original?h('blockquote',null,excerpt):hint('未定位到当前原文'),
       btn('查看设计文档',()=>ctx.navigate('design',{id:linked.docId,...(original?{section:linked.id}:{})}),'tiny')),
-    h('div',{className:'acts4'},
-      draft?btn('编辑预设',()=>edit(draft),'accent ct-edit',{disabled:loading}):btn('导入为预设',()=>edit(importSource(ctx,code),'import'),'accent',{disabled:loading}),
-      draft&&btn('复制',()=>edit(draft,'copy'),'',{disabled:loading}),
-      code?.file&&btn(ctx.editor?.label||'打开文件',()=>ctx.openFile(code.file)),
-      btn('交给 AI',()=>ctx.openAI(['请结合当前工程检查并完善',item.title,item.className,code?.file,original&&excerpt].filter(Boolean).join('\n'))),
-      btn('预览并写入',preview),
-      draft&&tab!=='cards'&&btn('删除预设',()=>confirm(true),'danger',{disabled:locked,title:locked?'请先保存或取消未完成的草稿。':''}),
-      (draft||code)&&tab==='cards'&&btn('删除卡牌…',()=>{say('');setReferences([]);setDel({preset:!!draft,code:!!code?.file&&codeOwned})},'danger',{disabled:loading})),
     message&&hint(message),
     ...references.map(entry=>hint('仍被引用：'+entry.file+':'+entry.line+' · '+entry.name)),
     del&&tab==='cards'&&h('div',{className:'ct-shade'},h('div',{role:'dialog','aria-modal':true,'aria-label':'删除卡牌',className:'cs-box ct-box'},

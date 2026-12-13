@@ -64,13 +64,14 @@ export function kindMismatch(kind,fields){
   })
 }
 
-function validStages(stages){
+function validStages(stages,draft=false){
+  if(!Array.isArray(stages))return false
   const ids=new Set(stages.map(s=>s?.id))
   return stages.length>0&&ids.size===stages.length&&stages[0]?.id==='INITIAL'&&!stages[0].terminal&&
     stages.every(s=>own(s,['id','title','description','options','terminal'])&&identifier(s.id)&&validText(s.title)&&s.title.trim()&&
-      validText(s.description)&&typeof s.terminal==='boolean'&&Array.isArray(s.options)&&(s.terminal?!s.options.length:s.options.length>0)&&
+      validText(s.description)&&typeof s.terminal==='boolean'&&Array.isArray(s.options)&&(s.terminal?!s.options.length:draft||s.options.length>0)&&
       new Set(s.options.map(o=>o?.id)).size===s.options.length&&s.options.every(o=>own(o,['id','title','description','target'])&&
-        identifier(o.id)&&validText(o.title)&&o.title.trim()&&validText(o.description)&&ids.has(o.target)))
+        identifier(o.id)&&validText(o.title)&&o.title.trim()&&validText(o.description)&&(ids.has(o.target)||draft&&o.target==='')))
 }
 function validList(key,list){
   if(!Array.isArray(list))return false
@@ -84,7 +85,7 @@ function validList(key,list){
 }
 
 // Blank progress is distinct from zero. Only the fields defined above can be supplied by a form.
-function read(f,input){
+function read(f,input,allowDraft=false){
   const {key,type}=f
   if(typeof input==='string'&&!input.trim())return ''
   if(type==='text'&&validText(input)){
@@ -100,8 +101,36 @@ function read(f,input){
   }
   if(type==='json'){
     const list=typeof input==='string'?JSON.parse(input):input
-    if(validList(key,list))return list
+    if(validList(key,list)||allowDraft&&key==='stages'&&validStages(list,true))return list
   }
+}
+
+// Model output consists only of literal, line-checked field values. No code
+// identifiers, generated effects, preset objects or links cross this boundary.
+const keywordFields=['keywords','upgradeKeywordsAdded','upgradeKeywordsRemoved']
+export function modelFields(kind){
+  if(!Object.hasOwn(fields,kind))return []
+  return fields[kind].filter(f=>f.key!=='powerName'&&(f.type!=='json'||keywordFields.includes(f.key)))
+}
+const modelAliases={
+  type:{...CARD_TYPES,打击:'Attack',防御:'Skill'},
+  target:CARD_TARGETS,gender:{男:'Masculine',女:'Feminine',中性:'Neutral'},
+  powerType:{增益:'Buff',减益:'Debuff',正面:'Buff',负面:'Debuff',无:'None'},
+  stackType:{单层:'Single',不叠加:'Single',层数:'Counter',叠加:'Counter',无:'None'},
+  instanceType:{独立:'Instanced',独立实例:'Instanced',无:'None'},
+  timing:{拾取:'pickup',拾取时:'pickup',获得时:'pickup',战斗胜利:'combat-victory',战斗胜利时:'combat-victory',回合开始:'turn-start',回合开始时:'turn-start',每回合开始时:'turn-start'},
+  effect:{抽牌:'draw',能量:'energy',格挡:'block',回复生命:'heal',生命上限:'maxhp',金币:'gold',施加状态:'power',无效果:'none'},
+  usage:{战斗中:'CombatOnly',随时:'AnyTime',自动:'Automatic',无:'None'},
+  showAmount:{是:'是',否:'否',true:'是',false:'否',1:'是',0:'否'}
+}
+const cardRanks={...CARD_RARITIES,初始:'Basic',白:'Common',蓝:'Uncommon',金:'Rare',
+  白卡:'Common',蓝卡:'Uncommon',金卡:'Rare',白色:'Common',蓝色:'Uncommon',金色:'Rare'}
+export function modelValue(kind,field,literal){
+  if(kind==='cards'&&keywordFields.includes(field.key)&&literal==='无法被打出')return 'Unplayable'
+  if(kind==='cards'&&field.key==='rarity'&&literal==='先古')return 'Ancient'
+  if(field.type==='json')return lookup(KEYWORD_ALIASES,literal)
+  const aliases=field.key==='rarity'?(kind==='relics'?RELIC_RARITIES:cardRanks):modelAliases[field.key]
+  return read(field,aliases?lookup(aliases,literal)??literal:literal)
 }
 
 // Exclude random editor row UIDs and image paths from comparison. Never attach by array position.
@@ -384,9 +413,31 @@ function cardPreset(p,values,missing){
   const issue=cardIssue(p)
   if(issue)missing.push(issue)
 }
-function eventPreset(p,values,previous,missing){
+function stageIssue(stages){
+  const forward=new Map(),backward=new Map(stages.map(s=>[s.id,[]]))
+  for(const s of stages){
+    forward.set(s.id,s.options.map(o=>o.target))
+    for(const o of s.options)backward.get(o.target).push(s.id)
+  }
+  function reachable(graph,seeds){
+    const seen=new Set(seeds)
+    for(const id of seen)for(const next of graph.get(id))seen.add(next)
+    return seen.size===graph.size
+  }
+  if(!reachable(forward,['INITIAL']))return '未连接的阶段'
+  if(!reachable(backward,stages.filter(s=>s.terminal).map(s=>s.id)))return '阶段出口'
+}
+
+function eventPreset(p,values,previous,missing,allowDraft){
+  if(allowDraft&&!present(values.stages)){missing.push('阶段去向');return}
   if(present(values.stages)){
-    if(!validStages(values.stages)){missing.push('页面与选项');return}
+    if(!validStages(values.stages)){
+      if(!allowDraft||!validStages(values.stages,true)){missing.push('页面与选项');return}
+      missing.push('阶段去向')
+    }else if(allowDraft){
+      const issue=stageIssue(values.stages)
+      if(issue)missing.push(issue)
+    }
     if(JSON.stringify(values.stages)!==JSON.stringify(stageValues(previous?.stages||[])))
       p.stages=applyStages(values.stages,previous?.stages)
   }
@@ -399,7 +450,7 @@ function eventPreset(p,values,previous,missing){
     p.stages[0]={...p.stages[0],description:p.description}
 }
 
-export function materialize({kind,name},values,previous){
+export function materialize({kind,name,item},values,previous){
   const missing=[]
   const p=previous?structuredClone(previous):{title:name,description:'',enabled:true,...structuredClone(defaults[kind])}
   for(const f of pendingFields({kind})){
@@ -414,7 +465,7 @@ export function materialize({kind,name},values,previous){
     p[f.key]=f.key==='showAmount'?value==='是':value
   }
   if(kind==='cards')cardPreset(p,values,missing)
-  if(kind==='events')eventPreset(p,values,previous,missing)
+  if(kind==='events')eventPreset(p,values,previous,missing,!!item?.eventParts)
   if(kind==='relics'){
     if(p.effect&&p.effect!=='none'&&!integer(p.value,1))missing.push('效果数值')
     if(p.effect==='power'&&!identifier(p.powerName))missing.push('状态类名')
@@ -430,7 +481,7 @@ export function resolvePending(entry,patch={}){
   for(const f of schema){
     const raw=Object.hasOwn(patch,f.key)?patch[f.key]:entry.values[f.key]??''
     let value
-    try{value=read(f,raw)}catch{ /* Field-specific error also covers invalid JSON. */ }
+    try{value=read(f,raw,!!entry.item?.eventParts)}catch{ /* Field-specific error also covers invalid JSON. */ }
     if(value===undefined)throw Error(f.label+'格式无效。')
     values[f.key]=value
   }

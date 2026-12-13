@@ -41,7 +41,7 @@ export function ProtoHeader(ctx){
  const item=(icon,title,fn)=>h('button',{className:'btn',type:'button',disabled:locked,onClick:()=>{toggle(false);fn()}},h(PI,{name:icon}),title)
  const project=state?.project
  return h(Fragment,null,
-  project&&ctx.edits?.beforePreview&&ctx.reviewWarnings&&h(CardValuePreviewGuard,{ctx,key:JSON.stringify([state.root,ctx.renderedEpoch])}),
+  project&&ctx.edits?.beforePreview&&ctx.reviewWarnings&&h(CardValuePreviewGuard,{ctx,key:JSON.stringify([state.root,project.modId,ctx.renderedEpoch])}),
   h('header',{className:'ms2-header ms2-headerActions'},
   h('div',{className:'logo'},h(PI,{name:'cards'})),h('div',{className:'pt-title'},h('h1',null,t('title')),h('small',null,t('subtitle'))),
   project&&h(Fragment,null,ctx.canReturn&&ctx.tab!=='preview'&&h('button',{className:'btn sm',type:'button',disabled:locked,onClick:ctx.back},'← 返回上一页'),h('span',{className:'chip ms2-projectChip',title:state.root},h(PI,{name:'folder',size:14}),h('span',null,project.modName||project.modId),h('code',null,state.root)),

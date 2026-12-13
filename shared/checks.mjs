@@ -49,11 +49,18 @@ export function verifyPin(dir = root) {
   return pin
 }
 
+// The product release can be newer than the pinned six-file engine.
+// Tag a local Codex build with its actual base, not an arbitrary release.
+export function verifyCodexVersion({codex,dsh,sourceRelease}) {
+  const match=/^(\d+\.\d+\.\d+)(?:-codex-t([1-9]\d*))?$/.exec(codex)
+  assert.ok(match&&(!match[2]||match[1]===dsh||match[1]===sourceRelease),'Invalid Codex version in version.json')
+}
+
 export function verifyVersions() {
   const {codex,dsh,sourceRelease} = versions
   assert.match(sourceRelease,/^\d+\.\d+\.\d+$/)
   for (const version of [codex,dsh]) assert.match(version,/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/)
-  if(codex.includes('-')) assert.ok(codex.startsWith(sourceRelease+'-codex-t') && /-codex-t[1-9]\d*$/.test(codex))
+  verifyCodexVersion(versions)
   const pkg = f => json(path.join(adapter,f))
   const lock = pkg('package-lock.json')
   const branding = readFileSync(path.join(adapter,'src/branding.mjs'),'utf8').match(/^export const studioVersion = '([^']+)'/m)?.[1]

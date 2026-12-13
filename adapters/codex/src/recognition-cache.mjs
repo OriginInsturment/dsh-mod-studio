@@ -1,0 +1,269 @@
+import {AI_MODEL_VERSION,modelVersion} from './ai-runner.mjs'
+import {normalizeOptions,recognitionModels} from './shell/recognition-options.mjs'
+import {protocolPrompt,schema,groupSchema,modelSource,legacyIssues} from './ai-document.mjs'
+import {selectedDesignDocs,designDigest} from './shell/design-model.mjs'
+import {hash,stale} from './review-store.mjs'
+
+// Keep only normalized local evidence in the private ledger. A view references
+// the original successful request; a cache hit is never a new item owner.
+const stub={title:'',content:''}
+// Keep the original t9 protocol byte-for-byte for an identical model, effort
+// and empty scope. Explicit choices are independent of future host defaults.
+const templates=[protocolPrompt(stub),protocolPrompt([stub]),schema,groupSchema,'evidence-3']
+const protocol=hash([AI_MODEL_VERSION,...templates])
+const protocols=new Map()
+for(const {id:model,efforts} of recognitionModels)for(const effort of efforts){
+  const version=modelVersion({model,effort})
+  protocols.set(version,hash([version,...templates]))
+}
+const scopeKey=hash([protocolPrompt(stub,'scope'),protocolPrompt([stub],'scope')])
+const chatProtocol=hash(['project-thread-v1',...templates])
+function protocolKey(settings){
+  if(settings===undefined)return protocol
+  if(settings.transport==='chat')return hash([chatProtocol,modelVersion(settings),scopeKey,settings.instructionHash])
+  const base=protocols.get(modelVersion(settings))
+  return settings.instructionHash===''?base:hash([base,scopeKey,settings.instructionHash])
+}
+const digestRow=d=>[d.id,d.title,d.content,d.status]
+export const pageKey=(root,modId,d,settings)=>hash([root,modId,digestRow(d),d.category,!!d.referenceOnly,protocolKey(settings)])
+export const running=req=>req?.jobStatus==='running'&&req.expiresAt>Date.now()
+export const latest=ledger=>ledger.requests.findLast(r=>r.source==='model')
+
+function loadPage(req,page){
+  const {docId,parsed,key,groupId,signature}=page||{}
+  if(!req.sendIds?.includes(docId)||!req.docIds.includes(docId)||!parsed||!Array.isArray(parsed.items)||!Array.isArray(parsed.warnings)||
+     parsed.issues!==undefined&&(!Array.isArray(parsed.issues)||!parsed.warnings.length)||
+     parsed.warnings.length&&!req.failures.some(f=>f.docId===docId)||
+     !req.inputs.some(i=>i.docId===docId&&i.key===key)||!req.groups.some(g=>g.groupId===groupId&&g.docIds.includes(docId))||
+     signature!==hash([req.requestId,req.seq,groupId,docId,key,parsed])||
+     parsed.items.some(i=>i?.docId!==docId)||new Set(parsed.items.map(i=>i.id)).size!==parsed.items.length)return
+  return {ref:{docId,requestId:req.requestId,signature},items:parsed.items,key,settings:req.settings,
+    warnings:parsed.warnings,issues:parsed.issues,
+    origin:{batchId:'model-'+req.requestId,seq:req.seq,docId}}
+}
+export function savePage(req,input,groupId,parsed){
+  const {key,docId}=input
+  req.pages.push({docId,key,groupId,parsed,signature:hash([req.requestId,req.seq,groupId,docId,key,parsed])})
+}
+
+function signedRefs(req){
+  const {refs,designDigest}=req.view||{}
+  if(!Array.isArray(refs)||!refs.length||req.batchId!=='model-'+req.requestId||
+     req.signature!==hash([req.batchId,refs,designDigest])||new Set(refs.map(r=>r.docId)).size!==refs.length)return
+  return refs
+}
+
+function verified(doc,entry){
+  const memo=new Map()
+  return entry.items.every(item=>!modelSource(doc,item,memo,entry.items).error)
+}
+
+function diagnostics(doc,entry,requestId,failure){
+  const data=entry?.issues?.length?{issues:entry.issues}:legacyIssues(doc,entry?.warnings,failure?.message)
+  return data.issues?.length?{...data,requestId,docIds:[doc.id],scope:'selected',designDigest:hash([digestRow(doc)])}:{}
+}
+
+export function recognitionIndex(ledger,modId,w){
+  const byDoc=new Map(),pages=new Map(),prior=new Map(),outlines=[],recognitionStates=[]
+  const signed=new Map()
+  for(const req of ledger.requests){
+    if(req.source!=='model'||req.modId!==modId)continue
+    if(!req.inputs){
+      if(req.batchId)for(const id of req.docIds){
+        byDoc.set(id,{status:'changed'})
+        prior.delete(id)
+      }
+      continue
+    }
+    const records=new Map(),seen=new Set()
+    pages.set(req.requestId,records)
+    // Queued pages are busy, but do not supersede previous results if the
+    // lease expires or the author cancels before their group starts.
+    const busy=running(req)
+    for(const id of busy?req.sendIds:req.startedIds??req.sendIds)
+      byDoc.set(id,{status:busy?'running':'failed',req})
+    for(const p of req.pages){
+      const result=loadPage(req,p)
+      if(seen.has(p.docId))records.delete(p.docId)
+      else if(result)records.set(p.docId,result)
+      seen.add(p.docId)
+    }
+    const refs=signedRefs(req)
+    // An invalid replacement cannot silently resurrect an older owner after
+    // another retry. Only genuine failures without a new result keep it.
+    if(req.batchId)for(const p of req.pages)if(p.parsed?.items?.length)prior.delete(p.docId)
+    if(refs){
+      signed.set(req,new Map(refs.map(r=>[r.docId,r])))
+      for(const {docId,requestId,signature} of refs){
+        const entry=records.get(docId)
+        if(requestId===req.requestId&&entry?.items.length&&entry.ref.signature===signature)
+          prior.set(docId,entry)
+      }
+    }
+    for(const failure of req.failures)byDoc.set(failure.docId,{status:failure.empty?'empty':'failed',req,failure})
+  }
+  // Only finalized, signed pages can back a preview. Staged pages are for
+  // finalize() alone: a cancelled or interrupted attempt is not a cache hit.
+  const valid=new Map(),staged=new Map(),reviewable=new Map()
+  for(const doc of w.docs){
+    const docId=doc.id
+    let {status='new',req,failure}=byDoc.get(docId)||{}
+    const input=req?.inputs.find(i=>i.docId===docId)
+    const current=pages.get(req?.requestId)?.get(docId)
+    let details={}
+    if(input){
+      try{
+        selectedDesignDocs(w,[docId])
+        if(input.key!==pageKey(ledger.root,modId,doc,req.settings)||
+           !current&&req.pages.some(p=>p.docId===docId))throw Error()
+        if(current?.items.length&&running(req)&&verified(doc,current))staged.set(docId,current)
+        const entry=prior.get(docId)
+        if(current?.items.length&&req.batchId&&entry!==current)throw Error()
+        if(current&&!current.items.length)status=current.warnings.length?'failed':'empty'
+        details=diagnostics(doc,current,req.requestId,failure)
+        // A retry may have different model settings. Check the previous key
+        // with its own settings, never against the current request's options.
+        if(entry&&entry.key===pageKey(ledger.root,modId,doc,entry.settings)){
+          if(!verified(doc,entry))throw Error()
+          reviewable.set(docId,entry)
+          if(entry===current){
+            valid.set(docId,entry)
+            status=entry.warnings.length?'partial':'ready'
+          }else{
+            if(!details.issues&&entry.warnings.length){
+              details=diagnostics(doc,entry,entry.ref.requestId)
+              details.issueNote='以下是上次有效清单的核验提示。'+(details.issueNote||'')
+            }
+            details.previous=true
+          }
+        }
+      }catch{status='changed';details={}}
+    }
+    recognitionStates.push({docId,status,...details})
+  }
+  function currentEntry(req,docId){
+    const ref=signed.get(req)?.get(docId)
+    const entry=reviewable.get(docId)
+    if(!entry||!ref||entry.ref.signature!==ref.signature||entry.ref.requestId!==ref.requestId||
+       !req.inputs.some(i=>i.docId===docId&&i.key===entry.key))return
+    return entry
+  }
+  // A cache hit changes the latest review context, never the item's owner.
+  // Keep every still-verified co-selection as a conflict boundary: opening
+  // an older batch or a later cache-only subset cannot erase a known clash.
+  const latestReview=new Map(),coSelections=[]
+  for(const [req,refs] of signed){
+    const ids=[]
+    for(const docId of refs.keys())if(currentEntry(req,docId)){
+      latestReview.set(docId,req)
+      ids.push(docId)
+    }
+    if(ids.length>1)coSelections.push(ids)
+  }
+  for(const [docId,entry] of reviewable){
+    const req=latestReview.get(docId)
+    if(!req)continue
+    const items=entry.items.map(({id,docId,kind,name,line,excerpt,subtype,parts})=>
+      ({id,docId,kind,name,line,excerpt,subtype,parts}))
+    outlines.push({id:req.batchId,docIds:[docId],scope:'selected',source:'model',
+      requestId:req.requestId,designDigest:hash([digestRow(w.docs.find(d=>d.id===docId))]),items})
+  }
+  function comparisonPages(docIds){
+    const selected=new Set(docIds),peers=new Set()
+    for(const ids of coSelections)if(ids.some(id=>selected.has(id)))
+      for(const id of ids)if(!selected.has(id))peers.add(id)
+    return Array.from(peers,id=>pageView(latestReview.get(id),id))
+  }
+  function pageView(req,docId){
+    const entry=currentEntry(req,docId)
+    if(!entry)return
+    const doc=w.docs.find(d=>d.id===docId)
+    return {items:entry.items,docIds:[docId],designDigest:hash([digestRow(doc)]),
+      origins:Object.fromEntries(entry.items.map(item=>[item.id,entry.origin])),
+      historyOnly:false,warnings:entry.warnings}
+  }
+  function view(req){
+    if(!signed.has(req))return
+    const {refs,designDigest}=req.view
+    const items=[],origins={},docIds=[],emptyIds=[],warnings=req.failures.map(f=>f.message)
+    let historyOnly=false
+    for(const {docId,requestId,signature} of refs){
+      const entry=pages.get(requestId)?.get(docId)
+      if(!entry||entry.ref.signature!==signature)return
+      if(!entry.items.length){emptyIds.push(docId);continue}
+      for(const note of entry.warnings.slice(1))warnings.push(note)
+      if(reviewable.get(docId)!==entry)historyOnly=true
+      docIds.push(docId)
+      for(const item of entry.items){
+        if(Object.hasOwn(origins,item.id))return
+        origins[item.id]=entry.origin
+        items.push(item)
+      }
+    }
+    // A pre-t11 view may include signed empty pages, even via cache hits.
+    // Only derive a narrower digest after validating every surviving page.
+    if(emptyIds.length){
+      warnings.push(emptyIds.length+' 份未识别到条目（0 项）。')
+      if(historyOnly)return {items,docIds:refs.map(r=>r.docId),designDigest,origins,historyOnly,emptyIds,warnings}
+      return {items,docIds,designDigest:hash(docIds.map(id=>digestRow(w.docs.find(d=>d.id===id)))),origins,historyOnly,emptyIds,warnings}
+    }
+    return {items,docIds,designDigest,origins,historyOnly,warnings}
+  }
+  return {valid,staged,view,pageView,comparisonPages,outlines,recognitionStates}
+}
+
+function split(sends,combine,scopeSize){
+  const groups=[]
+  let size=0
+  for(const input of sends){
+    // Budget for numbered JSON input and estimated expanded field evidence.
+    // Very dense or long documents get a complete call to themselves.
+    const group=groups.at(-1)
+    if(!combine||!group||group.length>=3||size+input.weight+scopeSize>12000){
+      groups.push([input.docId])
+      size=input.weight
+    }else{
+      group.push(input.docId)
+      size+=input.weight
+    }
+  }
+  return groups
+}
+export async function selection({root,project},args,w,ledger){
+  const {docIds,designDigest:digest,force=false,combine=false,modId}=args
+  const chat=args.transport==='chat'
+  if(args.transport!==undefined&&!chat)throw Error('未知的识别方式，请重新确认。')
+  if(args.replaceBusy!==undefined&&(!chat||typeof args.replaceBusy!=='boolean'))throw Error('识别对话选项无效，请重新确认。')
+  const settings=!chat&&args.settings===undefined?undefined:Object.freeze(normalizeOptions(args.settings))
+  const instruction=settings?.instruction||''
+  const instructionHash=instruction?hash(instruction):''
+  // The same model in a persistent thread is not a stateless cache hit.
+  const transport=chat?{transport:'chat'}:{}
+  const receipt=settings?{...transport,settings:{...transport,model:settings.model,effort:settings.effort,instructionHash}}:{}
+  if(modId!==project.modId||typeof force!=='boolean'||typeof combine!=='boolean')stale('工程或识别选项已变化，请重新确认。')
+  const docs=selectedDesignDocs(w,docIds)
+  if(docs.some(d=>typeof d.title!=='string'||d.title.length+d.content.length>60000))
+    throw Error('单篇文档过长，请将标题与正文合计超过 6 万字的稿件拆分后再识别。未发送任何文档。')
+  if(digest!==await designDigest(w,docIds))stale('文档或勾选范围已变化，请重新核对。')
+  const {valid}=recognitionIndex(ledger,modId,w)
+  const inputs=[],reuse=[],sends=[]
+  let sendChars=0
+  for(const d of docs){
+    const docId=d.id,key=pageKey(root,modId,d,receipt.settings)
+    inputs.push({docId,key})
+    const hit=valid.get(docId)
+    if(!force&&hit?.key===key&&!hit.warnings.length)reuse.push(hit.ref)
+    else{
+      const length=d.title.length+d.content.length
+      sendChars+=Array.from(d.title).length+Array.from(d.content).length
+      sends.push({docId,weight:length*3+d.content.split('\n').length*50})
+    }
+  }
+  const sendIds=sends.map(d=>d.docId),reuseIds=reuse.map(r=>r.docId)
+  const groups=split(sends,combine,instruction?JSON.stringify(instruction).length:0)
+  const options={docIds,designDigest:digest,modId,force,combine,...receipt,...(args.replaceBusy?{replaceBusy:true}:{}),
+    ...(chat&&args.textReceipt===true?{textReceipt:true}:{})}
+  const signature=hash([root,options,latest(ledger)?.requestId,inputs,reuse,groups])
+  return {docs,inputs,options,settings,signature,reuse,groups,summary:{force,combine,sendIds,reuseIds,sendChars,
+    groupCount:groups.length,...(chat?{transport:'chat',replaceBusy:!!args.replaceBusy}:receipt)}}
+}

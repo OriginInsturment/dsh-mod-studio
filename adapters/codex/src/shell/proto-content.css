@@ -6,6 +6,8 @@
 .ct-editor[data-proto] .ct-editActions .ct-save{margin-inline-start:auto}
 .ct-editor[data-proto] .ct-editActions .danger{margin-inline-start:8px}
 .ct-editor[data-proto].ct-full .ms2-formActions{display:none}
+.ct-editor.ct-full[data-proto] .ms2-presetSide .ms2-cardPreviewWrap{padding:18px 9px 0}
+.ct-editor.ct-full[data-proto] .ms2-presetSide .ms2-cardPreviewWrap>.ms2-gameCard{max-width:262px}
 .ct-editor[data-proto] .ct-routes{padding:12px;display:grid;gap:8px;text-align:left}
 .ct-editor[data-proto] .ct-routes .ct-route{display:block;white-space:normal;text-align:left;margin-block:5px;max-width:100%;overflow-wrap:anywhere}
 .ct-editor[data-proto] .ct-sampleCard{position:relative;width:164px;max-width:88%}
@@ -28,6 +30,9 @@
 .ct-page[data-proto] .evl .er:not(.on){background:transparent}
 .ct-page[data-proto] :is(.bigic,.ico,.ic)>img{width:100%;height:100%;object-fit:contain;border-radius:inherit}
 .ct-page[data-proto] .ct-cardPreview{padding-block:18px}
+.ct-page[data-proto] .ct-evidence>.ct-cardPreview{gap:10px;padding:12px 0 4px}
+.ct-page[data-proto] .ct-evidence>.ct-cardPreview .ms2-gameCard{max-width:200px}
+.ct-page[data-proto] .ct-evidence>.ct-cardPreview+.entry-actions{margin-top:8px}
 .ct-page[data-proto] .dp,.ct-page[data-proto] .sticky{max-height:calc(100dvh - 158px);overflow:auto}
 .ct-page[data-proto] :is(.ct-files,.ct-sectionBody,.ct-termsBody){display:grid;gap:12px;padding:4px 20px 18px}
 .ct-page[data-proto] .ct-files{margin:14px 0;padding:14px}
@@ -45,7 +50,10 @@ html[data-theme=light] .ct-page[data-proto] .kt tr.grp td{background:var(--panel
 .ct-page[data-proto] .ct-cards [data-conflict] .ct-cardSource{background:#893d14}
 .ct-page[data-proto] .acts4 .btn{white-space:normal}
 .ct-page[data-proto] .dsec code{white-space:pre-wrap;overflow-wrap:anywhere}
-.ct-page[data-proto] .ct-values{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;font-size:13px;overflow-wrap:anywhere}
+.ct-page[data-proto] .ct-values{font-size:13px;overflow-wrap:anywhere}
+.ct-page[data-proto] .ct-values>summary{cursor:pointer;font-weight:600}
+.ct-page[data-proto] .ct-values>summary small{color:var(--mu)}
+.ct-page[data-proto] .ct-valuesBody{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px}
 .ct-page[data-proto] .ct-values :is(h5,.ms2-hint){margin:0}
 .ct-page[data-proto] .ct-description{display:grid;gap:6px;min-width:0}
 .ct-page[data-proto] .ct-description textarea{box-sizing:border-box;width:100%;min-width:0;resize:vertical;line-height:1.5}
@@ -103,3 +111,4 @@ html[data-theme=light] .ct-page[data-proto] .dsec h5{color:var(--mu)}
 .ct-page[data-proto] .ct-tile{position:relative}
 .ct-page[data-proto] .ct-dirty-dot{position:absolute;z-index:4;top:6px;left:6px}
 .cs-character .chero h2 .ct-dirty-dot{position:static;display:inline-block;vertical-align:middle;margin-left:6px}
+

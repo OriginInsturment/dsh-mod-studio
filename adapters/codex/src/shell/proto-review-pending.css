@@ -30,6 +30,10 @@
 }
 .ct-reviewPending .ct-pendingFields label { display:grid; align-content:start; gap:5px; min-width:0; font-size:13px }
 .ct-reviewPending label:has(textarea) { grid-column:1/-1 }
+.ct-reviewPending .ct-event-routes { grid-column:1/-1;display:grid;gap:8px }
+.ct-event-routes>div { padding:8px 12px;background:var(--panel2);border-radius:9px;font-size:13px }
+.ct-reviewPending .ct-pendingFields .ct-event-routes label { grid-template-columns:minmax(0,1fr) minmax(100px,34%);align-items:center;margin-top:6px }
+.ct-event-routes label small { display:block;white-space:pre-wrap }
 [data-proto] .ct-reviewPending :is(input,textarea,select) {
   width:100%; min-width:0; max-width:100%; padding:8px 10px; font:inherit;
   border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--tx);

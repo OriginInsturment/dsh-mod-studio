@@ -18,6 +18,162 @@ const state=(draft=old,bind=binding)=>({drafts:{cards:[draft]},ledger:{bindings:
 const inspect=(text,extras)=>reviewRows(sample(text,extras))[0]
 const tuple=({preset:x})=>[x.cost,x.damage,x.damage+x.upgradeDamage]
 
+const light='初光 x3\n初始，魔法：光\n打击\n1费 1FP\n造成3点伤害\n//升级3=>5'
+const silent='静默\n初始，技能，防护\n保留\n0费1FP\n抽牌'
+const plainText='基础：\n'+light+'\n\n'+silent+'\n'
+function aiCard(name,line,excerpt,fields){
+  return {id:name,docId:'d',kind:'cards',name,line,excerpt,status:'待确认',
+    candidate:{kind:'cards',name,ready:false,fields:{name,...fields},preset:{}}}
+}
+function aiCards(content,items,extras={}){
+  const seed=sample(content,extras)
+  Object.assign(seed.batch,{source:'ai',items})
+  return reviewRows(seed)
+}
+
+test('纯文本卡按实录名称和行号复核，保留 0 费，不将数量、FP、打击或升级注释转成导入字段',()=>{
+  const first=aiCard('初光',2,light+'\n\n',{cost:1,fpCost:1,type:'攻击',className:'Guessed',effect:'造成3点伤害',upgrade:'伤害+2'})
+  const second=aiCard('静默',9,silent,{type:'技能',cost:'0',fpCost:1})
+  for(const content of [plainText,plainText.replaceAll('\n','\r\n')]){
+    const rows=aiCards(content,[first,second])
+    assert.deepEqual(rows.map(r=>r.status),['pending','pending'])
+    const [a,b]=rows.map(r=>resolveRow(r,{mode:'new'}))
+    assert.deepEqual([a.action,b.action],['pending','pending'])
+    assert.deepEqual([a.values.cost,b.values.cost],[1,0])
+    assert.deepEqual([a.values.type,b.values.type],['','Skill'])
+    for(const r of [a,b]){
+      assert.ok(r.missing.includes('类名'))
+      assert.equal(r.values.className,'')
+      assert.equal(r.values.damage,'')
+      assert.equal(r.values.upgradeDamage,'')
+      assert.equal(r.preset.fpCost,undefined)
+      assert.equal(r.preset.starter,false)
+    }
+  }
+})
+
+test('纯文本卡不接受跨段、缺行、同名冒认、正文提及和与 Markdown 归属冲突的来源',()=>{
+  const item=aiCard('初光',2,light,{cost:1})
+  for(const [content,patch] of [
+    [plainText,{line:9}],[plainText,{excerpt:light+'\n\n静默'}],
+    [plainText,{excerpt:'初光 x3\n初始，魔法：光\n打击'}],
+    [plainText,{name:'晨光',aliases:['初光'],candidate:null}],
+    [plainText,{kind:'relics',candidate:null}],
+    [plainText+'\n'+light.replace('1费','2费'),{}],
+    [light+'\n'+light,{line:1}],
+    [light+'\n'+light,{line:7}],
+    ['基础：\n说明：参考'+light,{}],
+    [dawn()+'\n'+light,{line:7}],
+    [dawn().replace('晨光一击','初光')+'\n'+light,{line:7}],
+    ['基础：\n'+light+'\n最大生命：80',{excerpt:light+'\n最大生命：80'}],
+    [plainText,{candidate:{...item.candidate,fields:{name:'静默',cost:1}}}],
+  ]){
+    const [row]=aiCards(content,[{...item,...patch}])
+    assert.equal(row.status,'blocked',content)
+    assert.equal(resolveRow(row,{mode:'new'}).action,'skip')
+  }
+})
+
+test('相邻纯文本卡各取各的费用；有类名也不直接创建消耗特殊资源的正式预设',()=>{
+  const a='薄雾×3\n普通，攻击，水\n2费，\n造成5点伤害'
+  const b='静默\n初始，技能，防护\n0费1FP\n类名：StillShield\n抽牌'
+  const input=[aiCard('薄雾',1,a,{cost:2,type:'攻击'}),aiCard('静默',5,b,{cost:0,type:'技能',className:'StillShield'})]
+  const rows=aiCards(a+'\n'+b,input)
+  assert.deepEqual(rows.map(row=>row.status),['pending','pending'])
+  const results=rows.map(row=>resolveRow(row,{mode:'new'}))
+  assert.deepEqual(results.map(r=>[r.action,r.values.cost,r.values.className]),[['pending',2,''],['pending',0,'StillShield']])
+  const [mismatch]=aiCards(a,[aiCard('薄雾',1,a,{cost:3,type:'攻击'})])
+  assert.equal(resolveRow(mismatch).values.cost,'')
+})
+
+test('纯文本卡必须提供一致的候选名称，fields 内可省略重复名称但不能矛盾',()=>{
+  const item=aiCard('静默',1,silent,{cost:'0',type:'技能'})
+  const inspect=candidate=>aiCards(silent,[{...item,candidate}])[0]
+  const {name,...unnamed}=item.candidate
+  for(const candidate of [unnamed,{...unnamed,name:''},{...unnamed,name:'春晓'}])
+    assert.equal(inspect(candidate).status,'blocked')
+  const fields={type:'技能',cost:'0'}
+  assert.equal(inspect({...item.candidate,fields}).status,'pending')
+  for(const name of ['春晓','',null])
+    assert.equal(inspect({...item.candidate,fields:{...fields,name}}).status,'blocked')
+})
+
+test('纯文本类名必须由 AI 字段与原文共同核实，原文单方声明不能补进候选或绑定',()=>{
+  const text=silent+'\n类名：StillShield'
+  const make=fields=>aiCard('静默',1,text,{cost:0,type:'技能',...fields})
+  for(const claim of [{},{className:'Other'},{className:['StillShield']}]){
+    const item=make(claim)
+    item.candidate.preset.className='StillShield'
+    const [row]=aiCards(text,[item])
+    assert.equal(row.status,'pending')
+    assert.equal(row.className,'')
+    assert.equal(row.fields.find(f=>f.key==='className').provided,false)
+    const saved=resolveRow(row,{mode:'new'})
+    assert.equal(saved.values.className,'')
+    assert.equal(saved.preset.className,undefined)
+    assert.ok(saved.missing.includes('类名'))
+  }
+  assert.equal(aiCards(text,[{...make({}),className:'StillShield'}])[0].status,'blocked')
+  assert.equal(aiCards(text,[make({})],{project:{cards:[{className:'StillShield'}]}})[0].status,'blocked')
+  const checked=resolveRow(aiCards(text,[make({className:'StillShield'})])[0])
+  assert.equal(checked.values.className,'StillShield')
+  assert.equal(checked.action,'pending')
+})
+
+test('纯文本摘录不得借用下一条卡牌名声明的类名，即使 AI 提供了该类名',()=>{
+  const own='静默\n初始，技能\n0费1FP'
+  const text=own+'\n卡牌名：春晓\n类名：Spring'
+  const card=excerpt=>aiCard('静默',1,excerpt,{type:'技能',cost:'0',className:'Spring'})
+  assert.equal(aiCards(text,[card(text)])[0].status,'blocked')
+  const saved=resolveRow(aiCards(text,[card(own)])[0])
+  assert.deepEqual([saved.action,saved.values.className],['pending',''])
+})
+
+test('纯文本卡允许卡名前的缩进，但不覆盖文档中明确的其他类别，空证据不生成待补全记录',()=>{
+  const item=aiCard('静默',2,silent,{cost:'0',fpCost:'1',type:'技能'})
+  assert.equal(aiCards('## 卡牌\n  '+silent,[item])[0].status,'pending')
+  for(const heading of ['## 遗物','## 状态','## Potions']){
+    assert.equal(aiCards(heading+'\n'+silent,[item])[0].status,'blocked',heading)
+  }
+  const unverified=aiCard('静默',1,silent,{cost:'1',fpCost:'1',type:'攻击'})
+  assert.equal(aiCards(silent,[unverified])[0].status,'blocked')
+})
+
+test('前条名称声明和 Markdown 不能从相邻纯文本卡借用类名，保留 Markdown 自身明确字段',()=>{
+  const other='静默\n初始，技能，防护\n0费1FP\n类名：StillShield'
+  const mixed='名称：初光\n类型：攻击\n费用：1\n'+other
+  const claim=aiCard('初光',1,mixed,{type:'攻击',cost:'1',className:'StillShield'})
+  assert.equal(aiCards(mixed,[claim])[0].status,'blocked')
+  const [row]=reviewRows(sample(dawn('2','效果：造成 10 点伤害。')+'\n'+other))
+  const result=resolveRow(row)
+  assert.equal(result.action,'create')
+  assert.equal(result.preset.className,'Dawn')
+  assert.equal(result.preset.cost,2)
+})
+
+test('纯文本不能覆盖同名或已绑定的正式卡；缺类名的待补全卡可凭完整绑定原位复核',()=>{
+  const item=aiCard('静默',1,silent,{cost:0,type:'技能'})
+  const base={...binding,name:'静默',base:{cost:1,type:'Skill'}}
+  const draft={...old,title:'静默',type:'Skill',fpCost:3}
+  const inspect=extras=>aiCards(silent,[item],extras)[0]
+  for(const data of [{drafts:{cards:[draft]},targets:{静默:'uid'}},state(draft,base)]){
+    const row=inspect(data)
+    assert.equal(row.status,'blocked')
+    assert.equal(resolveRow(row,{mode:'new'}).action,'skip')
+  }
+  const bind={...base,className:undefined}
+  const entry={id:'uid',kind:'cards',designId:'stable',name:'静默',item,values:{type:'Skill',cost:1,className:''},
+    preset:{title:'静默',uid:'uid',type:'Skill',cost:1}}
+  const recheck=(pending,ref=bind)=>inspect({ledger:{pending:[pending],bindings:[ref]}})
+  const result=resolveRow(recheck(entry))
+  assert.deepEqual([result.action,result.preset?.uid,result.values.cost],['pending','uid',0])
+  assert.equal(recheck({...entry,values:{...entry.values,cost:3}}).status,'conflict')
+  assert.equal(recheck({...entry,designId:'other'}).status,'blocked')
+  assert.equal(recheck({...entry,item:{...item,docId:'other'}}).status,'blocked')
+  assert.equal(recheck(entry,base).status,'blocked')
+  assert.equal(recheck(entry,{...bind,seq:3}).status,'blocked')
+})
+
 test('三方取舍按升级终值比较；不覆盖 UID、资源池、启用状态和起始项',()=>{
   const row=inspect(dawn(),state())
   assert.equal(row.status,'conflict')

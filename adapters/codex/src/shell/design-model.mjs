@@ -11,6 +11,9 @@ export function serialize(root,name,action) {
 export const kinds={monsters:['monsterRule','monster'],ancients:['ancient'],orbs:['orb']}
 export const names={monsterRule:'怪物规则',monster:'怪物',ancient:'先古',orb:'充能球',mechanism:'机制',character:'角色',cards:'卡牌',powers:'状态',relics:'遗物',potions:'药水',events:'事件',enchantments:'附魔'}
 export const categories=['设计','参考','废案']
+// Subgroups are for browsing only. They do not introduce new preset kinds.
+export const displayGroup=item=>item.kind==='mechanism'&&['词条','器具'].includes(item.subtype)?item.subtype:item.kind
+export const groupName=group=>names[group]||group
 export const templates=['角色','机制','卡牌','状态','遗物','药水','事件','附魔','先古','怪物','充能球']
 export function workspace(value,drafts=[]) {
   if(value!=null) {

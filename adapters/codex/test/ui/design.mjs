@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {mkdir,writeFile,readFile} from 'node:fs/promises'
 import path from 'node:path'
+import {designDigest} from '../../src/shell/design-model.mjs'
 
 export async function run({frame,page,nav,shot,fixture}){
   const button=name=>frame.getByRole('button',{name,exact:typeof name==='string'})
@@ -15,7 +16,7 @@ export async function run({frame,page,nav,shot,fixture}){
   await nav('design')
   await work.locator('.paper').waitFor()
   assert.equal(await frame.locator('[data-proto="doc"] .dl>:is(.lst,.pv,.ol)').count(),3)
-  assert.ok(await button('规则解析').isDisabled())
+  assert.ok(await button('开始识别').isDisabled())
   await shot('doc-empty')
   assert.equal(await work.getByRole('button',{name:'新建文档'}).count(),1)
   assert.equal(await work.getByRole('combobox',{name:'新建文档'}).count(),0)
@@ -40,9 +41,9 @@ export async function run({frame,page,nav,shot,fixture}){
   await saved()
   const include=work.locator('.di input[type=checkbox]').first()
   await include.uncheck()
-  assert.ok(await button('规则解析').isDisabled())
+  assert.ok(await button('开始识别').isDisabled())
   await include.check()
-  assert.ok(await button('规则解析').isEnabled())
+  assert.ok(await button('开始识别').isEnabled())
   assert.match((await read(empty.call)).docs[0].content,/卡牌[\s\S]*End$/)
   await nav('code')
   await button('直接浏览文件').click()
@@ -120,13 +121,17 @@ export async function run({frame,page,nav,shot,fixture}){
   await frame.getByLabel('词条来源').selectOption('mod')
   await frame.getByLabel('搜索词条').fill('解释专用')
   await frame.locator('.ct-term').getByText('0 处使用',{exact:true}).waitFor()
-  await button('删除').click()
+  await button('删除词条…').click()
+  await frame.getByText(/请先移除已有引用，包括仅用于悬浮提示的引用/).waitFor()
   assert.ok(await button('确认删除').isDisabled())
   await button('取消').click()
   await button('编辑词条').click()
-  await frame.getByLabel('字段名',{exact:true}).fill('Renamed')
-  await frame.getByText(/仍有引用/).waitFor()
-  assert.ok(await button('保存').isDisabled())
+  await frame.getByText(/原词条标识固定，不改动已有引用/).waitFor()
+  for(const name of ['字段名','类名','键名','本地化键']){
+    assert.equal(await frame.getByLabel(name,{exact:true}).isEditable(),false)
+  }
+  assert.equal(await frame.getByLabel('字段名',{exact:true}).inputValue(),'Tip')
+  assert.ok(await frame.getByLabel('名称',{exact:true}).isEditable())
   await button('取消').click()
   await shot('kw-protected')
   await frame.locator('.term-page aside').getByRole('button',{name:'前哨',exact:true}).click()
@@ -158,21 +163,18 @@ export async function run({frame,page,nav,shot,fixture}){
   await work.getByText(/冰晶球/).first().waitFor()
   assert.equal(await work.getByRole('checkbox').count(),0)
   await button('返回').click()
-  // A verified extraction can be reviewed without reclassifying a prior
-  // graph or unscoped items as a new, writable batch.
-  const request=await design.call('review-request',{docIds:['main']})
-  const trial=(await design.call('project-record-read',{kind:'design',name:'ai-history'})).value.batches[0]
-  const batch={id:'verified',designDigest:request.designDigest,requestId:request.requestId,items:[trial.items[0],trial.items[2]]}
-  const handback={action:'ai-result',projectRoot:design.root,batch}
-  const proof=await design.client.callTool({name:'mod_studio',arguments:handback})
-  assert.ok(proof.structuredContent?.data?.token,JSON.stringify(proof.content))
-  const stored=await design.client.callTool({name:'mod_studio_write',arguments:{...handback,write:true,token:proof.structuredContent.data.token}})
-  assert.ok(!stored.isError,JSON.stringify(stored.content))
-  await button('刷新 AI 结果').click()
+  // A second panel's local batch is picked up by refresh. The archived
+  // suggestions above must never become writable or replace its scope.
+  const docIds=['main']
+  const {batch}=await design.call('review-inspect',{local:true,docIds,designDigest:await designDigest(await read(design.call),docIds)})
+  assert.equal(batch.source,'local')
+  await button('刷新批次').click()
   await button(/^提取复核 · 2$/).click()
   await frame.locator('.er-footer').getByText('已选 1 项',{exact:true}).waitFor()
+  assert.equal(await frame.getByLabel('提取批次').inputValue(),batch.id)
   await button('确认写入内容页').waitFor()
-  assert.ok(await frame.getByLabel('勾选冰晶球').isDisabled())
+  assert.equal(await frame.getByLabel('勾选冰晶球').count(),0)
+  assert.ok(await frame.getByLabel('勾选占用类名').isDisabled())
   await shot('doc-review')
   let unlock,entered,delayedRequest
   const enteredRead=new Promise(resolve=>entered=resolve),hold=new Promise(resolve=>unlock=resolve)
@@ -198,6 +200,7 @@ export async function run({frame,page,nav,shot,fixture}){
   await button('继续复核').waitFor()
   assert.equal((await read(design.call)).items.filter(i=>i.kind==='mechanism').length,1)
   assert.equal((await read(design.call)).items.some(i=>i.name==='冰晶球'),false)
+  assert.equal((await read(design.call)).items.some(i=>i.name==='占用类名'),false)
   await nav('code')
   await button('流程图').click()
   await work.getByText(/预览 AI 流程图/).click()
@@ -232,10 +235,12 @@ export async function run({frame,page,nav,shot,fixture}){
     }
     await work.locator('.dd-links summary').click()
     await button('取消关联').click()
+    await button('确认解除关联').click()
     await saved()
     assert.deepEqual((await read(design.call)).items.find(i=>i.name===name).files,[])
     await frame.getByLabel('工程内相对路径').fill('Scripts/'+file+'.cs')
     await button('关联').click()
+    await button('确认关联').click()
     await button('取消关联').waitFor()
     await saved()
     assert.deepEqual((await read(design.call)).items.find(i=>i.name===name).files,['Scripts/'+file+'.cs'])
@@ -332,10 +337,11 @@ async function layouts({page,frame,nav,fixture,shot,button,work}){
         assert.ok(await work.locator('.it').evaluateAll(rows=>rows.length>0&&rows.every(el=>el.scrollWidth<=el.clientWidth+1)),'实体标签不得裁切')
       }
       if(width===440&&['design','code'].includes(tab)){
-        const options=tab==='design'?['目录','识别','正文']:['机制','文件','正文']
+        const options=tab==='design'?['目录','识别栏','正文']:['机制','文件','正文']
         for(const label of options){
           await work.locator('.dd-switch').getByRole('button',{name:label,exact:true}).click()
-          assert.equal(await work.locator('.mode-'+label+'>.dd-panel:visible').count(),1)
+          const mode=label==='识别栏'?'识别':label
+          assert.equal(await work.locator('.mode-'+mode+'>.dd-panel:visible').count(),1)
         }
       }
     }
@@ -343,10 +349,10 @@ async function layouts({page,frame,nav,fixture,shot,button,work}){
 }
 
 async function writingLayout({page,nav,fixture,body,button,work,shot}){
-  const sample=await fixture('design')
+  const sample=await fixture('design',true)
   const {value}=await sample.call('project-record-read',{kind:'design',name:'workspace'})
   const doc=value.docs.find(d=>d.id==='main')
-  doc.content='软换行正文。'.repeat(850)+'定位词。\n'+doc.content
+  doc.content='软换行正文。'.repeat(850)+'\n定位词。\n'+doc.content
   value.items.push({docId:doc.id,id:'wrap',name:'定位词',excerpt:'定位词。',kind:'mechanism',line:1})
   for(let i=0;i<150;i++){
     const name='段落'+i+'。'
@@ -355,6 +361,12 @@ async function writingLayout({page,nav,fixture,body,button,work,shot}){
     value.items.push({docId:doc.id,id:'item'+i,kind:'mechanism',name,excerpt:name})
   }
   await sample.call('project-design-save',{kind:'design',name:'workspace',value})
+  const docIds=['main']
+  const options={modId:'Demo',docIds,designDigest:await designDigest(value,docIds)}
+  const {planId}=await sample.call('review-ai-plan',options)
+  const task=await sample.call('review-ai-start',{...options,confirm:true,planId})
+  await page.waitForTimeout(1100)
+  assert.equal((await sample.call('review-ai-read',{jobId:task.jobId})).status,'ready')
   await page.reload()
   await page.waitForFunction(()=>window.studioReady)
   await nav('design')
@@ -363,12 +375,19 @@ async function writingLayout({page,nav,fixture,body,button,work,shot}){
     const rect=s=>el.querySelector(s).getBoundingClientRect()
     const main=el.getBoundingClientRect()
     const long=s=>{const node=el.querySelector(s);return node.scrollHeight>node.clientHeight&&getComputedStyle(node).overflowY==='auto'}
-    return [el.scrollHeight-el.clientHeight,el.scrollTop,rect('.edf').bottom<=main.bottom,rect('.edh').top>=main.top,...['.ed','.lst','.ol'].map(long)]
+    const result=getComputedStyle(el.querySelector('.outline')).display==='contents'?'.dd-result-pane':'.ol'
+    return [el.scrollHeight-el.clientHeight,el.scrollTop,rect('.edf').bottom<=main.bottom,rect('.edh').top>=main.top,...['.ed','.lst',result].map(long)]
   })
   const position=()=>body.evaluate(el=>[el.selectionStart,el.selectionEnd,el.scrollTop])
   for(const [width,height] of [[1440,1000],[1868,990],[1920,1080]]){
     await page.setViewportSize({width,height})
     await work.locator('.oi').filter({hasText:'定位词'}).click()
+    const rails=await work.locator('.dd-docs').evaluate(el=>['.list','.paper','.dd-result-pane','.dd-settings-pane'].map(s=>{
+      const e=el.querySelector(s),r=e.getBoundingClientRect()
+      return {left:r.left,right:r.right,top:r.top,width:r.width,overflow:e.scrollWidth-e.clientWidth}
+    }))
+    assert.ok(rails.every((r,i)=>r.width>175&&r.overflow<2&&Math.abs(r.top-rails[0].top)<2&&(!i||r.left>=rails[i-1].right)),JSON.stringify(rails))
+    assert.ok(rails[1].width>=450&&rails.at(-1).right<=width)
     await body.evaluate(el=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
     const before=await position()
     assert.equal(before[0],doc.content.indexOf('定位词'))
@@ -386,8 +405,10 @@ async function writingLayout({page,nav,fixture,body,button,work,shot}){
     assert.deepEqual(await position(),before)
   }
   await button(/^提取复核/).click()
-  await button('去写文档').click()
+  await work.locator('.er-footer').waitFor()
+  await button('文档').click()
   await body.waitFor()
+  await work.locator('.oi').first().waitFor()
   assert.deepEqual(await layout(),[0,0,true,true,true,true,true])
   await page.setViewportSize({width:1200,height:1000})
   assert.ok(await body.evaluate(el=>el.clientHeight>=300),'窄面板切换布局时仍需保留可编辑正文')

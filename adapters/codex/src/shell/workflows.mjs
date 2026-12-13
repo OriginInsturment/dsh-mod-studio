@@ -4,6 +4,7 @@ import {LocalEditor} from './local-editor.mjs'
 import {ProtoPage} from './prototype.mjs'
 import {targetFile} from './content-model.mjs'
 import {fileKey} from './model.mjs'
+import {ImplementationAction} from './implementation.mjs'
 
 const div=(className,...body)=>h('div',{className},...body)
 const btn=(label,onClick,kind='',disabled=false)=>h('button',{type:'button',className:'btn '+(kind==='accent'?'ac':kind),onClick,disabled},label)
@@ -63,12 +64,14 @@ export function presetLocation(drafts,file){
   const match=matches[0]
   return matches.length===1&&match.id&&all.filter(x=>x.id===match.id).length===1?{tab:match.tab,id:match.id}:null
 }
-export function FileActions({ctx,file,generated,request,conflict=false}){
+export function FileActions({ctx,file,generated,request,conflict=false,implementation,onChanged}){
   const path=relativeFile(ctx.state.root,file),target=generated&&presetLocation(ctx.drafts,path)
   const editor=ctx.editor?.current?.name
   return div('acts dr',
     path&&btn(editor?'在'+editor+'中打开':'打开文件',()=>ctx.openFile(path)),
-    btn(conflict?'交给 AI 合并':'交给 AI',()=>ctx.openAI(request)),
+    ctx.implementationEnabled&&implementation?
+      h(ImplementationAction,{ctx,target:implementation,onChanged,requiresInstruction:!conflict}):
+      btn(conflict?'交给 AI 合并':'交给 AI',()=>ctx.openAI(request)),
     target?btn('修改创作台里的对应内容',()=>ctx.navigate(target.tab,{id:target.id,section:'edit'})):
       note(!path?'此诊断没有关联文件。':!generated?'手写文件没有对应预设。':'预设已删除或无法唯一定位，请在内容库中核对。'))
 }
@@ -106,7 +109,7 @@ function compare(left,right){
     ...lines.slice(0,1200).map((line,j)=>h('span',{key:j,className:j>=start&&j<lines.length-end?(i?'a':'d'):''},line||' ')),
     lines.length>1200&&note('仅显示前 1200 行。')))
 }
-function Difference({ctx,item,back}){
+function Difference({ctx,item,back,syncToken,onChanged}){
   const [disk,set]=useState('读取中…')
   useEffect(()=>{
     let live=true
@@ -116,14 +119,18 @@ function Difference({ctx,item,back}){
     return ()=>{live=false}
   },[item.path,item.key,item.type,ctx.state.root])
   const proposed=item.generated??'没有生成版本'
+  const implementation=!item.unresolved&&item.type!=='remove'&&/\.cs$/i.test(item.path)?
+    syncToken?{mode:'sync',file:item.path,syncToken}:{mode:'source',file:item.path}:null
   return div('pane',div('wf-file-head',h('h3',{tabIndex:-1},item.path),btn('返回变更列表',back,'sm')),h('code',null,labels[item.type]+(item.type==='conflict'?' · 不会被写入或覆盖':'')),
     item.key&&h('code',null,item.key),
     item.unresolved&&note('未找到唯一的源码文件，无法打开或对照。'),
     item.partial&&note('部分跳过 · 同一文件中的手改键会保留，其余变更可正常写入。'),
     ...(item.keys||[]).map(x=>h('code',{key:x.key},labels[x.type]+' · '+x.key)),
     item.type==='conflict'&&div('why','不会覆盖。'+(reasons[item.reason]||item.reason)),
+    ctx.implementationEnabled&&implementation?.mode==='source'&&item.type==='conflict'&&
+      note('写入报告仅供回看。要将最新预设生成版本交给 AI 合并，请先重新预览。'),
     item.type!=='conflict'&&note(labels[item.type]+' · '+(item.section==='localization'?'本地化条目':'工程代码')),
-    h(FileActions,{ctx,conflict:item.type==='conflict',file:item.unresolved||item.path?.startsWith('(')?'':item.path,generated:Boolean(item.generated||item.section==='files'),request:'请帮我核对 '+item.path+'，保留手工修改，先给出合并建议。\n'+(item.type==='conflict'&&!item.unresolved?disk.slice(0,24000)+'\n生成内容：\n'+proposed:'')}),
+    h(FileActions,{ctx,implementation,onChanged,conflict:item.type==='conflict',file:item.unresolved||item.path?.startsWith('(')?'':item.path,generated:Boolean(item.generated||item.section==='files'),request:'请帮我核对 '+item.path+'，保留手工修改，先给出合并建议。\n'+(item.type==='conflict'&&!item.unresolved?disk.slice(0,24000)+'\n生成内容：\n'+proposed:'')}),
     item.type==='conflict'&&!item.unresolved&&item.path&&!item.path.startsWith('(')&&div('diff wf-diff',...compare(disk,proposed)))
 }
 export function changeCounts(rows,keyChanges=[]){
@@ -234,7 +241,7 @@ export function Preview(ctx){
             h('span',null,row.path,row.partial&&h('em',null,'部分跳过'),row.key?h('em',null,row.key):row.keys.length>0&&h('em',null,row.keys.length+' 个键')),
             key==='conflict'&&h('em',{className:'wf-reason'},conflictLabel(row.reason)))
         }))
-      })),rows[active]&&h(Difference,{ctx,item:rows[active],back,key:active+'|'+!!report})),
+      })),rows[active]&&h(Difference,{ctx,item:rows[active],back,syncToken:report?null:plan.token,onChanged:inspect,key:active+'|'+!!report})),
     visible&&!rows.length&&box('工程已是最新',note('没有需要写入的文件。')),
     !!visible?.diagnostics?.length&&box('诊断',...visible.diagnostics.map(d=>note((d.className||d.kind||'')+' · '+d.message)))),
     div('foot',h('span',null,busy?'正在处理…':report?'写入完成 · '+diagnostics+'，建议编译检查。':'将写入 '+count+' 个文件 · 跳过 '+conflicts.length+' 个冲突 · 变更 '+keys+' 个键 · '+diagnostics),h('span',{className:'sp'}),

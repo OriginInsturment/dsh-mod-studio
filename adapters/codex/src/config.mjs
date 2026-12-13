@@ -15,5 +15,7 @@ export async function readConfig({ env = process.env, argv = process.argv.slice(
   if (typeof data !== 'string' || !path.isAbsolute(data)) throw new Error('Studio data must use an absolute path.')
   const excludedRoots = env.STUDIO_EXCLUDED_ROOTS ? JSON.parse(env.STUDIO_EXCLUDED_ROOTS) : (stored.excludedRoots || [])
   if (!Array.isArray(excludedRoots) || excludedRoots.some(value => typeof value !== 'string' || !path.isAbsolute(value))) throw new Error('STUDIO_EXCLUDED_ROOTS must be a JSON array of absolute paths.')
-  return { workspace, data, excludedRoots }
+  const recognitionArea=env.STUDIO_RECOGNITION_AREA
+  const implementationArea=env.STUDIO_IMPLEMENTATION_AREA
+  return { workspace, data, excludedRoots, ...(recognitionArea?{recognitionArea}:{}), ...(implementationArea?{implementationArea}:{}) }
 }

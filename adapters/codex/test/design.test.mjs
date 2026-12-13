@@ -76,8 +76,8 @@ test('unrelated quotes cannot become a design, code link, summary or review choi
  assert.equal(entityRows(state,w,'ancients')[0].design,null)
  const ctx={state,tab:'ancients'}
  const editor=render(h(Editor,{w,ctx}))
- assert.match(editor,/AI 识别.*驿站 · 来源待核对/s)
- assert.doesNotMatch(editor,/class="oi"/)
+ assert.match(editor,/dd-compact-title.*AI 识别.*本次识别要求.*开始识别/s)
+ assert.doesNotMatch(editor,/驿站|dd-ai-name/)
  const page=render(h(Entities,{w,ctx}))
  assert.doesNotMatch(page,/行商只在|在设计文档中打开/)
  assert.match(page,/来源待核对/)
@@ -122,8 +122,12 @@ test('design UI: templates, read-only source, conflict choices and all six route
   assert.match(editor,/class="dl [^"]*".*class="lst [^"]*".*class="pv [^"]*".*class="ol /s)
   assert.match(editor,/aria-label="提取 初稿"/)
   assert.match(editor,/设计正文/)
-  assert.match(editor,/AI 提取/)
-  assert.match(editor,/规则解析 .*AI 提取.*角色.*卡牌.*状态.*遗物.*药水.*事件.*附魔.*仅 AI 提取.*机制.*先古.*怪物.*充能球/s)
+  assert.match(editor,/>AI 识别<\/button>/)
+  assert.doesNotMatch(editor,/机制解析|确认发送|规则解析|等待 AI|一键识别|通过聊天/)
+  const menu=editor.match(/<select[^>]*aria-label="插入模板"[^>]*>(.*?)<\/select>/s)?.[1]
+  assert.doesNotMatch(menu,/<optgroup|内容页|设计条目/)
+  assert.deepEqual([...menu.matchAll(/<option[^>]*>([^<]*)<\/option>/g)].map(m=>m[1]),
+    ['＋ 插入模板','角色','机制','卡牌','状态','遗物','药水','事件','附魔','先古','怪物','充能球'])
   const batch={items:['a','b'].map(id=>({id,kind:'cards',docId:'a',name:'设计正文',excerpt:'设计正文',generated:id==='b'}))}
   const old=render(h(AssociationReview,{...props,batch}))
   assert.match(old,/历史识别结果 · 只读/)
@@ -137,7 +141,7 @@ test('design UI: templates, read-only source, conflict choices and all six route
   assert.match(review,/多个来源指向同一目标/)
   assert.match(review,/已选 0 项.*确认写入内容页/s)
   assert.match(review,/不进卡池/)
-  assert.match(render(h(Code,props)),/去机制解析.*直接浏览文件/s)
+  assert.match(render(h(Code,props)),/去 AI 识别.*直接浏览文件/s)
   assert.match(render(h(Code,props)),/class="bar".*id="code".*class="col dd-panel mechanisms".*class="file on".*Example.cs.*class="col viewer/s)
   assert.match(render(h(Analysis,props)),/class="ag".*class="panel il".*class="fq".*class="drop dd-drop".*class="ctx"/s)
   assert.match(render(h(Analysis,props)),/getlogs/)

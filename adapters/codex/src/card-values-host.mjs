@@ -1,4 +1,4 @@
-import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
 import {lstat,readFile} from 'node:fs/promises'
 import path from 'node:path'
@@ -58,17 +58,24 @@ export function updateCardPreset(current,drafts,{baseline,preset}){
   if(matches.length!==1||JSON.stringify(matches[0])!==baseline)stale('原预设已变化，请重新核对。')
   const old=matches[0],name=old.className
   if(!name||drafts.cards.some(c=>c!==old&&c.className===name)||current.project.cards.some(c=>c.className===name&&!c.isGenerated&&!current.manifest.files.includes(c.file)))stale('存在同名预设或手写卡。')
-  function numeric(row,next,fields){
+  function numeric(row,next,pairs){
     const item={...row}
-    for(const field of fields)if(next?.[field]!==row[field]){
-      if(!Number.isInteger(next?.[field])||Math.abs(next[field])>2147483647||field.startsWith('upgrade')&&next[field]<0)throw Error('不支持的预设数值。')
-      item[field]=next[field]
+    for(const [field,upgrade] of pairs){
+      if(next?.[field]===row[field]&&next?.[upgrade]===row[upgrade])continue
+      const base=next?.[field]??0,delta=next?.[upgrade]??0
+      if(!Number.isInteger(base)||!Number.isInteger(delta)||delta<0||delta>2147483647||base+delta>2147483647||
+        base<(field==='value'?-2147483647:field==='amount'?1:0)||(!base&&delta&&['draw','energy'].includes(field)))
+        throw Error('不支持的预设数值。')
+      for(const key of [field,upgrade])if(next?.[key]!==row[key]){
+        if(!Number.isInteger(next?.[key]))throw Error('不支持的预设数值。')
+        item[key]=next[key]
+      }
     }
     return item
   }
-  const updated=numeric(old,preset,['damage','upgradeDamage','block','upgradeBlock','draw','upgradeDraw','energy','upgradeEnergy'])
+  const updated=numeric(old,preset,[['damage','upgradeDamage'],['block','upgradeBlock'],['draw','upgradeDraw'],['energy','upgradeEnergy']])
   for(const [key,value] of [['powers','amount'],['dynamicVars','value']])if(Array.isArray(old[key])){
-    updated[key]=old[key].map((row,i)=>numeric(row,preset[key]?.[i],[value,'upgrade']))
+    updated[key]=old[key].map((row,i)=>numeric(row,preset[key]?.[i],[[value,'upgrade']]))
   }
   if(preset.descriptionManual===true&&(old.description!==preset.description||!old.descriptionManual)){
     updated.description=description(preset.description)
@@ -88,24 +95,23 @@ async function scannedSource(reads,item){
 
 // This explicit confirmation is panel-only. Neither raw source nor offsets are
 // accepted from the client: re-plan the same operation on the same bytes.
-export function createCardValueEditor({engine,dataRoot,guardData,readStudioOwnership,checkProject,checkDrafts}){
-  const secret=randomBytes(32)
+export function createCardValueEditor({engine,dataRoot,guardData,readStudioOwnership,checkProject,checkDrafts,scanCurrent}){
+  const previews=new Map()
   const history=new Map()
-  return async function edit(current,reads,args){
+  async function edit(current,reads,args){
     const {root,project,scan,manifest,drafts}=current
     const {action,file,className,changes}=args
     if(action==='card-values-render-preset')return renderPreset(engine,project,args.preset)
     const undo=action==='card-values-undo'
     if(!undo&&!['card-values-read','card-values-render','card-values-preview','card-values-apply'].includes(action))throw Error('未知的单卡操作。')
     const cards=project?.cards?.filter(x=>x.file===file && x.className===className)
-    if(cards?.length!==1 || !/\.cs$/i.test(file) || cards[0].abstract)throw Error('找不到唯一的卡牌源码，请重新扫描。')
+    if(cards?.length!==1 || !/^Scripts\/.+\.cs$/i.test(file) || cards[0].abstract ||
+      scan.items.filter(x=>x.className===className).length!==1)throw Error('找不到唯一的卡牌源码，请重新扫描。')
     const card=cards[0], key=fileKey(file)
     if(drafts.cards.some(x=>x.className===className))throw Error('存在同名预设，请先核对预设和代码的归属。')
     async function check(){
       await checkProject(root)
       if(action==='card-values-apply'||undo)await checkDrafts(current)
-      const journal=await lstat(path.join(root,'.modstudio','sync-journal.json')).catch(e=>{if(e.code!=='ENOENT')throw e})
-      if(journal)stale('有尚未完成的同步，请先恢复。')
       const owned=await readStudioOwnership(root)
       if(card.isGenerated || [...manifest.files,...Object.keys(owned.files),...Object.keys(owned.recoveryConflicts||{})].some(x=>fileKey(x)===key)){
         throw Error('该文件由创作台管理或有恢复冲突，请从预设或写入预览处理。')
@@ -119,14 +125,15 @@ export function createCardValueEditor({engine,dataRoot,guardData,readStudioOwner
       prefixes:engine.localizationPrefixes('cards',className,project.modId,project.namespace)})
     let locale,descriptionIssue
     try{locale=await lookup(owned)}catch(error){descriptionIssue=error.message}
-    const identity=revision(root,[file,className])
+    const identity=revision(root,[project.modId,project.namespace,project.library,file,className])
     const dependencies=[],variables=[]
     async function commit(files){
       const {backups}=await writeCardFiles({dataRoot,guardData,reads,className,files,check:async()=>{
         // A new class or alias may now share the key, even if neither the
         // selected card nor the localized file has changed on disk.
-        const latestScan=await engine.scanProject(root,project.modId)
-        if(!isDeepStrictEqual(scanIdentity(latestScan),scanIdentity(scan)))stale('工程源码已变化，请重新扫描后核对卡牌和本地化归属。')
+        const latest=await scanCurrent(root,project.modId)
+        if(latest.project.namespace!==project.namespace||latest.project.library!==project.library||
+          !isDeepStrictEqual(scanIdentity(latest.scan),scanIdentity(scan)))stale('工程源码已变化，请重新扫描后核对卡牌和本地化归属。')
         const fresh=await check()
         await scannedSource(reads,card)
         for(const dep of dependencies)await scannedSource(reads,dep)
@@ -157,7 +164,13 @@ export function createCardValueEditor({engine,dataRoot,guardData,readStudioOwner
       return result
     }
     const code=maskCSharp(text)
-    for(const item of scan.items.filter(x=>x.isDynamicVar&&code.includes(x.className))){
+    for(const item of scan.items.filter(x=>(x.isDynamicVar||x.className?.endsWith('Var'))&&code.includes(x.className))){
+      // The scanner only flags direct DynamicVar subclasses. Other local
+      // declarations still shadow native names, but cannot prove a key.
+      if(!item.isDynamicVar){
+        variables.push({className:item.className,varKey:''})
+        continue
+      }
       const def=await scannedSource(reads,item)
       dependencies.push(item)
       const verified=verifiedVariableKey(def,item.className)
@@ -168,8 +181,14 @@ export function createCardValueEditor({engine,dataRoot,guardData,readStudioOwner
     let inherited=false
     if(!/\boverride\s+void\s+OnUpgrade\s*\(/.test(code)||/\bbase\s*\.\s*OnUpgrade\b/.test(code)){
       let base=card.base
-      while(!['CustomCardModel','CardModel'].includes(base)){
+      while(true){
         const parents=scan.items.filter(x=>x.className===base)
+        // Short framework names are safe endpoints only when the project
+        // does not declare a type with the same name (see cardAncestors).
+        if(['CustomCardModel','CardModel'].includes(base)){
+          inherited=parents.length>0
+          break
+        }
         if(parents.length!==1||dependencies.includes(parents[0])||/\b(?:OnUpgrade|partial)\b/.test(maskCSharp(await scannedSource(reads,parents[0])))){
           inherited=true
           break
@@ -177,11 +196,14 @@ export function createCardValueEditor({engine,dataRoot,guardData,readStudioOwner
         dependencies.push(parents[0]);base=parents[0].base
       }
     }
-    const version=revision(root,[file,className,card.sourceDigest,dependencies.map(x=>[x.file,x.sourceDigest]),inherited,
+    const version=revision(root,[identity,card.sourceDigest,dependencies.map(x=>[x.file,x.sourceDigest]),inherited,
       locale&&[locale.file,locale.key,locale.description]])
     if(action==='card-values-read'){
       const {rows}=cardValues(text,card,variables)
-      if(inherited)for(const row of rows)row.readonly='不能确定继承的升级效果，仅支持预览。'
+      if(inherited)for(const row of rows){
+        row.readonly='不能确定继承的升级效果，仅支持预览。'
+        row.canSplit=false
+      }
       return {revision:version,rows,description:locale?.description??card.description,descriptionIssue,localeFile:locale?.file,localeKey:locale?.key}
     }
     if(args.revision!==version)stale('卡牌或本地化已变化，请重新读取。')
@@ -196,9 +218,16 @@ export function createCardValueEditor({engine,dataRoot,guardData,readStudioOwner
     if(manual&&raw!==locale.description)files.push({file:locale.file,before:locale.original,after:locale.replace(raw)})
     if(!files.length||Buffer.byteLength(plan.text)>limit)throw Error('没有有效修改或文件过大。')
     const edits=files.map(f=>({file:f.file,before:digest(f.before),after:digest(f.after),size:f.before.length}))
-    const token=createHmac('sha256',secret).update(version).update(JSON.stringify(edits)).digest('hex')
-    if(action==='card-values-preview')return {token,additions:plan.additions}
-    if(args.confirm!==true||args.token!==token)stale('请重新预览并确认本卡修改。')
+    const fingerprint=revision(version,edits)
+    if(action==='card-values-preview'){
+      const token=randomUUID()
+      if(previews.size>=50)previews.delete(previews.keys().next().value)
+      previews.set(token,{fingerprint,until:Date.now()+600000})
+      return {token,additions:plan.additions}
+    }
+    const preview=previews.get(args.token)
+    if(args.confirm!==true||preview?.fingerprint!==fingerprint||preview.until<Date.now())stale('请重新预览并确认本卡修改。')
+    previews.delete(args.token)
 
     const saved=await commit(files),undoToken=randomUUID()
     history.delete(identity)
@@ -206,4 +235,5 @@ export function createCardValueEditor({engine,dataRoot,guardData,readStudioOwner
     history.set(identity,{token:undoToken,source:digest(plan.text),files:edits.map((entry,i)=>({...entry,key:locale?.key,backup:saved.backups[i]}))})
     return {...saved,undoToken}
   }
+  return {edit,reset:()=>{previews.clear();history.clear()}}
 }

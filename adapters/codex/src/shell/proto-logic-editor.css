@@ -1,0 +1,16 @@
+.entry-logic .ct-editActions h2{font-size:18px;margin:0}
+.entry-logic fieldset.ct-bar{display:flex;flex-wrap:wrap;gap:6px;padding:0;min-width:0;border:0;margin:0}
+.entry-logic .el-notice{padding:16px;line-height:1.65;margin-bottom:14px;overflow-wrap:anywhere}
+.entry-logic .el-grid{display:grid;grid-template-columns:minmax(180px,26%) minmax(0,1fr);gap:16px}
+.entry-logic .el-grid>.panel{min-width:0;padding:14px}
+.entry-logic .el-grid h3{font-size:15px;overflow-wrap:anywhere;margin:0 0 12px}
+.entry-logic .el-grid nav{overflow:auto;max-height:60vh}
+.entry-logic .el-grid nav button{width:100%;padding:9px 10px;border-radius:8px;display:flex;align-items:center;gap:10px;color:var(--tx);border:0;background:transparent;cursor:pointer;text-align:start}
+.entry-logic nav button small{flex:none;color:var(--mu)}
+.entry-logic nav button span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.entry-logic .el-grid nav button:is([aria-pressed=true],:hover){background:color-mix(in srgb,var(--ac) 20%,var(--panel))}
+.entry-logic .el-body p,.entry-logic summary{font-size:13px;color:var(--mu)}
+.entry-logic summary{margin-top:12px;cursor:pointer}
+.entry-logic :is(.el-source,pre){display:block;width:100%;overflow:auto;border-radius:8px;padding:14px;tab-size:4;font:14px/1.65 Consolas,monospace;background:var(--bg);color:var(--tx);border:1px solid var(--line)}
+.entry-logic .el-source{height:clamp(260px,44vh,640px);resize:vertical;white-space:pre}
+@container ct (max-width:740px){.entry-logic .el-grid{grid-template-columns:minmax(0,1fr)}.entry-logic .el-grid nav{max-height:150px}}

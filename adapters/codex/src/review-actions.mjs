@@ -1,5 +1,8 @@
 import {randomUUID} from 'node:crypto'
+import {backgroundRecognition} from './background-recognition.mjs'
+import {recognitionIndex} from './recognition-cache.mjs'
 import {parseDesignText} from '../../../design.js'
+import {instantItems} from './shell/instant-items.mjs'
 import {workspace,designDigest,assertCurrent,selectedDesignDocs,fromRules,safeResult} from './shell/design-model.mjs'
 import {reviewRows,resolveRow,resolvePending} from './shell/review-model.mjs'
 import {readRecord} from './project-data.mjs'
@@ -10,7 +13,7 @@ const nonEmpty=value=>typeof value==='string'&&!!value.trim()
 const lower=value=>String(value||'').trim().toLowerCase()
 const bucket=kind=>kind==='character'?'characters':kind
 const reviewed=(ledger,batchId,id)=>ledger.processed.find(p=>p.batchId===batchId&&p.id===id)
-const scopeOf=r=>r.source==='ai'&&r.scope==='selected'?{scope:'selected'}:{}
+const scopeOf=r=>['ai','local','model'].includes(r.source)&&r.scope==='selected'?{scope:'selected'}:{}
 
 function rules(docs){
   const items=[],warnings=[]
@@ -61,22 +64,69 @@ async function recognition(root,ledger,{requestId,docId}){
     ...scopeOf(r),docIds:r.docIds,designDigest:r.designDigest,items,remaining:items.filter(i=>!i.processed).length}
   return {status:'ready',requestId:r.requestId,batch,...newer}
 }
-async function listBatches(root,ledger){
+async function listBatches(root,ledger,modId,index){
   const history=await readRecord(root,'design','ai-history')
   const byId=new Map((history?.batches||[]).map(b=>[b.id,b]))
   return ledger.requests.flatMap(r=>{
-    if(!r.batchId)return []
-    const data=r.source==='rules'?r.parsed:byId.get(r.batchId)
-    if(!data||hash(data)!==r.signature)return []
+    if(!r.batchId||r.source==='model'&&r.modId!==modId)return []
+    if(r.source==='model'&&r.inputs){
+      const view=index.view(r)
+      if(!view?.items.length)return []
+      return [{id:r.batchId,seq:r.seq,createdAt:r.createdAt,source:r.source,requestId:r.requestId,
+        ...scopeOf(r),...view}]
+    }
+    const data=['rules','local','model'].includes(r.source)?r.parsed:byId.get(r.batchId)
+    if(!data||hash(data)!==r.signature||r.source==='model'&&!data.items?.length)return []
     if(r.source==='ai')safeResult(data)
     return [{id:r.batchId,seq:r.seq,createdAt:r.createdAt,source:r.source,requestId:r.requestId,
       ...scopeOf(r),designDigest:r.designDigest,docIds:r.docIds,items:data.items,
+      ...(r.source==='model'?{historyOnly:true}:{}),
       warnings:r.parsed?.warnings||[],duplicateDocs:r.parsed?.duplicateDocs||[]}]
   }).reverse()
 }
 function summaries(batches,ledger){
-  return batches.map(({id,seq,createdAt,source,docIds,items})=>({id,seq,createdAt,source,docIds,
-    count:items.length,remaining:items.filter(i=>!reviewed(ledger,id,i.id)).length}))
+  return batches.map(({id,seq,createdAt,source,docIds,items,origins,historyOnly})=>({id,seq,createdAt,source,docIds,
+    ...(historyOnly?{historyOnly}:{}),count:items.length,
+    remaining:items.filter(i=>!reviewed(ledger,origins?.[i.id]?.batchId||id,i.id)).length}))
+}
+// A page is a projection of the signed request, never another ledger entry.
+// Derive it again for every inspection and apply, including after a restart.
+function reviewPages(index,ledger){
+  const requests=new Map(ledger.requests.map(r=>[r.requestId,r]))
+  const pages=[],outlines=[]
+  for(const outline of index.outlines){
+    const req=requests.get(outline.requestId),[docId]=outline.docIds
+    const view=index.pageView(req,docId)
+    if(!view?.items.length||view.historyOnly)continue
+    const separate=req.view.refs.length>1
+    const reviewId=separate?'page-'+hash([req.batchId,docId]):req.batchId
+    const remaining=view.items.filter(i=>!reviewed(ledger,view.origins[i.id].batchId,i.id)).length
+    outlines.push({...outline,reviewId,remaining})
+    if(separate)pages.push({id:reviewId,pageOnly:true,seq:req.seq,createdAt:req.createdAt,source:req.source,
+      requestId:req.requestId,...scopeOf(req),...view})
+  }
+  return {pages,outlines}
+}
+// Historical and single-page entry points must enforce the same source
+// decisions as a newer batch that reused these exact signed pages.
+function comparisonBatch(index,batch){
+  if(batch.source!=='model'||batch.historyOnly)return batch
+  const peers=index.comparisonPages(batch.docIds)
+  if(!peers.length)return batch
+  const items=[...batch.items],origins={...batch.origins},docIds=[...batch.docIds]
+  for(const view of peers){
+    items.push(...view.items)
+    Object.assign(origins,view.origins)
+    docIds.push(...view.docIds)
+  }
+  if(new Set(items.map(i=>i.id)).size!==items.length)stale('识别条目编号重复，请重新识别。')
+  return {...batch,items,origins,docIds}
+}
+function visibleRows(ctx){
+  const rows=reviewRows({...ctx,batch:ctx.comparison})
+  if(ctx.batch===ctx.comparison)return rows
+  const selected=new Set(ctx.batch.docIds)
+  return rows.filter(row=>selected.has(row.item.docId))
 }
 function validateDecisions(decisions,preview){
   if(!Array.isArray(decisions)||!decisions.length||new Set(decisions.map(d=>d?.id)).size!==decisions.length)
@@ -94,7 +144,7 @@ function validateDecisions(decisions,preview){
 function signature(row,ctx){
   const uid=row.targetUid
   const existing=ctx.drafts[bucket(row.kind)]?.find(p=>p.uid===uid)
-  return hash([row.status,row.designId,uid,row.className,existing,
+  return hash([ctx.batch.origins?.[row.id],ctx.batch.source==='model'&&[row.item,row.sources,row.sourceId],row.status,row.designId,uid,row.className,existing,
     ctx.ledger.pending.find(p=>p.id===uid),ctx.ledger.bindings.find(b=>b.designId===row.designId),
     ctx.workspace.items.find(i=>i.id===row.designId),ctx.buffers.filter(b=>uid&&b.value?.uid===uid)])
 }
@@ -175,25 +225,27 @@ function accept(ctx,next,drafts,w,row,decision,result){
   }
   const base={...prior?.base}
   for(const field of row.fields)if(field.provided)base[field.key]=field.incoming
+  const origin=ctx.batch.origins?.[id]
   const binding={designId,kind,uid,className:preset?.className||row.className||prior?.className,name,
-    docId:item.docId,base,choices:decision,seq:ctx.batch.seq}
+    docId:item.docId,base,choices:decision,seq:origin?.seq??ctx.batch.seq}
   if(prior)Object.assign(prior,binding)
   else next.bindings.push(binding)
-  next.processed.push({id,designId,batchId:ctx.batch.id,action})
+  next.processed.push({id,designId,batchId:origin?.batchId||ctx.batch.id,action})
   if(action!=='keep'||!w.items.some(i=>i.id===designId))saveDesignItem(w,next,row,ctx.batch)
-  return {id,kind,name,designId,action,uid,pendingId:action==='pending'||pending?uid:null,
+  return {id,kind,name,designId,action,uid,...(origin?{origin}:{}),pendingId:action==='pending'||pending?uid:null,
     reason:action==='pending'&&!missing.length?'信息已齐，请到内容页补全并保存。':result.reason}
 }
 function applyDecisions(ctx,decisions,preview){
   const {batch,ledger}=ctx
   const next=structuredClone(ledger),drafts=structuredClone(ctx.drafts),design=structuredClone(ctx.workspace)
-  const rows=new Map(reviewRows(ctx).map(row=>[row.id,row]))
+  const rows=new Map(visibleRows(ctx).map(row=>[row.id,row]))
   const results=[],used=new Set()
   for(const d of decisions){
     const row=rows.get(d.id)
+    const origin=batch.origins?.[d.id]
     const rejected={id:d.id,kind:row?.kind,name:row?.name,action:'skip'}
     if(!row||signature(row,ctx)!==preview.entries.get(d.id).signature||
-       reviewed(next,batch.id,d.id)||ledger.bindings.some(b=>b.seq>batch.seq&&
+       reviewed(next,origin?.batchId||batch.id,d.id)||ledger.bindings.some(b=>b.seq>(origin?.seq??batch.seq)&&
          (b.designId===row.designId||b.uid&&b.uid===row.targetUid||b.kind===row.kind&&b.className&&lower(b.className)===lower(row.className)))){
       results.push({...rejected,reason:'目标或复核版本已变化，请刷新后重新对比。'})
       continue
@@ -207,6 +259,8 @@ function applyDecisions(ctx,decisions,preview){
     for(const k of keys)used.add(k)
     results.push(accept(ctx,next,drafts,design,row,d,result))
   }
+  if(batch.source==='model'&&results.some(r=>r.action==='skip'))
+    stale('所选来源或目标发生变化，本次均未写入，请刷新后重新复核。')
   if(results.some(r=>r.action!=='skip'))connect(design,next,batch)
   for(const result of results)if(next.links.some(l=>l.batchId===batch.id&&l.from===result.designId))
     result.reason=[result.reason,'存在待关联条目'].filter(Boolean).join('；')
@@ -246,8 +300,9 @@ function complete(ctx,args){
   return {drafts,next,design:ctx.workspace,uid}
 }
 
-export function createReviews({local,engine,checkpoint,invoke,buffers}){
+export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,chatRunner,receiptRunner,exportText,serial,verifyProject}){
   const store=local.review
+  const ai=backgroundRecognition({store,unlocked,aiRunner,chatRunner,receiptRunner,exportText,serial,verifyProject})
   const {commit,finish,readDrafts}=reviewStore({local,engine,checkpoint,invoke,buffers})
   const previews=new Map()
   async function unlocked(root){
@@ -288,13 +343,19 @@ export function createReviews({local,engine,checkpoint,invoke,buffers}){
   async function run(current,args){
     const {root}=current
     const {action}=args
+    if(action==='review-ai-read')return ai.read(current,args)
+    if(action==='review-ai-cancel')return ai.cancel(current,args)
     const ledger=await ledgerFor(store,root)
     if(action==='review-recognition')return recognition(root,ledger,args)
     const value=await readWorkspace(root)
     const w=workspace(value,current.drafts.design)
-    if(action==='review-state')return {
-      pending:ledger.pending,history:ledger.history,batches:summaries(await listBatches(root,ledger),ledger),
-      revision:revision(root,value),recovery:!!ledger.journal
+    if(action==='review-state'){
+      const index=recognitionIndex(ledger,current.project.modId,w)
+      const batches=await listBatches(root,ledger,current.project.modId,index)
+      const {pages,outlines}=ledger.journal?{pages:[],outlines:[]}:reviewPages(index,ledger)
+      return {pending:ledger.pending,history:ledger.history,batches:summaries(batches,ledger),
+        outlines,pageBatches:summaries(pages,ledger),recognitionStates:ledger.journal?[]:index.recognitionStates,
+        revision:revision(root,value),recovery:!!ledger.journal}
     }
     if(['review-complete','review-apply','review-recover'].includes(action)&&args.confirm!==true)
       throw Error('请先确认本次操作。')
@@ -308,17 +369,21 @@ export function createReviews({local,engine,checkpoint,invoke,buffers}){
     if(!value)throw Error('请先保存设计文档再提取。')
     if(new Set(w.items.map(i=>i.id)).size!==w.items.length)throw Error('设计记录编号重复，请先核对。')
     let batchId=args.batchId
+    if(action==='review-ai-plan')return ai.plan(current,args,w,ledger)
+    if(action==='review-ai-start')return ai.start(current,args,w,ledger)
     if(action==='review-request'||action==='review-inspect'&&!batchId){
       const ai=action==='review-request'
-      const digest=await designDigest(w,ai?(args.docIds??[]):undefined)
-      if(ai&&args.designDigest!==undefined&&args.designDigest!==digest)
+      const local=!ai&&args.local===true
+      const digest=await designDigest(w,ai||local?(args.docIds??[]):undefined)
+      if((local||ai&&args.designDigest!==undefined)&&args.designDigest!==digest)
         stale('设计文档已修改，请刷新后重新提取。')
       const request={requestId:randomUUID(),docIds:args.docIds,designDigest:digest,seq:++ledger.seq,
-        source:ai?'ai':'rules',createdAt:new Date().toISOString()}
-      if(ai)request.scope='selected'
-      else{
-        request.batchId=batchId='rules-'+request.requestId
-        request.parsed=rules(selectedDesignDocs(w,args.docIds))
+        source:ai?'ai':local?'local':'rules',createdAt:new Date().toISOString()}
+      if(ai||local)request.scope='selected'
+      if(!ai){
+        request.batchId=batchId=request.source+'-'+request.requestId
+        const selected=selectedDesignDocs(w,args.docIds)
+        request.parsed=local?instantItems(selected):rules(selected)
         request.signature=hash(request.parsed)
       }
       ledger.requests.push(request)
@@ -337,28 +402,33 @@ export function createReviews({local,engine,checkpoint,invoke,buffers}){
     await readDrafts(fresh)
     const ctx={...fresh,workspace:w,ledger,buffers:await buffers.read(root),scan:{...fresh.scan,manifest:fresh.manifest}}
     if(action==='review-complete')return commit(ctx,ledger,complete(ctx,args))
-    const batch=(await listBatches(root,ledger)).find(b=>b.id===batchId)
+    const index=recognitionIndex(ledger,current.project.modId,w)
+    const batch=(await listBatches(root,ledger,current.project.modId,index)).find(b=>b.id===batchId)
+      ??reviewPages(index,ledger).pages.find(b=>b.id===batchId)
     if(!batch)stale('设计文档或批次已改变，请重新提取。')
+    if(action==='review-apply'&&batch.historyOnly)stale('批次已过期，仅供历史复核，请重新识别。')
     try{
       await assertCurrent(w,batch)
       if(batch.scope!=='selected')selectedDesignDocs(w,batch.docIds)
     }catch{stale('设计文档或批次已改变，请重新提取。')}
     ctx.batch=batch
+    ctx.comparison=comparisonBatch(index,batch)
     if(action==='review-inspect'){
       ctx.targets=args.targets??{}
       ctx.sources=args.sources??[]
-      if(!Array.isArray(ctx.sources)||ctx.sources.some(id=>!batch.items.some(i=>i.id===id)))
+      if(!Array.isArray(ctx.sources)||ctx.sources.some(id=>!ctx.comparison.items.some(i=>i.id===id)))
         throw Error('来源选择无效。')
       if(!plain(ctx.targets)||Object.entries(ctx.targets).some(([id,uid])=>!nonEmpty(uid)||!batch.items.some(i=>i.id===id)))
         throw Error('目标选择无效。')
-      const rows=reviewRows(ctx)
+      const rows=visibleRows(ctx)
       // Another panel can start a newer request after we received the
       // result, while this panel is still preparing the item preview.
       if(args.autoRequestId!==undefined){
-        const latest=(await unlocked(root)).requests.findLast(r=>r.source==='ai')
+        const latest=(await unlocked(root)).requests.findLast(r=>r.source===(batch.source==='model'?'model':'ai'))
         if(!latest||latest.requestId!==args.autoRequestId||latest.batchId!==batch.id||
            batch.requestId!==args.autoRequestId)stale('已有新的提取请求，请从提取复核中选择批次。')
       }
+      if(batch.historyOnly)return {batch,token:null,rows,history:ledger.history}
       const token=randomUUID()
       if(previews.size>=100)previews.delete(previews.keys().next().value)
       previews.set(token,{root,modId:ctx.project.modId,batchId,targets:structuredClone(ctx.targets),sources:[...ctx.sources],
@@ -373,13 +443,13 @@ export function createReviews({local,engine,checkpoint,invoke,buffers}){
     return commit(ctx,ledger,change)
   }
   return {
-    unlocked,receive,readDrafts,reset:()=>previews.clear(),
+    unlocked,receive,readDrafts,reset:projectPath=>{previews.clear();return ai.reset(projectPath)},
     async checkSave(current,args){
       const ledger=await unlocked(current.root)
       if(ledger.epoch&&args.reviewEpoch!==ledger.epoch)stale('其他窗口已经导入了内容，请保留手动修改并刷新后再保存。')
       if(ledger.epoch)await readDrafts(current)
     },
-    run:(current,args)=>args.action==='review-state'||args.action==='review-recognition'||args.action==='review-inspect'&&args.batchId
+    run:(current,args)=>['review-state','review-recognition','review-ai-read','review-ai-plan'].includes(args.action)||args.action==='review-inspect'&&args.batchId
       ?run(current,args):withWorkspaceLock(current.root,()=>run(current,args))
   }
 }

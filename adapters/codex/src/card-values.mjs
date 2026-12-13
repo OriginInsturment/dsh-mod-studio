@@ -73,7 +73,10 @@ function keyName(arg,keys){
   const quoted=/^"([A-Za-z_][\w-]*)"$/.exec(key)
   if(quoted)return quoted[1]
   const ref=/^(\w+Var)\.(Key|defaultName)$/.exec(key)
-  if(ref)return ref[2]==='Key'?keys.get(ref[1]):native.exec(ref[1])?.[1]
+  if(ref){
+    if(ref[2]==='Key')return keys.get(ref[1])
+    if(!keys.has(ref[1]))return native.exec(ref[1])?.[1]
+  }
   if(key==='typeof(.Name')return /^([\w.]+)$/.exec(signature(arg[1].items))?.[1].split('.').at(-1)
 }
 
@@ -200,6 +203,8 @@ function locate(text,card,variables){
   const collection=members[vars+2]
   if(collection?.v!=='['||members[vars+3]?.v!==';')return null
   const keys=variableKeys(variables)
+  // CanonicalVars itself depends on the framework DynamicVar type.
+  if(keys.has('DynamicVar'))return null
   let keyless=false
   const entries=[]
   for(const entry of split(collection.items,',')){

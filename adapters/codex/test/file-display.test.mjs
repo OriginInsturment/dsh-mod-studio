@@ -20,7 +20,7 @@ test('detail shows the file once, before its directory, keeping the accessible p
   assert.match(text,/LongExampleRelic\.cs\s+Scripts\/Core\/Relics/)
   assert.ok(html.includes('title="'+file+'"'))
   assert.ok(html.includes('aria-label="'+file+'"'))
-  assert.match(text,/代码 · 冲突.*查看冲突.*打开文件/)
+  assert.match(text,/打开.*代码 · 冲突.*查看冲突/)
 })
 
 test('Windows file paths retain their separators and distinct class names',()=>{

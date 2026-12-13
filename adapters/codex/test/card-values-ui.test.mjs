@@ -6,6 +6,17 @@ import {createEditSession} from '../src/shell/edit-buffer.mjs'
 
 const source=name=>readFile(new URL('../src/shell/'+name+'.mjs',import.meta.url),'utf8')
 const model=()=>import('../src/shell/card-values-model.mjs')
+test('快捷编辑位于操作区之后，默认收起，未保存时回访能继续编辑',async()=>{
+  const [{createElement:h},{renderToStaticMarkup:html},{CardValues},{valueSession,cacheValues,editDescription}]=await Promise.all([
+    import('react'),import('react-dom/server'),import('../src/shell/card-values.mjs'),model()])
+  const ctx={view:{},state:{root:'P',project:{modId:'Echo'},manifest:{files:{}}},contentTools:{}}
+  const row={item:code,code,file:code.file}
+  const render=()=>html(h(CardValues,{ctx,row,renderCard:()=>h('b',null,'卡图'),actions:h('nav',null,'原操作区')}))
+  assert.match(render(),/卡图.*原操作区.*<details class="dsec ct-values"><summary>描述与动态变量/)
+  assert.doesNotMatch(render(),/textarea|确认写回原卡/)
+  cacheValues(ctx,valueSession(ctx,row),editDescription(local,'未保存内容'))
+  assert.match(render(),/<details [^>]*open=""[^>]*>.*未保存.*未保存内容/s)
+})
 const card={uid:'a',className:'Echo',title:'回响',cost:2,costUpgrade:-1,description:'保留原文',descriptionManual:false,
   hasAttack:true,damage:7,upgradeDamage:2,hits:2,draw:1,upgradeDraw:0,
   powers:[{name:'WeakPower',amount:2,upgrade:0,target:'Self',note:'保留'}],
@@ -18,16 +29,20 @@ const snapshot={revision:'r1',rows:[
   {id:'f',name:'Fixed',before:1,after:1,linked:true,canSplit:false},
   {id:'x',name:'Unknown',readonly:'无法定位'}]}
 
-test('库顶部控制网格和详情卡图；详情只有双列编辑器，完整表单仍可切换',async()=>{
+test('库和详情保留升级切换，预设编辑直接打开完整表单和内置预览',async()=>{
   const [library,detail,editor]=await Promise.all(['content','content-detail','content-editor'].map(source))
   assert.match(library,/segment\(v\?'升级后':'升级前',\(\)=>toggle\(v\),up===v/)
   assert.match(library,/LazyGameCard,\{[^}]*\bup\b/)
-  assert.match(library,/ContentDetail,\{.*upgraded:up/)
+  assert.match(library,/ContentDetail,\{[\s\S]*upgraded:up/)
   assert.match(detail,/tools.GameCard,\{[^}]*\bupgraded\b/)
-  assert.ok(!detail.includes('upgradeSwitch'),'详情不再渲染第二组切换')
+  assert.ok(detail.includes('upgradeSwitch(upgraded,toggle)'),'详情保留切换')
   assert.match(detail,/h\(CardValues,/)
-  assert.match(editor,/upgradeSwitch\(up,toggle\)/)
+  assert.match(editor,/h\(Form,\{.*studio,project,draft/)
+  assert.doesNotMatch(editor,/分区编辑|advanced\?/)
   const ui=await source('card-values')
+  assert.match(ui,/h\('details',[^\n]*ct-values/)
+  assert.match(ui,/h\('summary',[^\n]*描述与动态变量/)
+  assert.ok(ui.includes('新增升级语句'))
   assert.match(ui,/升级前.*升级后/)
   assert.match(ui,/card-values-read/)
   assert.match(ui,/card-values-preview/)
@@ -270,6 +285,34 @@ test('预设抽牌和能量不能产生只有升级、没有基础动作的效�
 
 const local={revision:'v1',rows:[],description:'原文',localeFile:'zhs/cards.json',localeKey:'Echo.description'}
 const target={projectRoot:'P',file:code.file,className:code.className}
+test('同目录换 Mod 不共享快捷编辑缓存或预览警告，读写、撤销与预设均携带身份',async()=>{
+  const {valueSession,cacheValues,pendingValues,guardValuePreview,presetValues,editDescription,saveValues,renderDetail,undoValues,recordWrite}=await model()
+  const {ctx,row,commits}=presetContext()
+  ctx.state.project.modId='First'
+  ctx.reviewWarnings=new Set()
+  ctx.view={}
+  const hand={item:code,file:code.file},session=valueSession(ctx,hand)
+  assert.deepEqual(session.target,{...target,modId:'First'})
+  cacheValues(ctx,session,local)
+  const other={...ctx,state:{root:'P',project:{modId:'Second'}}}
+  assert.equal(valueSession(other,hand).working,undefined)
+  assert.deepEqual(pendingValues(other,[hand]),[])
+  other.edits=createEditSession({...other,navigate:()=>{}},()=>{},false)
+  guardValuePreview(other,()=>assert.fail('不属于新 Mod 的编辑不能阻塞预览'))
+  await other.edits.requestPreview()
+  const calls=[]
+  ctx.api=async(action,payload)=>{calls.push([action,payload]);return {}}
+  ctx.rescan=async()=>{}
+  await renderDetail(ctx,valueSession(ctx,row),card,presetValues(card))
+  assert.equal(calls[0][1].modId,'First')
+  await saveValues(ctx,row,editDescription(presetValues(card),'新文案'))
+  assert.equal(commits[0].payload.modId,'First')
+  recordWrite(ctx,session,{backup:'a',undoToken:'undo'})
+  await assert.rejects(undoValues(other,session,'undo'),/工程/)
+  await undoValues(ctx,session,'undo')
+  assert.equal(calls.at(-1)[1].modId,'First')
+})
+
 test('无变量卡单改描述，预览和确认同一原文变更，撤销后不再可提交',async()=>{
   const {editDescription,valuePayload,valueTable}=await model()
   const description='获得 {Block:diff()} 点格挡。\n[gold]保留[/gold]。'

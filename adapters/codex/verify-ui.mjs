@@ -34,7 +34,7 @@ const hostSource = [
   "const frame = document.getElementById('app')",
   "const bridge = new AppBridge(null, {name:'Studio verification host',version:'1.0.0'}, {serverTools:{},updateModelContext:{},message:{}}, {hostContext:{locale:'zh-CN',theme:'dark',displayMode:'fullscreen'}})",
   "bridge.oncalltool = async params => { const response = await fetch('/tool', {method:'POST',headers:{'content-type':'application/json','x-studio-test':" + JSON.stringify(token) + "},body:JSON.stringify(params)}); return response.json() }",
-  "window.canRejectAttachments=true;bridge.onupdatemodelcontext = async params => {if(window.rejectExtraction&&params.content?.[0]?.text?.includes('requestId='))throw Error('模拟拒收提取');if(window.rejectAttachment&&params.content?.some(x=>x.type==='image'))throw Error('模拟拒收附件');window.lastContext=params;return {}}",
+  "window.canRejectAttachments=true;bridge.onupdatemodelcontext = async params => {window.recognitionContexts?.push(params);if(window.rejectAttachment&&params.content?.some(x=>x.type==='image'))throw Error('模拟拒收附件');window.lastContext=params;return {}}",
   "bridge.onmessage = async params => {window.messages=(window.messages||0)+1;return {}}",
   "bridge.oninitialized = () => { window.studioReady=true; bridge.sendToolInput({arguments:{}}); bridge.sendToolResult({content:[],structuredContent:{ready:true}}) }",
   "await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))",
@@ -186,6 +186,8 @@ try {
   },externalProject)
   await page.reload()
   await page.waitForFunction(()=>window.studioReady===true)
+  // Reload restores the last tab (the character page), not always overview.
+  await btn('概览').click()
   await frame.locator('.cs-tile').nth(9).waitFor()
   const groups=await frame.locator('.ms2-navGroupLabel').allTextContents()
   if(groups.join('/')!=='工作区/内容/机制/参考/工程' || await frame.locator('.cs-tile').count()!==10)throw Error('Wrong navigation or card count: '+groups)
@@ -200,19 +202,19 @@ try {
   await page.setViewportSize({ width:2508,height:1302 })
   await btn('设计文档').click()
   const editorWidth=await frame.locator('[data-proto="doc"] .dl').evaluate(el=>el.getBoundingClientRect().width)
-  if(editorWidth<1470||editorWidth>1501)throw Error('Incorrect design workspace width: '+editorWidth)
+  if(editorWidth<1700||editorWidth>1749)throw Error('Incorrect four-column workspace width: '+editorWidth)
   await btn('新建文档').click()
   await frame.locator('.dd-text').first().fill('## 卡牌\n### CodexStrike\n费用：1\n效果：造成 9 点伤害。')
   await frame.getByText('已自动保存',{exact:true}).waitFor()
   await shot('design-wide')
-  for(let i=1;i<=2;i++){
-    await btn('AI 提取').click()
-    const outline=frame.locator('.dd-docs .outline')
-    if(await frame.getByRole('dialog').count())throw Error('AI extraction must not open the generic handoff dialog')
-    await outline.getByRole('button',{name:'确认发送'}).evaluate(b=>{b.click();b.click()})
-    await outline.getByText('等待 AI 识别结果',{exact:true}).waitFor()
-    if(!await page.evaluate(i=>window.messages===i&&window.lastContext.content[0].text.includes('designDigest='),i))throw Error('Wrong test bridge context')
+  const messages=await page.evaluate(()=>window.messages||0)
+  for(let i=0;i<2;i++){
+    await btn('开始识别').evaluate(b=>{b.click();b.click()})
+    await frame.getByRole('button',{name:'确认发送',exact:true}).waitFor()
+    if(await frame.getByRole('dialog').count())throw Error('AI recognition opened a handoff dialog')
+    await frame.locator('.dd-ai-task').getByRole('button',{name:'取消',exact:true}).click()
   }
+  if(await page.evaluate(()=>window.messages||0)!==messages)throw Error('AI recognition sent a chat message')
   const nav=name=>frame.locator('.ms2-nav').getByRole('button',{name,exact:true}).click()
   const smallChecks=[]
   async function checkSmall(key){
@@ -246,8 +248,16 @@ try {
     }
     if(key==='cards'){
       const cards=frame.locator('.ct-cards .ct-tile')
-      await cards.first().waitFor()
-      if(!await cards.evaluateAll(nodes=>nodes.every(n=>n.children.length===2&&n.firstElementChild.matches('.ct-cardSource')&&getComputedStyle(n.firstElementChild).position==='absolute'&&n.lastElementChild.matches('.ms2-gameCard')&&n.getAttribute('aria-label')&&n.getBoundingClientRect().bottom-n.lastElementChild.getBoundingClientRect().bottom<16)))throw Error('Redundant gallery caption or whitespace')
+      // Both fixture cards lazy-load into slots; the unwritten preset can
+      // also have a floating dirty dot, but never a second caption.
+      await cards.locator('.ct-cardSlot > .ms2-gameCard').nth(1).waitFor()
+      if(!await cards.evaluateAll(nodes=>nodes.every(n=>{
+        const face=n.querySelector(':scope > .ct-cardSlot:last-child > .ms2-gameCard:only-child')
+        const dot=n.querySelector(':scope > .ct-dirty-dot')
+        return face&&n.children.length===(dot?3:2)&&(!dot||getComputedStyle(dot).position==='absolute')&&
+          n.firstElementChild.matches('.ct-cardSource')&&getComputedStyle(n.firstElementChild).position==='absolute'&&
+          n.getAttribute('aria-label')&&n.getBoundingClientRect().bottom-face.getBoundingClientRect().bottom<16
+      })))throw Error('Redundant gallery caption or whitespace')
       await frame.locator('.ct-evidence').getByText("来源",{exact:true}).waitFor()
     }else if(library){
       await frame.locator('.ct-tile b').first().waitFor()
@@ -265,7 +275,7 @@ try {
     await shot(key)
     await checkSmall(key)
     if(key==='relics'){
-      await frame.locator('.ct-evidence').getByRole('button',{name:'导入为预设'}).click()
+      await frame.locator('.ct-evidence').getByRole('button',{name:'以此新建'}).click()
       const form=frame.locator('.ct-edit-relics')
       await form.getByText(/请先选择稀有度和触发时机/).waitFor()
       const timing=form.locator('select').filter({has:frame.locator('option[value="turn-start"]')})
@@ -308,11 +318,11 @@ try {
     let baseline
     for (const [name, key, selector] of [
       ['角色', 'character', '.cs-character .ms2-charHero'],
-      ['AI 分析', 'console', '.ms2-console'],
+      ['AI 分析', 'console', '.ai-console [role=log]'],
       ['概览', 'overview', '.cs-overview'],
     ]) {
       await frame.locator('.ms2-nav').getByRole('button', { name, exact: true }).click()
-      if(key==='console')await btn('操作记录').click()
+      if(key==='console')await btn('控制台').click()
       await frame.locator(selector).waitFor()
       if(key==='character'){
         const layout=await frame.locator('.cs-character').evaluate(el=>{
@@ -329,11 +339,11 @@ try {
         const bounds = root.getBoundingClientRect()
         const header = rect('.ms2-header')
         const doc = document.documentElement
-        const log = root.querySelector('.ms2-console')
+        const log = root.querySelector('.ai-console [role=log]')
         let logScrolled = false
         if (log && /auto|scroll/.test(getComputedStyle(log).overflowY)) {
           log.scrollTop = log.scrollHeight
-          logScrolled = log.scrollTop > 0 && log.lastElementChild.getBoundingClientRect().bottom <= rect('.ms2-console').bottom + 1
+          logScrolled = log.scrollTop > 0 && log.lastElementChild.getBoundingClientRect().bottom <= log.getBoundingClientRect().bottom + 1
           log.scrollTop = 0
         }
         return {
@@ -476,7 +486,7 @@ try {
   await frame.locator('.cs-recent').filter({hasText:externalProject}).waitFor()
   await shot('recent')
   if (errors.length) throw new Error(errors.join('\n'))
-  const report = { passed: true, bridge: 'official AppBridge + real stdio MCP', uiResource, smallChecks,checks: ['manual relic timing requires explicit selection','card faces without duplicate captions','relic startup, multi-trigger filter and flavor','non-card library labels, targets and amount','keyword versus tooltip-only references and source filter','two inline AI requests with double-submit guard','manifest re-scan with unsaved edits','design edit and reload','six content libraries and editors','AI transfer cancellation','preview and confirmed temporary write','Git setup and release status','design-only types and terms','22 narrow layouts','short start scroll','wide design canvas','character pools and equipment details','narrow character page','start choices','empty project checklist','ten content tiles and grouped navigation','migration cancellation and settings record','empty verification state','simulated stale compile and delayed creation guards','recent after clear','knowledge links and contrast','external source directory navigation and mount', 'source picker purpose reaches real MCP', 'external project directory picker with drives', 'external project and model share state', 'new project dialog', 'host dark/light theme changes', 'resolved DSH card backgrounds', '440px header size and document overflow', 'wide/narrow render'], errors }
+  const report = { passed: true, bridge: 'official AppBridge + real stdio MCP', uiResource, smallChecks,checks: ['manual relic timing requires explicit selection','card faces without duplicate captions','relic startup, multi-trigger filter and flavor','non-card library labels, targets and amount','keyword versus tooltip-only references and source filter','inline confirmation and cancellation without chat or a model call','manifest re-scan with unsaved edits','design edit and reload','six content libraries and editors','AI transfer cancellation','preview and confirmed temporary write','Git setup and release status','design-only types and terms','22 narrow layouts','short start scroll','wide design canvas','character pools and equipment details','narrow character page','start choices','empty project checklist','ten content tiles and grouped navigation','migration cancellation and settings record','empty verification state','simulated stale compile and delayed creation guards','recent after clear','knowledge links and contrast','external source directory navigation and mount', 'source picker purpose reaches real MCP', 'external project directory picker with drives', 'external project and model share state', 'new project dialog', 'host dark/light theme changes', 'resolved DSH card backgrounds', '440px header size and document overflow', 'wide/narrow render'], errors }
   report.viewportChecks = viewportChecks
   await writeFile(path.join(artifacts, 'ui-report.json'), JSON.stringify(report, null, 2))
   console.log(JSON.stringify(report))

@@ -21,8 +21,7 @@ export function Links({ctx,item,code,kind=ctx.tab}){
     langs.length>0?hint('语言 · '+langs.join(' · ')):locales.length>0&&hint('已有语言文件 · '+locales.join(' · ')),
     code?.file&&h('code',null,code.file),
     bar(code?.file&&btn(ctx.editor?.label||'打开文件',()=>ctx.openFile(code.file)),
-      text&&btn('查看设计文档',()=>ctx.setTab('design')),
-      btn('交给 AI',()=>ctx.openAI(['请结合当前工程检查并完善',item.title||item.label||item.className,code?.file||item.fieldName||item.className,text].filter(Boolean).join('\n')))))
+      text&&btn('查看设计文档',()=>ctx.setTab('design'))))
 }
 
 export const segment=(text,onClick,active,key=text,ariaLabel)=>h('b',{role:'button',tabIndex:0,key,'aria-label':ariaLabel,className:active?'on':'','aria-pressed':active,onClick,

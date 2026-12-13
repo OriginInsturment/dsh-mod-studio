@@ -44,6 +44,38 @@ function control(ctx,field,value,change){
     placeholder:type==='cost'?'填写数字或 X':undefined})
 }
 
+// The author, not the recognizer, supplies the links. A narrative phase
+// without lettered choices can be given an explicit continue/exit action.
+export function routeEvent(stages,index,optionIndex,target){
+  const next=structuredClone(stages)
+  const stage=next[index]
+  if(stage.terminal||target===stage.id||target&&target!=='END'&&!next.some(s=>s.id===target))throw Error('无效的阶段去向。')
+  if(!stage.options.length)stage.options.push({id:'CONTINUE',title:'继续',description:'',target:''})
+  const option=stage.options[optionIndex]
+  option.target=target
+  if(option.id==='CONTINUE'){
+    if(!target)stage.options=[]
+    else option.title=target==='END'?'结束':'继续'
+  }
+  const finish=next.some(s=>s.options.some(o=>o.target==='END'))
+  if(finish&&!next.some(s=>s.id==='END'))next.push({id:'END',title:'结束',description:'',options:[],terminal:true})
+  return finish?next:next.filter(s=>s.id!=='END')
+}
+
+function EventRoutes({stages,change}){
+  return h('section',{className:'ct-event-routes'},h('strong',null,'阶段去向'),
+    h('small',null,'选择每个选项的下一阶段。没有后续时选择“结束事件”。'),
+    stages.map((stage,i)=>stage.terminal?null:h('div',{key:stage.id},
+      h('b',null,(i+1)+'. '+stage.title),
+      (stage.options.length?stage.options:[{title:'本段之后',target:''}]).map((o,j)=>
+        h('label',{key:j},h('span',null,o.title,o.description&&h('small',null,o.description)),
+          h('select',{'aria-label':stage.title+' · '+o.title+' 的去向',value:o.target,
+            onChange:e=>change(routeEvent(stages,i,j,e.target.value))},
+            h('option',{value:''},'请选择去向'),
+            stages.map((s,k)=>s.id===stage.id||s.id==='END'?null:h('option',{key:s.id,value:s.id},(k+1)+'. '+s.title)),
+            h('option',{value:'END'},'结束事件')))))))
+}
+
 function PendingForm({ctx,entry,working,onChange,onSave,onReload}){
   const [error,report]=useState(''),[busy,lock]=useState(false)
   const form=useRef(null),saving=useRef(false)
@@ -77,6 +109,7 @@ function PendingForm({ctx,entry,working,onChange,onSave,onReload}){
     h('fieldset',{disabled,className:'ct-pendingFields'},pendingFields(entry).map(field=>{
       const {key,label,required}=field
       const value=Object.hasOwn(patch,key)?patch[key]:entry.values[key]
+      if(key==='stages'&&entry.item?.eventParts&&Array.isArray(value))return h(EventRoutes,{key,stages:value,change:next=>change(key,next)})
       return h('label',{key},h('span',null,label,required&&h('small',null,' · 必填')),
         control(ctx,field,value,next=>change(key,next)))
     })),
@@ -140,7 +173,7 @@ export function PendingList({ctx,kind,entries,query,update,reload}){
     removed.map(([key,{name,patch}])=>h('details',{key,open:true},
       h('summary',null,(name||'待补全记录')+'已移出列表，以下为未保存的输入，请复制需要保留的内容。'),
       pendingFields({kind}).filter(f=>Object.hasOwn(patch,f.key)).map(f=>
-        h('p',{key:f.key},f.label+'：'+(patch[f.key]===''?'（空白）':patch[f.key]))),
+        h('p',{key:f.key},f.label+'：'+(patch[f.key]===''?'（空白）':Array.isArray(patch[f.key])?JSON.stringify(patch[f.key]):patch[f.key]))),
       btn('放弃本次输入',()=>cache(key,null),'tiny'))),
     !visible.length&&rows.length>0&&h('small',null,'没有符合搜索条件的待补全记录。'),
     h('div',{className:'ct-pendingList'},visible.map(entry=>

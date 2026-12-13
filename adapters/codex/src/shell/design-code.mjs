@@ -3,6 +3,8 @@ import {AncientsPage} from './ancients.mjs'
 import {MonstersPage} from './monsters.mjs'
 import {OrbsPage} from './orbs.mjs'
 import {readEvidence} from './entity-evidence.mjs'
+import {EntryActions,entryRef} from './entry-actions.mjs'
+import {EntityEntry,entityEdits} from './entity-entry.mjs'
 import {NetworkPage} from './design-network.mjs'
 import {currentDesign,entityRows,names,kinds} from './design-model.mjs'
 import {renderCodeHtml} from './code-highlight.mjs'
@@ -10,26 +12,32 @@ import {h,el,box,space,tab,clickable,row,hint,btn,input,select,source,sourceWarn
 
 function Links({ctx,w,save,entry}){
   const [path,set]=useState(''),[error,warn]=useState(''),[busy,lock]=useState(false)
+  const [pending,ask]=useState(null)
   // Patch the newest workspace after the awaited read, not the click-time snapshot.
   const live=useRef(w)
   live.current=w
   const files=entry.files||[]
   const change=files=>save({...live.current,items:live.current.items.map(i=>i.id===entry.id?{...i,files}:i)})
-  async function link(){
+  async function link({file,remove}){
     lock(true)
     try{
-      const file=path.trim()
-      if(!filesOf(ctx).includes(file))throw Error('此路径不在当前工程可读目录中。')
-      await ctx.api('project-file-read',{projectRoot:ctx.state.root,path:file})
+      if(!remove){
+        if(!filesOf(ctx).includes(file))throw Error('此路径不在当前工程可读目录中。')
+        await ctx.api('project-file-read',{projectRoot:ctx.state.root,path:file})
+      }
       if(ctx.isCurrentProject?.()===false)return
-      const existing=live.current.items.find(i=>i.id===entry.id)?.files||[]
-      await change([...new Set([...existing,file])])
-      warn('');set('')
+      const current=live.current.items.find(i=>i.id===entry.id&&i.docId===entry.docId&&i.kind===entry.kind)
+      if(!current)throw Error('条目已变化，请重新核对。')
+      const existing=current.files||[]
+      await change(remove?existing.filter(f=>f!==file):[...new Set([...existing,file])])
+      warn('');set('');ask(null)
     }catch(e){warn(e.message)}finally{lock(false)}
   }
-  return h('details',{className:'dd-links'},h('summary',null,'关联已有文件'),
-    ...files.map(f=>h('div',{key:f},hint(f+(Array.isArray(ctx.state.designFiles)&&!filesOf(ctx).includes(f)?' · 文件已失效':'')),btn('取消关联',()=>change(files.filter(v=>v!==f))))),
-    row(input('工程内相对路径',path,set,{list:'dd-files'}),btn('关联',link,false,busy||!path.trim())),
+  return h('details',{className:'dd-links'},h('summary',null,'管理关联'),
+    ...files.map(f=>h('div',{key:f},hint(f+(Array.isArray(ctx.state.designFiles)&&!filesOf(ctx).includes(f)?' · 文件已失效':'')),btn('取消关联',()=>ask({file:f,remove:true}),false,busy))),
+    row(input('工程内相对路径',path,set,{list:'dd-files'}),btn('关联',()=>ask({file:path.trim()}),false,busy||!path.trim())),
+    pending&&h('div',{role:'alertdialog'},hint(entry.name+' · '+pending.file+'。仅改关联记录，不修改或删除文件。'),
+      row(btn('取消',()=>ask(null),false,busy),btn(pending.remove?'确认解除关联':'确认关联',()=>link(pending),false,busy))),
     h('datalist',{id:'dd-files'},...filesOf(ctx,w).map(f=>h('option',{key:f,value:f}))),error&&hint(error))
 }
 
@@ -38,8 +46,16 @@ function DirectoryStatus({ctx}){
   if(!Array.isArray(ctx.state.designFiles))return hint('正在读取文件列表…')
   return null
 }
+// A changed design is excluded from the verified-only list, but must retain an undo entry.
+function ChangedDesigns({ctx,w,open}){
+  const active=new Set(currentDesign(w).items.map(x=>x.id))
+  const list=w.items.filter(i=>!active.has(i.id)&&(kinds[ctx.tab]||['mechanism']).includes(i.kind)&&w.docs.some(d=>d.id===i.docId&&d.category==='设计'))
+  return list.map(i=>btn('待重新识别 · '+i.name+' · 查看或撤销',
+    ()=>open({mode:'design',entry:entryRef(i.kind,i,null,i),design:i}),false,false,{key:i.id}))
+}
 const components={ancients:AncientsPage,monsters:MonstersPage,orbs:OrbsPage}
 export function Entities({ctx,w,save}){
+  const [editing,open]=useState(null)
   const [filter,setFilter]=useState(ctx.focus?.id?'全部':ctx.view?.filter||'全部'),[id,pick]=useState(ctx.focus?.id||ctx.view?.id||'')
   useEffect(()=>{if(ctx.view)Object.assign(ctx.view,{filter,id})},[filter,id])
   const [loaded,setLoaded]=useState(null)
@@ -71,11 +87,12 @@ export function Entities({ctx,w,save}){
     chosen.design&&chosen.mechanisms?.length>0&&h('section',null,h('strong',null,'相关机制'),...chosen.mechanisms.map(id=>{
       const mechanism=currentDesign(w).items.find(i=>i.kind==='mechanism'&&i.id===id)
       return mechanism?btn(mechanism.name,()=>ctx.navigate('design',{id:mechanism.docId,section:mechanism.id}),false,false,{key:id}):h('small',{key:id},id+' · 未定位')
-    })),
-    btn(chosen.files.length?'交给 AI':'交给 AI 实现',()=>designRequest(ctx,w,'请依据设计或已有代码检查实现，说明缺少的依据，已有设计可返回关联文件的 items 建议',[chosen.design||{files:chosen.files}]),true))
-  const actions={chosen,evidence,allRows,renderSource:()=>chosen.design&&h('section',{className:'ds entity-section entity-source'},h('h5',null,'设计',space(),btn('在设计文档中打开',()=>ctx.navigate('design',{id:chosen.docId,section:chosen.id}))),
+    })))
+  if(editing)return h(EntityEntry,{ctx,...editing,close:()=>open(null)})
+  const actions={chosen,evidence,allRows,open,renderSource:()=>chosen.design&&h('section',{className:'ds entity-section entity-source'},h('h5',null,'设计',space(),btn('在设计文档中打开',()=>ctx.navigate('design',{id:chosen.docId,section:chosen.id}))),
       box('quote',chosen.excerpt||'暂无原文摘录'),hint(source(w,chosen))),loading:!!chosen&&known&&!evidence,renderActions}
   return h(Fragment,null,h(DirectoryStatus,{ctx}),
+    h(ChangedDesigns,{ctx,w,open}),
     sourceWarnings(w,w.items.filter(i=>kinds[ctx.tab].includes(i.kind)&&w.docs.some(d=>d.id===i.docId&&d.category==='设计'))),
     box('fl2',...Object.entries(filters).map(([label,entries])=>tab(label+' '+(known?entries.length:'—'),()=>setFilter(label),filter===label,!known&&label!=='全部'))),
     !rows.length&&known&&el('empty',hint('暂无符合条件的'+kinds[ctx.tab].map(k=>names[k]).join('或')+'。'),btn('前往设计文档',()=>ctx.navigate('design')),btn('浏览工程文件',()=>ctx.navigate('code'))),
@@ -157,6 +174,7 @@ function Flow({ctx,w,save,result}){
 }
 
 export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
+  const [editing,open]=useState(null)
   const active=currentDesign(w),mechanisms=active.items.filter(i=>i.kind==='mechanism')
   const [network,setNetwork]=useState(()=>ctx.focus?.file?'':ctx.view?.network||'')
   const [id,pick]=useState(ctx.view?.id||''),[flow,toggle]=useState(!ctx.focus?.file&&!!ctx.view?.flow),[legacy,scan]=useState(false),[query,search]=useState(ctx.focus?.file?'':ctx.view?.query||'')
@@ -201,7 +219,7 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
       if(list.offsetParent!==null)scroll.set(group,list.scrollTop)
       if(!collapsed&&left.offsetParent!==null)scroll.set('mechanisms',left.scrollTop)
     }
-  },[group,flow,legacy,collapsed,known,panel,ctx.focus?.file])
+  },[group,flow,legacy,collapsed,known,panel,ctx.focus?.file,editing])
   const grouped=new Map(),visibleCount=Math.max(limit,files.indexOf(current)+1)
   for(const f of files.slice(0,visibleCount)){
     const folder=f.split(/[\\/]/).slice(0,-1).join('/')||'工程根目录'
@@ -219,6 +237,7 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
     else{setNetwork(target);toggle(false);scan(false)}
   }
   const tabBar=box('bar',h('h2',null,'代码结构'),box('tabs',...TABS.map(entry=>tab(entry.label,()=>chooseTab(entry.id),activeTab===entry.id))),space(),tools)
+  if(editing)return h(EntityEntry,{ctx,...editing,close:()=>open(null)})
   if(network)return h(Fragment,null,tabBar,h(DirectoryStatus,{ctx}),h(NetworkPage,{ctx,w,kind:network,history:history||[],refreshAI,notify}))
   return h(Fragment,null,
     tabBar,
@@ -226,14 +245,19 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
     !flow&&!legacy&&el('switch',...['机制','文件','正文'].map(t=>btn(t,()=>view(t),t===panel,false,{key:t}))),
     legacy?ctx.legacy():h('div',{ref:grid,id:flow?'flow':'code',className:'view on '+(flow?'dd-flow':'dd-code mode-'+panel+(collapsed?' collapsed':''))},
       flow?h(Flow,{ctx,w,save,result}):h('div',{className:'col dd-panel mechanisms',onScroll:e=>scroll.set('mechanisms',e.currentTarget.scrollTop)},box('ch','机制',space(),entry&&btn('收起机制',()=>collapse(true))),
-        ...mechanisms.map(i=>h('div',{key:i.id,className:'mech'+(i===entry?' on':''),...clickable(()=>{chooseGroup(i.id,false);view('文件')})},
-          h('b',null,i.name,h('span',{className:'pill'},(i.files?.length||0)+' 个文件')),h('small',null,i.excerpt?.slice(0,80),h('br'),'来自 '+source(w,i)))),
-        !entry&&hint('在「设计文档 → 机制解析」保存机制条目后，可在此关联文件或回到设计页生成骨架。'),
-        !entry&&btn('去机制解析',()=>ctx.navigate('design'),true),
-        !entry&&btn('直接浏览文件',()=>{collapse(true);view('文件');switchAll(true)}),
-        entry&&btn('查看原文',()=>ctx.navigate('design',{id:entry.docId,section:entry.id})),
-        entry&&h(Links,{key:entry.id,ctx,w,save,entry}),
-        entry&&btn('AI 关联',()=>designRequest(ctx,w,'按实际实现建立机制与文件的关联，返回保留原 id 的 items，不按名称猜测',{mechanisms,files:allowed}),false,!entry||!allowed.length)),
+        h(ChangedDesigns,{ctx,w,open}),
+        ...mechanisms.map(i=>h(Fragment,{key:i.id},
+          h('div',{className:'mech'+(i===entry?' on':''),...clickable(()=>{chooseGroup(i.id,false);view('文件')})},
+            h('b',null,i.name,h('span',{className:'pill'},(i.files?.length||0)+' 个文件')),
+            i!==entry&&h('small',null,i.excerpt?.slice(0,80),h('br'),'来自 '+source(w,i))),
+          i===entry&&h('section',{className:'entry-mechanism'},
+            h(EntryActions,{ctx,...entityEdits(open,entryRef('mechanism',i,null,i,(i.files||[]).filter(f=>allowed.includes(f)&&/\.(cs|gd)$/i.test(f))),i)}),
+            btn('查看设计',()=>ctx.navigate('design',{id:i.docId,section:i.id})),
+            h(Links,{ctx,w,save,entry:i}),
+            hint(i.excerpt?.slice(0,80)),hint('来自 '+source(w,i))))),
+        !entry&&hint('在「设计文档 → AI 识别」复核并写入机制条目后，可在此关联文件。'),
+        !entry&&btn('去 AI 识别',()=>ctx.navigate('design'),true),
+        !entry&&btn('直接浏览文件',()=>{collapse(true);view('文件');switchAll(true)})),
       !flow&&h('div',{className:'col dd-panel files',onScroll:e=>scroll.set(group,e.currentTarget.scrollTop)},box('ch','文件',space(),collapsed&&btn('展开机制',()=>collapse(false)),box('tabs',tab('机制相关',()=>chooseGroup(entry.id,false),!all,!entry),tab('全部',()=>chooseGroup(id,true),all))),
         input('搜索文件',query,q=>{search(q);more(80)}),
         ...Array.from(grouped,([folder,paths])=>h(Fragment,{key:folder},box('dir',folder),...paths.map(f=>h('div',{key:f,className:'file'+(f===current?' on':''),...clickable(()=>{show(f);view('正文')})},h('span',null,f.split(/[\\/]/).pop()),h('em',null,generated.has(f)?'生成':'手写'))))),

@@ -1,6 +1,8 @@
 import {PI} from './prototype.mjs'
 import {Fragment,isValidElement,useLayoutEffect,useRef} from 'react'
 import {h,hint,box,clickable} from './design-ui.mjs'
+import {EntryActions,entryRef} from './entry-actions.mjs'
+import {entityEdits} from './entity-entry.mjs'
 export const arr=x=>Array.isArray(x)?x:[]
 export const show=x=>x==null||x===''?'未识别':typeof x==='boolean'?x?'是':'否':Array.isArray(x)?x.map(show).join('、')||'无':typeof x==='object'?Object.entries(x).map(([k,v])=>k+' '+show(v)).join(' · '):String(x)
 export const details=e=>e?.design?.details||{}
@@ -39,6 +41,7 @@ export function entityPage({ctx,select,actions},groups,body){
       h('div',null,h('b',null,r.name),h('small',null,r.design?.subtype||r.design?.excerpt||r.className||g.name)),
       box('chips2',r.design&&h('span',{className:'chip2 y'},'设计'),h('span',{className:r.files.length?'chip2 c':'chip2'},r.files.length?'代码':'无代码'))))))),
   x&&h('div',{ref:detail,className:'det entity-detail',id:'det'},box('dh2',h('b',null,x.name),h('small',null,x.design?x.files.length?'已关联设计和代码':'只有设计':'仅代码')),
+    h(EntryActions,{ctx,...entityEdits(actions.open,entryRef(x.kind,x,null,x.design,x.files.filter(f=>!actions.evidence?.missing?.includes(f))),x.design)}),
     !x.design&&hint('设计来源：无关联'),
     actions.renderSource?.(),
     actions.loading?hint('核对文件中…'):body,

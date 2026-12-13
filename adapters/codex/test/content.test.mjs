@@ -64,7 +64,11 @@ function sample(tab){
   for(const kind of ['cards','powers','relics','potions','events','enchantments']){
     drafts[kind]=[{uid:'one',className:'Example',title:'示例',type:'Attack',powers:[],keywords:[],hoverTips:[],dynamicVars:[],hasAttack:true,damage:6,upgradeDamage:3}]
   }
-  const contentTools={GameCard:({card})=>h('span',null,card.title),keywordLibraryIndex:()=>new Map(),generateCardDescription:()=>'',CARD_TYPES:['Attack'],CARD_RARITIES:['Common'],CARD_TARGETS:['Self'],TARGET_LABEL_KEY:{Self:'target.self'},TYPE_LABEL:{Attack:'攻击'},RARITY_LABEL:{},COMMON_POWERS:['Weak']}
+  const contentTools={GameCard:({card,rich})=>h('span',null,card.title,rich),keywordLibraryIndex:()=>new Map(),generateCardDescription:()=>'',CARD_TYPES:['Attack'],CARD_RARITIES:['Common'],CARD_TARGETS:['Self'],TARGET_LABEL_KEY:{Self:'target.self'},TYPE_LABEL:{Attack:'攻击'},RARITY_LABEL:{},COMMON_POWERS:['Weak']}
+  // Probe which host form was selected and what supplemental controls it receives.
+  // test/ui/content and desktop mount all six real forms from the packaged client.
+  for(const kind of ['Card','Power','Potion','Relic','Enchantment','Event'])
+    contentTools[kind+'PresetForm']=({studio})=>h('section',{'data-upstream':kind},studio.extra,studio.preview)
   return {tab,state:{project,root:'sample'},drafts,t:x=>x,contentTools,Icon:()=>null,legacy:()=>h(({contentExtra})=>contentExtra,{characters:[],project}),pending:{conflicts:[]}}
 }
 test('卡池筛选与成员页能定位同一张多池卡，按卡计数并保留未知归属',()=>{
@@ -120,13 +124,13 @@ test('React renders every library from the same project and shows both mod and g
   for(const tab of ['cards','powers','relics','potions','events','enchantments','tips']){
     const html=renderToStaticMarkup(h(ContentPage,sample(tab)))
     if(tab==='tips'){assert.match(html,/原版 · 只读/);assert.match(html,/势/);assert.match(html,/保留/)}
-    else {assert.match(html,/ct-tile/);assert.match(html,/示例/);assert.match(html,/编辑预设/)}
+    else {assert.match(html,/ct-tile/);assert.match(html,/示例/);assert.match(html,/编辑(卡牌|状态|遗物|药水|事件|附魔)/);assert.match(html,/以此新建/)}
   }
 })
 test('React card editor renders absolute upgrade value and realistic generated paths',()=>{
   const ctx=sample('cards')
   const html=renderToStaticMarkup(h(Editor,{ctx,draft:ctx.drafts.cards[0],props:{},keywordIndex:new Map()}))
-  assert.match(html,/value="9"/)
+  assert.match(html,/造成伤害 6 → 9/)
   assert.match(html,/Scripts\/Cards\/Example.cs/)
   assert.match(html,/Sample\/localization\/zhs\/cards.json/)
 })
@@ -271,8 +275,9 @@ test('integrated content prototype renders the library, editor and terminology s
     assert.doesNotMatch(html,/class="diffs"/)
     for(const marker of ['class="hero"','class="bar3"','class="seg2"','class="libg','class="dp','class="dsec"',tab==='events'?'panel evl':'cgrid'])assert.ok(html.includes(marker),tab+': '+marker)
     const form=renderToStaticMarkup(h(Editor,{ctx,draft:ctx.drafts[tab][0],props:{},keywordIndex:new Map()}))
-    if(tab==='events')assert.match(form,/class="tree/)
-    for(const marker of ['class="ed2','class="sect"','class="fm2','class="sticky'])assert.ok(form.includes(marker),tab+': '+marker)
+    assert.match(form,/ct-editor.*ct-full/)
+    assert.ok(form.toLowerCase().includes('data-upstream="'+tab.slice(0,-1)+'"'),tab)
+    assert.doesNotMatch(form,/完整表单|分区编辑|ct-editGrid/)
   }
   const terms=renderToStaticMarkup(h(ContentPage,sample('tips')))
   assert.match(terms,/class="kl".*class="panel".*class="kt"/s)
@@ -313,11 +318,11 @@ test('card appearance is a separate three-way note, not a replacement for starte
   assert.match(detail,/起始牌 ×3/)
 })
 
-test('six segmented editors keep a single save beside the title, not below the preview',()=>{
+test('six full forms keep a single save beside the title, not below the preview',()=>{
   for(const tab of ['cards','relics','powers','potions','enchantments','events']){
     const ctx=sample(tab)
     const html=renderToStaticMarkup(h(Editor,{ctx,draft:ctx.drafts[tab][0],props:{},keywordIndex:new Map()}))
-    assert.ok(html.indexOf('保存预设')<html.indexOf('ct-editGrid'),tab)
+    assert.ok(html.indexOf('保存预设')<html.indexOf('data-upstream='),tab)
     assert.equal(html.split('>保存预设<').length,2)
     assert.match(html,/放弃草稿/)
     assert.doesNotMatch(html,/预览并写入/)
@@ -326,15 +331,15 @@ test('six segmented editors keep a single save beside the title, not below the p
 })
 test('content-specific previews distinguish prose, timing omissions, potion effects and event routes',()=>{
   for(const [tab,patch,checks] of [
-    ['cards',{cost:null,descriptionManual:true,description:'造成 6 点伤害。',hasAttack:false},['费用未识别','仅文案','出现方式仅作记录']],
+    ['cards',{cost:null,descriptionManual:true,description:'造成 6 点伤害。',hasAttack:false},['费用未识别','不会自动生成效果','出现方式仅作记录']],
     ['powers',{},['叠层','独立实例','手写触发']],
     ['relics',{timings:['pickup','turn-end'],timing:'pickup'},['原代码','当前预设','未覆盖：回合结束']],
-    ['potions',{usage:'AnyTime',target:'Self',cards:0,energy:0,heal:0},['随时 · 自身 · 未配置基础效果','自定义效果需代码']],
+    ['potions',{usage:'AnyTime',target:'Self',cards:0,energy:0,heal:0},['随时 · 自身 · 未配置基础效果','药水池']],
     ['potions',{usage:'CombatOnly',target:'AnyEnemy',heal:2},['战斗中 · 任意敌人 · 回复生命 2']],
     ['events',{stages:[{id:'A',title:'岔口',options:[{id:'GO',title:'去商店',target:'B'}]},{id:'B',title:'市集'}]},['岔口 → 去商店 → 市集']],
     ['enchantments',{showAmount:false,extraText:'附文'},['卡面示意','附魔前','附魔后','附文']]
   ]){
-    const ctx=sample(tab),draft={...ctx.drafts[tab][0],...patch}
+    const ctx=sample(tab),draft={...ctx.drafts[tab][0],className:'Different'+tab,...patch}
     const html=renderToStaticMarkup(h(Editor,{ctx,draft,props:{},keywordIndex:new Map()}))
     for(const check of checks)assert.ok(html.includes(check),tab+': '+check)
   }

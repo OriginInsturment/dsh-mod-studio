@@ -69,8 +69,14 @@ export async function run({fixture,frame,page,nav,shot}){
  // Delete a renamed working preset while its saved copy still has the old
  // class name. Both copies share a UID; neither may return after a full reload.
  await visit(demo.root,'character')
- await button('基于该角色创建预设').click()
- await action('save-drafts',p=>p.drafts.characters?.some(c=>c.className==='Hero'),()=>button('保存角色预设').click())
+ await button('以此新建').click()
+ await action('save-drafts',p=>p.drafts.characters?.some(c=>c.className!=='Hero'),()=>button('保存新角色预设').click())
+ const copy=(await demo.call('state')).drafts
+ assert.equal(copy.character,null)
+ assert.notEqual(copy.characters[0].className,'Hero')
+ await frame.locator('.ct-switch').getByRole('button',{name:/副本/}).click()
+ await action('save-drafts',p=>p.drafts.character?.uid===copy.characters[0].uid,()=>button('保存角色预设').click())
+ await frame.locator('.ms2-charPreset').waitFor()
  const saved=(await demo.call('state')).drafts
  assert.equal(saved.characters.length,1)
  assert.ok(saved.character.uid)
@@ -80,11 +86,11 @@ export async function run({fixture,frame,page,nav,shot}){
  const confirm=frame.getByRole('alertdialog',{name:'删除角色预设'})
  await action('delete-character-preset',p=>p.uid===saved.character.uid&&p.className==='RenamedHero',
   ()=>confirm.getByRole('button',{name:'确认删除预设'}).click())
- await button('基于该角色创建预设').waitFor()
+ await button('以此新建').waitFor()
  await page.reload()
  await page.waitForFunction(()=>window.studioReady)
  await active('角色')
- await button('基于该角色创建预设').waitFor()
+ await button('以此新建').waitFor()
  assert.equal(await frame.locator('.ms2-charHero code').innerText(),'Hero')
  const refreshed=(await demo.call('state')).drafts
  assert.equal(refreshed.character,null)

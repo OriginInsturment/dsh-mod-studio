@@ -2,15 +2,21 @@
 
 在 DeepSeek Harness（DSH）或 Codex 里制作《杀戮尖塔 2》Mod：打开 Godot 4.5.1 Mono 工程，用可视化预设编辑卡牌、遗物、能力、药水、事件、附魔与角色，把设计文档解析成可复核的内容，**预览后才写入** C# 与本地化文件。
 
-**[下载 1.1.10 · DSH 和 Codex 安装包](https://github.com/OriginInsturment/dsh-mod-studio/releases/latest)**。在同一页的 Assets 中按宿主选择，安装一端即可：
+**[下载 Codex 1.1.11](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/codex-v1.1.11)** · **[下载 DSH 1.1.10](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.1.10)**。按宿主选择安装包：
 
 | 用途 | 文件 |
 | --- | --- |
-| DSH 原生版 | `dsh-mod-studio-1.1.10.tgz` |
-| Codex 插件 | `dsh-mod-studio-codex-1.1.10.zip` |
-| 开发者共用源码 | `creation-studio-1.1.10-e86bdf2344d3-source.zip` |
+| Codex 插件 | [dsh-mod-studio-codex-1.1.11.zip](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/codex-v1.1.11/dsh-mod-studio-codex-1.1.11.zip) |
+| DSH 原生版（未变动） | [dsh-mod-studio-1.1.10.tgz](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/v1.1.10/dsh-mod-studio-1.1.10.tgz) |
+| Codex 开发源码 | [creation-studio-codex-1.1.11-17e5de6e449c-source.zip](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/codex-v1.1.11/creation-studio-codex-1.1.11-17e5de6e449c-source.zip) |
 
 GitHub 自动生成的 Source code 不是插件安装包。升级前请保存未完成的表单并备份工程与草稿。
+
+## Codex 1.1.11 · 2026-12-13
+
+- 设计识别改为后台提取，每篇文档独立生成 TXT，识别区聊天仅回传文件链接。加强器具、混合关键词、起始牌份数、条件和跨阶段事件的原文核对。遗物复核分段展示触发时机和效果，不把条件值当成固定效果。
+- 新增「AI 辅助写入」：复杂效果、机制和 C# 冲突可在实现区按 Mod 单独提案。先核对材料再发送，逐行检查差异后由作者确认写入。支持在结果页撤销，源文件变动后须重新核对。普通数值保留本地写入。
+- 只发布 Codex。DSH 仍为 v1.1.10，不更新其安装包、标签或发布页。升级前请保存表单，备份工程和草稿。
 
 ## 1.1.10 更新
 
@@ -70,7 +76,7 @@ GitHub 自动生成的 Source code 不是插件安装包。升级前请保存未
 
 要求：DSH `>= 0.2.1`、Node `>= 22`。
 
-1. 从 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases/latest) 下载 `dsh-mod-studio.tgz`；
+1. 从 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.1.10) 下载 `dsh-mod-studio.tgz`；
 2. 在 DSH 里安装本地 bundle：
 
 ```text
@@ -156,7 +162,7 @@ npm run build:all
 ## 版本
 
 - DSH 原生版：`1.1.10`（`v1.1.10`）
-- Codex 适配器：`1.1.10`（`codex-v1.1.10`）
+- Codex 适配器：`1.1.11`（`codex-v1.1.11`）
 - 旧版独立插件：`1.0.x`（仓库根目录）
 
 历史改动见 [CHANGELOG.md](CHANGELOG.md)，发布包见 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases)。

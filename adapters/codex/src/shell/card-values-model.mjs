@@ -9,6 +9,11 @@ export const valueLabel=name=>Object.hasOwn(variableLabels,name)?variableLabels[
 
 // Only the detail pane follows pending edits. The gallery represents the last scan.
 export const galleryCard=row=>row.code?.file?row.code:row.item
+const modIdentity=state=>state?.project?.modId==null?{}:{modId:state.project.modId}
+export function ownsCard(state,file){
+  const files=state.manifest?.files||[]
+  return (Array.isArray(files)?files:Object.keys(files)).some(path=>fileKey(path)===fileKey(file))
+}
 
 export function presetValues(card,generate){
   const rows=effectRows(card).map(({field,label,index,value,after})=>({
@@ -81,8 +86,7 @@ export function valuePayload(target,data,preview){
 export function presetIssue(ctx,row,revision){
   const {draft}=row
   if(ctx.isCurrentProject?.()===false)return '工程已切换，请重新打开卡牌。'
-  const owned=new Set((ctx.state.manifest?.files||[]).map(fileKey))
-  const sameName=x=>x.className===draft.className&&!x.isGenerated&&!owned.has(fileKey(x.file))
+  const sameName=x=>x.className===draft.className&&!x.isGenerated&&!ownsCard(ctx.state,x.file)
   if(row.code&&sameName(row.code)||ctx.state.project.cards?.some(sameName))return '同名手写卡与预设冲突，不能快捷保存。'
   if(row.conflict)return '文件有冲突，请先核对预览。'
   if(protectedMembers(ctx).has(draft.uid))return '请先完成草稿读取，保存或放弃此卡未完成的草稿。'
@@ -108,7 +112,7 @@ export async function saveValues(ctx,row,data){
   const card=previewPreset(row.draft,data)
   const {preset,issue}=preparePreset(ctx,card,{valuesOnly:true})
   if(issue)throw Error(issue)
-  await ctx.commitReview('card-values-preset',{baseline:data.revision,preset})
+  await ctx.commitReview('card-values-preset',{...modIdentity(ctx.state),baseline:data.revision,preset})
 }
 
 export async function renderDetail(ctx,session,card,data){
@@ -117,27 +121,27 @@ export async function renderDetail(ctx,session,card,data){
   if(!current()||!data.preset&&(!card.file||card.uid))return
   const preset=saved?card:data.preset?previewPreset(card,data):null
   const {descriptionRich,descriptionUpgradedRich}=preset?
-    await ctx.api('card-values-render-preset',{preset}):
+    await ctx.api('card-values-render-preset',{...modIdentity(ctx.state),preset}):
     await ctx.api('card-values-render',valuePayload(session.target,data))
   if(current())return {...(preset?{...preset,studioPreview:true}:card),descriptionRich,descriptionUpgradedRich}
 }
 
 // ctx.view and reviewWarnings live only in the open panel, not in the disk edit buffer.
 export function guardValuePreview({state,edits,reviewWarnings},ask){
-  const prefix=JSON.stringify(['card-values',state.root]).slice(0,-1)+','
+  const prefix=JSON.stringify(['card-values',state.root,state.project?.modId]).slice(0,-1)+','
   return edits.beforePreview(()=>{
     const count=[...reviewWarnings].filter(key=>key.startsWith(prefix)).length
     return count?ask(count):true
   })
 }
 export function valueSession(ctx,row){
-  const target={projectRoot:ctx.state.root,file:row.file,className:row.item.className}
-  const key=JSON.stringify(['card-values',target.projectRoot,...(row.draft?[row.draft.uid]:[target.file,target.className])])
+  const target={projectRoot:ctx.state.root,...modIdentity(ctx.state),file:row.file,className:row.item.className}
+  const key=JSON.stringify(['card-values',target.projectRoot,target.modId,...(row.draft?[row.draft.uid]:[target.file,target.className])])
   const notice=ctx.view?.cardValueNotices?.get(key)
   return ctx.view?.cardValues?.get(key)||notice?.undoing||{key,target,...notice}
 }
 export function pendingValues(ctx,rows){
-  const sessions=[...(ctx.view?.cardValues?.values()||[])].filter(s=>s.target.projectRoot===ctx.state.root)
+  const sessions=[...(ctx.view?.cardValues?.values()||[])].filter(s=>s.target.projectRoot===ctx.state.root&&s.target.modId===ctx.state.project?.modId)
   if(!sessions.length)return []
   const byKey=new Map(rows.map(row=>[valueSession(ctx,row).key,row]))
   return sessions.map(session=>({session,row:byKey.get(session.key)}))
@@ -169,7 +173,7 @@ export async function undoValues(ctx,session,undoToken){
   const {target,key}=session
   const notice=ctx.view?.cardValueNotices?.get(key)
   if(!undoToken||undoToken!==session.undoToken||notice?.undoToken!==undoToken||notice.undoing||session.busy)throw Error('请重新核对上次写入。')
-  if(ctx.state.root!==target.projectRoot||ctx.isCurrentProject?.()===false)throw Error('工程已切换。')
+  if(ctx.state.root!==target.projectRoot||ctx.state.project?.modId!==target.modId||ctx.isCurrentProject?.()===false)throw Error('工程已切换。')
   if(ctx.view.cardValues?.has(key))throw Error('请先保存或撤销未提交的修改。')
   notice.undoing=session
   session.busy=true;session.error='';session.notify?.()

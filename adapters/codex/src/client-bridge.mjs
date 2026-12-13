@@ -21,7 +21,7 @@ export async function callStudio(action, payload) {
   if (result.status < 400 && ['state', 'scan', 'set-project', 'clear-project', 'save-drafts', 'sync'].includes(action)) {
     imageRevision++
     resolvedMedia.clear()
-    app.updateModelContext({ content: [{ type: 'text', text: JSON.stringify({ studio: 'dsh-mod-studio', projectRoot: result.body.root, action, persisted: true }) }] }).catch(() => {})
+    // Project navigation and saves must not touch the user's conversation.
   }
   return { status: result.status, ok: result.status < 400, json: async () => result.body }
 }

@@ -1,0 +1,18 @@
+/* The page replaces the list, not the host's main scroll surface. */
+.dd-page>.wrap:has(>.entity-entry-page)>:is(.hero,.dd-tools){display:none}
+.dd-page[data-proto=code]:has(>.entity-entry-page){overflow:auto}
+.dd-page[data-proto=code]>.entity-entry-page{padding:20px 24px;flex:none}
+.dd-page .entity-entry-page{container:ct / inline-size;max-width:1280px;width:100%;margin:0 auto;overflow-wrap:anywhere}
+.entity-entry-page>.ct-editActions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;position:sticky;top:0;z-index:12;padding:10px 0;margin-bottom:14px;background:var(--bg);border-bottom:1px solid var(--line)}
+.entity-entry-page .ct-editTitle{margin:0 auto 0 0;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.entity-entry-page>.ct-editActions>.ct-bar{border:0;padding:0;margin:0;min-width:0;justify-content:flex-end}
+.entity-entry-page :is(textarea,input,select){scroll-margin-top:90px}
+.ee-field>span,.ee-row>span,.ee-stack .ms2-hint{color:var(--mu)}
+.ee-field .ms2-input{width:100%}
+.ee-field .ms2-input:focus{outline:2px solid var(--ac)}
+.ee-field textarea{resize:vertical;min-height:6em}
+.ee-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px;font-size:13px}
+.ee-text{white-space:pre-wrap;max-height:32vh;overflow:auto;line-height:1.75;font-size:13px}
+.ee-stack>.entry-stack{font-size:13px;gap:6px}
+.ee-stack>.entry-stack p{margin:0}
+.ee-stack>.entry-stack:empty{display:none}

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {designDigest} from '../../src/shell/design-model.mjs'
 import path from 'node:path'
 import {readFile} from 'node:fs/promises'
 
@@ -12,11 +13,21 @@ export async function run({frame,page,nav,shot,fixture}){
   const read=()=>f.call('project-record-read',{kind:'design',name:'workspace'})
   const draft='## 卡牌\n### 晨光一击\n类名：Dawn\n类型：攻击\n费用：1\n效果：造成 6 点伤害。'
   const spark='## 卡牌\n### 星火\n类名：Spark\n类型：攻击\n效果：造成 3 点伤害。'
+  // Exercise historical local-batch review without running the new AI action.
+  const reviewArchive=async project=>{
+    const {value}=await project.call('project-record-read',{kind:'design',name:'workspace'})
+    const docIds=value.docs.map(d=>d.id)
+    const {batch}=await project.call('review-inspect',{docIds,local:true,designDigest:await designDigest(value,docIds)})
+    await button('刷新批次').click()
+    await button(/^查看新批次|^提取复核 · [1-9]/).last().click()
+    await frame.getByLabel('提取批次').waitFor()
+    assert.equal(await frame.getByLabel('提取批次').inputValue(),batch.id)
+  }
   const write=async text=>{
     await body.fill(text)
     await frame.locator('.dd-page').getByText('已自动保存',{exact:true}).waitFor()
     assert.equal((await read()).value.docs[0].content,text)
-    await button('规则解析').click()
+    await reviewArchive(f)
     await frame.locator('.er-footer').waitFor()
   }
   await page.setViewportSize({width:1440,height:900})
@@ -121,7 +132,7 @@ export async function run({frame,page,nav,shot,fixture}){
   await page.waitForFunction(()=>window.studioReady)
   await nav('design')
   await button('文档').click()
-  await button('规则解析').click()
+  await reviewArchive(other)
   await frame.getByLabel('选择来源',{exact:true}).waitFor()
   const duplicate=frame.getByLabel('勾选晨光一击',{exact:true})
   assert.equal(await duplicate.count(),2)

@@ -46,39 +46,66 @@ export async function run({frame,page,nav,shot,fixture}){
     await check(kind+'-empty')
     await library.locator('.ct-new').click()
     await editor.waitFor()
-    await editor.locator('.ed2 .sect .fm2').first().waitFor()
+    await editor.locator('.ms2-presetGrid .ms2-presetMain .ms2-form').waitFor()
+    assert.equal(await button(editor,'完整表单').count()+await button(editor,'分区编辑').count(),0)
     await label(editor,'名称').fill('测试-'+kind)
+    if(kind==='cards'){
+      await label(editor,'费用').fill('2')
+      await label(editor,'有攻击').check()
+      await label(editor,'伤害').fill('8')
+      await check('card-new-full')
+    }
+    if(kind==='relics'){
+      await label(editor,'战斗效果').selectOption('power')
+      const state=label(editor,'状态类')
+      assert.equal(await state.inputValue(),'')
+      assert.equal(await state.locator('option:checked').innerText(),'请选择')
+      const saved=(await empty.call('state')).drafts.powers[0]
+      await state.selectOption(saved.className)
+      assert.equal(await state.inputValue(),saved.className)
+      await label(editor,'战斗效果').selectOption('draw')
+    }
+    if(kind==='potions'){
+      await label(editor,'治疗量').fill('5')
+      await editor.locator('.ms2-presetSide .ms2-liveText').getByText(/回复/).first().waitFor()
+    }
     if(kind==='events'){
-      await button(editor,'＋ 添加页面').click()
-      const first=label(editor,'目标页').first()
-      await first.selectOption('PAGE_1')
-      await button(editor,'完整表单').click()
+      await button(editor,'添加阶段').click()
+      const first=editor.locator('.ms2-eventOptionRow select').first()
+      await first.selectOption('PAGE_2')
       await editor.locator('.ms2-eventStageHead .danger').first().click()
       await editor.getByText(/将影响 1 个选项/).waitFor({timeout:2500})
       await button(editor,'保留页面').click()
-      await button(editor,'删除页面').click()
+      await editor.locator('.ms2-eventStageHead .danger').first().click()
       await editor.getByText(/将影响 1 个选项/).waitFor()
       await editor.locator('.ct-routes[role=group] .ct-route').click()
       assert.ok(await first.evaluate(el=>el===el.ownerDocument.activeElement))
       await button(editor,'确认删除页面').click()
-      assert.equal(await first.inputValue(),'PAGE_1')
+      assert.equal(await first.inputValue(),'PAGE_2')
       assert.equal(await editor.locator('.ct-save').isDisabled(),true)
-      assert.ok(await button(editor,'完整表单').isDisabled())
+      await label(editor,'名称').fill('测试-events')
+      assert.equal(await first.inputValue(),'PAGE_2')
       await check('events-invalid')
+      await button(editor,'添加阶段').click()
+      assert.equal(await first.inputValue(),'PAGE_2')
+      assert.equal(await first.locator('option[value="PAGE_3"]').count(),1)
+      assert.match(await first.locator('option:checked').innerText(),/失效/)
+      await editor.locator('.ms2-eventStageHead .danger').first().click()
+      await button(editor,'确认删除页面').click()
       await first.selectOption('END')
     }
     if(kind==='enchantments'){
       await editor.locator('.ct-sampleAmount').waitFor()
-      await label(editor,'显示数值').uncheck()
+      await label(editor,'在卡面上显示数值').uncheck()
       assert.equal(await editor.locator('.ct-sampleAmount').count(),0)
-      await label(editor,'卡面附文').fill('数值关闭')
+      await label(editor,'额外卡牌文本').fill('数值关闭')
       await editor.locator('.ct-sampleCard').getByText(/数值关闭/).first().waitFor()
       await button(editor,'附魔前').click()
       assert.ok(!(await editor.locator('.ct-sampleCard').innerText()).includes('数值关闭'))
     }
     if(kind==='cards'){
       await label(editor,'出现方式').selectOption('generated')
-      assert.equal(await label(editor,'起始牌').isChecked(),false)
+      assert.equal(await label(editor,'起始卡/遗物').isChecked(),false)
       await button(editor,'← 返回库').click()
       await library.locator('.ct-new').click()
       await label(editor,'名称').fill('另一个未完成条目')
@@ -102,10 +129,23 @@ export async function run({frame,page,nav,shot,fixture}){
       await detail.getByText('只由其他牌或效果生成',{exact:true}).waitFor()
     }else await save()
     await detail.locator('.ct-edit').click()
+    await editor.locator('.ms2-presetMain .ms2-form').waitFor()
     assert.equal(await label(editor,'名称').inputValue(),'测试-'+kind)
+    if(kind==='potions'){
+      await label(editor,'治疗量').fill('0')
+      await label(editor,'抽牌数').fill('2')
+      const text=await editor.locator('.ms2-presetSide .ms2-liveText').innerText()
+      assert.match(text,/抽/)
+      assert.doesNotMatch(text,/回复/)
+      await save()
+      const actual=(await empty.call('state')).drafts.potions[0]
+      assert.match(actual.description,/Cards/)
+      assert.doesNotMatch(actual.description,/Heal/)
+      await detail.locator('.ct-edit').click()
+    }
     if(kind==='cards')assert.equal(await label(editor,'出现方式').inputValue(),'generated')
     await button(editor,'← 返回库').click()
-    await button(detail,'复制').click()
+    await button(detail,'以此新建').click()
     await save()
     const saved=(await empty.call('state')).drafts[kind]
     assert.equal(saved.length,2)
@@ -119,11 +159,9 @@ export async function run({frame,page,nav,shot,fixture}){
   await detail.locator('.ct-edit').click()
   await label(editor,'名称').fill('保留输入')
   await button(editor,'← 返回库').click()
-  await button(detail,'删除卡牌…').click()
-  const deleting=detail.getByRole('dialog',{name:'删除卡牌'})
-  await deleting.getByText(/预设正在编辑/).waitFor()
-  assert.ok(await button(deleting,'确认删除').isDisabled())
-  await button(deleting,'取消').click()
+  assert.ok(await button(detail,'删除卡牌…').isDisabled())
+  assert.match(await button(detail,'删除卡牌…').getAttribute('title'),/未完成的草稿/)
+  assert.equal(await detail.getByRole('dialog',{name:'删除卡牌'}).count(),0)
   await button(library,'卡池').click()
   await library.getByText(/草稿未完成/).first().waitFor()
   assert.ok(await button(library,'完整批量工具').isDisabled())
@@ -144,15 +182,15 @@ export async function run({frame,page,nav,shot,fixture}){
     const file=(await code.call('state')).project[kind][0].file
     const read=()=>readFile(path.resolve(code.root,file),'utf8')
     const before=await read()
-    await button(detail,'导入为预设').click()
-    await editor.getByText(/只读导入/).waitFor()
+    await button(detail,'以此新建').click()
+    await editor.getByText(/独立预设草稿/).waitFor()
     if(kind==='cards'){
       assert.equal(await editor.locator('.ct-effect').count(),0)
       await editor.getByText(/不会自动生成效果/).waitFor()
       const cost=editor.locator('.ms2-gameCost b')
       assert.equal(await cost.innerText(),'?')
       assert.ok(await editor.locator('.ct-save').isDisabled())
-      await editor.locator('.ct-cardPreview').getByText(/仅文案/).waitFor()
+      await editor.locator('.ms2-presetSide .ms2-cardPreviewWrap').waitFor()
       await editor.locator('.ms2-gameFrame').evaluate(el=>new Promise((resolve,reject)=>{
         const deadline=performance.now()+4500
         function ready(){
@@ -172,10 +210,10 @@ export async function run({frame,page,nav,shot,fixture}){
     if(kind==='relics'){
       assert.equal(await label(editor,'触发时机').inputValue(),'')
       await label(editor,'触发时机').selectOption('pickup')
-      await label(editor,'效果').selectOption('draw')
+      await label(editor,'战斗效果').selectOption('draw')
       await label(editor,'效果数值').fill('1')
     }
-    if(kind==='events'&&await button(editor,'＋ 添加选项').count()&&!await editor.locator('.ct-option').count())await button(editor,'＋ 添加选项').first().click()
+    if(kind==='events'&&await button(editor,'添加选项').count()&&!await editor.locator('.ms2-eventOptionRow').count())await button(editor,'添加选项').first().click()
     assert.equal(await button(editor,'预览并写入').count(),0)
     await editor.evaluate(el=>{el.scrollTop=el.scrollHeight})
     assert.ok(await editor.locator('.ct-editActions .ct-save').evaluate(el=>{
@@ -185,7 +223,7 @@ export async function run({frame,page,nav,shot,fixture}){
     await editor.evaluate(el=>{el.scrollTop=0})
     await check(kind+'-import')
     await page.setViewportSize({width:440,height:620})
-    assert.ok(await editor.locator('.ed2').evaluate(el=>el.firstElementChild.offsetWidth>=el.clientWidth-1),kind+' fields collapsed beside preview')
+    assert.ok(await editor.locator('.ms2-presetGrid').evaluate(el=>el.firstElementChild.offsetWidth>=el.clientWidth-1),kind+' fields collapsed beside preview')
     await check(kind+'-edit-narrow')
     await page.setViewportSize({width:1440,height:1000})
     await save(kind==='relics')
@@ -217,21 +255,15 @@ export async function run({frame,page,nav,shot,fixture}){
     if(kind==='cards'){
       assert.equal(await frame.locator('.ct-cards [aria-pressed=true]').count(),1)
       await library.locator('.ct-cardSource').filter({hasText:'预设 · 代码 · 冲突'}).waitFor()
-      assert.equal(await detail.locator('.ct-cardPreview .seg2').count(),0)
-      const small=library.locator('.ct-cards .ct-tile.on .ms2-gameBanner span')
-      const large=detail.locator('.ct-cardPreview .ms2-gameBanner span')
-      for(const mode of ['升级后','升级前']){
-        await button(library,mode).click()
-        assert.equal(await button(library,mode).getAttribute('aria-pressed'),'true')
-        assert.equal(await small.innerText(),await large.innerText())
-        assert.equal((await large.innerText()).endsWith('+'),mode==='升级后')
-        await detail.getByText('动态变量',{exact:true}).first().waitFor()
-      }
+      await button(library,'升级后').click()
+      await button(detail,'查看升级前').waitFor()
+      await button(detail,'查看升级前').click()
+      assert.equal(await button(library,'升级前').getAttribute('aria-pressed'),'true')
     }
     await library.locator(kind==='events'?'.libg > .evl > .er.on':kind==='cards'?'.libg > .cgrid > .gc.on .ms2-gameCard':'.libg > .cgrid > .tl.on .ic').first().waitFor()
     await detail.locator('.ct-languages').getByText('en · 1/2',{exact:true}).waitFor()
     await detail.getByText(/文件有冲突/).waitFor()
-    await button(detail,'预览并写入').click()
+    await button(detail,'预览工程变更').click()
     await button(preview,'取消').click()
     await detail.locator('.ct-edit').waitFor()
     for(const [width,height] of [[1440,1000],[2508,1302],[1440,600],[440,620]]){
@@ -264,7 +296,8 @@ export async function run({frame,page,nav,shot,fixture}){
       await nav('overview')
       await nav(kind)
       await detail.locator('.ct-edit').click()
-      assert.equal(await label(editor,pools[kind]).inputValue(),'')
+      await frame.getByRole('button',{name:'编辑预设',exact:true}).click()
+      assert.equal(await label(editor,kind==='potions'?'药水池':'卡池类').inputValue(),'')
       await button(editor,'← 返回库').click()
     }
   }
@@ -281,4 +314,28 @@ export async function run({frame,page,nav,shot,fixture}){
   await text.evaluate(el=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
   assert.equal(await text.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),excerpt)
   await check('cards-design')
+
+  const verify=await fixture('empty')
+  const graph=(await verify.call('state')).drafts
+  const choices=['ONE','TWO'].map((id,i)=>({id,uid:id,title:id,target:'END',effects:[{action:'gold',amount:i+1}]}))
+  graph.events=[{uid:'event',className:'GoldenGate',title:'双门',stages:[
+    {id:'INITIAL',title:'入口',options:choices},{id:'END',title:'出口',terminal:true}
+  ]}]
+  await verify.call('save-drafts',{drafts:graph})
+  // The host fills defaults on initial save (e.g. gold targets Self).
+  // Compare the remaining option against the actual persisted effect.
+  const persisted=(await verify.call('state')).drafts.events[0].stages[0].options
+  assert.deepEqual(persisted.map(o=>[o.id,o.effects[0].action,o.effects[0].amount]),[['ONE','gold',1],['TWO','gold',2]])
+  await page.reload()
+  await page.waitForFunction(()=>window.studioReady)
+  await nav('events')
+  await detail.locator('.ct-edit').click()
+  await button(editor,'删除选项').first().click()
+  await button(editor.getByRole('dialog',{name:'删除事件选项'}),'取消').click()
+  assert.equal(await editor.locator('.ms2-eventOptionRow').count(),2)
+  await button(editor,'删除选项').first().click()
+  await button(editor,'确认删除选项').click()
+  await save()
+  const remaining=(await verify.call('state')).drafts.events[0].stages[0].options
+  assert.deepEqual(remaining.map(o=>[o.id,o.effects]),[['TWO',persisted[1].effects]])
 }

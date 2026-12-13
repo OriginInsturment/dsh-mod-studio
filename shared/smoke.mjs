@@ -168,7 +168,7 @@ export async function smokeStudio(workspace, dispatch, agent) {
   await missing(path.join(review, 'Scripts/Cards/Spark.cs'))
   await select(a, 'cards')
   // Exercise the confirmation boundary through both packaged transports.
-  const manual={file:'Scripts/Cards/Manual.cs',className:'Manual'}
+  const manual={modId:'SmokeA',file:'Scripts/Cards/Manual.cs',className:'Manual'}
   const manualPath=path.join(a,manual.file)
   await mkdir(path.dirname(manualPath),{recursive:true})
   const initial='public class Manual : CardModel { protected override IEnumerable<DynamicVar> CanonicalVars => [new CardsVar(1)]; protected override void OnUpgrade() {} }'

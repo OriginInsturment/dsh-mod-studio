@@ -1,22 +1,38 @@
-import {useState,useEffect} from 'react'
+import {useLayoutEffect} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
-import {btn,hint,input,select,field,area} from './content-ui.mjs'
+import {btn,hint} from './content-ui.mjs'
+
+// The host uppercases identifiers, maps START to INITIAL and may suffix a
+// duplicate ID. Reject ambiguous links before this lossy normalization.
+export function graphIssue(stages){
+  const pages=new Set()
+  for(const [i,stage] of stages.entries()){
+    const id=String(stage.id??'').toUpperCase()
+    if(!/^[A-Z_][A-Z0-9_]*$/.test(id)||pages.has(id)||id==='START'||
+      (i===0)!==(id==='INITIAL')||id==='END'&&!stage.terminal||i===0&&stage.terminal)
+      return '请核对页面标识：首个页面为 INITIAL，结束页保留 END，其余标识须唯一且仅含字母、数字或下划线，不能以数字开头。'
+    pages.add(id)
+    const keys=new Set()
+    for(const option of stage.options||[]){
+      const key=String(option.id??'').toUpperCase()
+      if(!/^[A-Z0-9_]+$/.test(key)||keys.has(key))return '页面 '+id+' 的选项标识不能为空或重名，仅可使用字母、数字或下划线。'
+      keys.add(key)
+    }
+  }
+  return ''
+}
 
 export function invalidTargets(stages=[]){
   const ids=new Set(stages.map(s=>s.id))
   return stages.flatMap(s=>(s.options||[]).filter(o=>!ids.has(o.target)).map(o=>({stage:s.id,option:o.id,target:o.target})))
 }
-function fresh(prefix,items){
-  let i=1
-  while(items.some(x=>x.id===prefix+i))i++
-  return prefix+i
-}
 function locate(i,j){
   const target=document.getElementById(j==null?'ct-stage-'+i:'ct-option-'+i+'-'+j)
   if(!target)return
-  target.closest('details').open=true
+  const details=target.closest('details')
+  if(details)details.open=true
   target.scrollIntoView({block:'center'})
-  target.querySelector(j==null?'input':'select')?.focus({preventScroll:true})
+  target.querySelector(j==null?'input:not(:disabled),textarea':'select')?.focus({preventScroll:true})
 }
 function routes(stages){
   return stages.flatMap((s,i)=>(s.options||[]).map((o,j)=>{
@@ -31,44 +47,16 @@ export function EventSummary({stages=[]}){
     stages.map((s,i)=>h('div',{key:i},btn(s.title||s.id,()=>locate(i),'tiny'),...links.filter(r=>r.i===i).map(jump))),
     hint('选项效果仅为文字说明。'))
 }
-export function EventFields({draft,setDraft,pendingPage}){
-  const [pending,remove]=useState(pendingPage)
-  useEffect(()=>{if(pending)document.getElementById('ct-delete-stage')?.scrollIntoView({block:'center'})},[pending])
-  const stages=draft.stages||[],ids=stages.map(s=>s.id)
-  const end=stages.find(s=>s.terminal)?.id||'END'
-  const save=stages=>setDraft({...draft,stages})
-  const changes=invalidTargets(stages)
-  function add(){
-    const blocked=changes.map(x=>({id:x.target}))
-    const id=fresh('PAGE_',[...stages,...blocked])
-    save([...stages.filter(s=>!s.terminal),{id,uid:id,title:'新页面',description:'',options:[{id:'LEAVE',title:'离开',description:'',target:end}]},...stages.filter(s=>s.terminal)])
-  }
-  return h('div',{className:'tree'},
-    hint('选项效果仅保存为文字说明。删除页面前可先改指向。'),
-    stages.map((s,i)=>{
-      const set=patch=>save(stages.map((v,j)=>i===j?{...v,...patch}:v))
-      const options=s.options||[]
-      const affected=pending===s.id?routes(stages).filter(r=>r.i!==i&&r.target===s.id):[]
-      return h('section',{className:'pg',id:'ct-stage-'+i,key:s.uid||s.id},
-        h('div',{className:'ph3'},h('b',null,s.terminal?'结束页':i===0?'初始页':'事件页'),h('code',null,s.id),
-          i>0&&!s.terminal&&btn('删除页面',()=>remove(s.id),'tiny danger')),
-        pending===s.id&&h('div',{className:'ct-routes',id:'ct-delete-stage',role:'group','aria-label':'删除页面前检查'},
-          hint('删除「'+(s.title||s.id)+'」将影响 '+affected.length+' 个选项。点击选项可先改指向。'),
-          ...affected.map(jump),btn('保留页面',()=>remove(null),'tiny'),
-          btn('确认删除页面',()=>{remove(null);save(stages.filter((_,j)=>j!==i))},'tiny danger')),
-        h('div',{className:'ct-stageFields'},field('页面标题',input(s.title,title=>set({title}))),
-        field('页面正文',area(s.description,description=>set({description})))),
-        !s.terminal&&options.map((o,j)=>{
-          const patch=p=>set({options:options.map((v,k)=>k===j?{...v,...p}:v)})
-          const broken=!ids.includes(o.target)
-          return h('div',{className:'op ct-option',id:'ct-option-'+i+'-'+j,key:o.uid||o.id},h('span',null,j<26?String.fromCharCode(65+j):j+1),
-            field('选项名称',input(o.title,title=>patch({title}))),
-            field('效果说明',input(o.description,description=>patch({description}))),
-            field('目标页',select('目标页',o.target,[...ids,...(broken?[o.target||'']:[])],target=>patch({target}),
-              {...Object.fromEntries(stages.map(v=>[v.id,(v.terminal?'结束':'转到')+' · '+v.title])),...(broken?{[o.target||'']:'失效 · '+(o.target||'未指定')}:{})})),
-            btn('×',()=>set({options:options.filter((_,k)=>j!==k)}),'tiny danger',{'aria-label':'删除选项'}),
-            broken&&h('strong',{role:'alert',className:'ct-warning'},'目标页已失效，请重新选择。'))
-        }),
-        !s.terminal&&btn('＋ 添加选项',()=>set({options:[...options,{id:fresh('OPTION_',options),title:'新选项',description:'',target:end}]}),'tiny'))
-    }),btn('＋ 添加页面',add))
+
+export function StageRemoval({stages,pending,cancel,confirm}){
+  useLayoutEffect(()=>{document.getElementById('ct-delete-stage')?.scrollIntoView({block:'center'})},[pending])
+  const stage=stages.find(s=>s.uid===pending.uid&&s.id===pending.id)
+  if(!stage||stage.terminal||stage===stages[0])return null
+  const affected=routes(stages).filter(r=>stages[r.i]!==stage&&r.target===stage.id)
+  const effects=stage.options.reduce((n,o)=>n+(o.effects?.length||0),0)
+  return h('div',{className:'ct-routes panel',id:'ct-delete-stage',role:'group','aria-label':'删除页面前检查'},
+    hint('删除「'+(stage.title||stage.id)+'」将影响 '+affected.length+' 个选项。点击选项可先改指向。'),
+    effects>0&&hint('页面内的 '+effects+' 项选项效果也会随之删除。'),
+    ...affected.map(jump),btn('保留页面',cancel,'tiny'),
+    btn('确认删除页面',()=>confirm(stages.filter(s=>s!==stage)),'tiny danger'))
 }

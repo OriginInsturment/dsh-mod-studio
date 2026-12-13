@@ -42,13 +42,18 @@ export async function run({page,frame,nav,shot,fixture}){
    await fixture('code')
    await frame.locator('.st-pending').first().waitFor()
    await nav(tab)
-   await frame.locator('.ct-evidence').getByRole('button',{name:'导入为预设',exact:true}).click()
+   await frame.locator('.ct-evidence').getByRole('button',{name:'以此新建',exact:true}).click()
    const editor=frame.locator('.ct-editor')
    await editor.locator('.ct-save').waitFor()
+   await editor.locator('.ms2-presetGrid .ms2-presetMain .ms2-form').waitFor()
+   assert.equal(await editor.getByRole('button',{name:/^(完整表单|分区编辑)$/}).count(),0)
    if(tab==='cards'){
-     await editor.getByRole('button',{name:'完整表单',exact:true}).click()
      const grid=editor.locator('.ms2-presetGrid').first()
      await grid.waitFor()
+     assert.ok(await grid.locator('.ms2-presetSide').evaluate(side=>{
+       const bounds=side.getBoundingClientRect(),cost=side.querySelector('.ms2-gameCost').getBoundingClientRect()
+       return cost.left>=bounds.left-1&&cost.top>=bounds.top-1&&side.scrollWidth<=side.clientWidth+1
+     }),'full form preview clips the cost badge or scrolls horizontally')
      const cost=grid.getByLabel('费用',{exact:true}).first()
      await cost.fill('0')
      assert.equal(await cost.inputValue(),'0')
@@ -58,7 +63,6 @@ export async function run({page,frame,nav,shot,fixture}){
      await cost.fill('0')
      assert.ok(await editor.locator('.ct-save').isEnabled())
      assert.ok(await grid.evaluate(el=>el.getBoundingClientRect().bottom>=el.querySelector('.ms2-presetMain').getBoundingClientRect().bottom-1),'full form overlaps files')
-     await editor.getByRole('button',{name:'分区编辑',exact:true}).click()
    }
    for(const [width,height] of sizes){
      await page.setViewportSize({width,height});await wait()

@@ -1,6 +1,11 @@
 import {createEditBufferStore} from './edit-buffer-store.mjs'
 import {createCardValueEditor,updateCardPreset} from './card-values-host.mjs'
 import {createReviews} from './review-actions.mjs'
+import {createEntryEdit} from './entry-edit.mjs'
+import {createEntryAI} from './entry-ai.mjs'
+import {createImplementation} from './implementation.mjs'
+import {textExporter} from './recognition-text.mjs'
+import {guardDestructive,ensureNoSync} from './entry-identity.mjs'
 import {withWorkspaceLock,revision,readWorkspace,stale} from './review-store.mjs'
 export { READ_ACTIONS, WRITE_ACTIONS } from '../../../shared/contracts.mjs'
 import {editorState} from './editors.mjs'
@@ -122,7 +127,7 @@ export function startupReason(error){
   return '请检查工程路径和访问权限，或重新选择工程。'
 }
 
-export async function createHost({ workspace, data, excludedRoots = [], previewFrames, setDataRoot, reviewCheckpoint }, loadStudio) {
+export async function createHost({ workspace, data, excludedRoots = [], previewFrames, setDataRoot, reviewCheckpoint, aiRunner, chatRunner, receiptRunner, implementationRunner, entryCheckpoint }, loadStudio) {
   const workspaceRoot = await realpath(workspace)
   const dataRoot = await closestReal(path.resolve(data))
   const excluded = excludedRoots.map(value => path.resolve(value))
@@ -187,6 +192,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   }
   const local = createLocalData(dataRoot, guardData)
   const buffers=createEditBufferStore(dataRoot,guardData)
+  const revisions=createEditBufferStore(dataRoot,guardData,true)
   const selection = await guardData(path.join(dataRoot, 'mod-studio', 'state.json'))
   const selected = await readJson(selection)
   let startupIssue = null
@@ -273,16 +279,6 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }
   }
   const serial = createQueue()
-  async function checkCardProject(root){
-    if(!root || await projectPath(root)!==root || (await readJson(selection))?.root!==root)stale('工程已切换，请重新打开卡牌。')
-    const source=(await readJson(await guardData(path.join(dataRoot,'source-area.json'))))?.sourcePath
-    if(source){
-      const resolved=await closestReal(source)
-      if(within(resolved,root)||within(root,resolved))throw Error('游戏源码目录为只读，不能修改卡牌。')
-    }
-  }
-  const cardEditor=createCardValueEditor({engine,dataRoot,guardData,readStudioOwnership,checkProject:checkCardProject,
-    checkDrafts:current=>reviews.readDrafts(current)})
   // Keep tab writes ordered and independent of long compiles. Reads of the
   // same file must join this queue too: on Windows they can block rename().
   const serialUI = createQueue()
@@ -310,7 +306,66 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if(!body.ok)throw Error(body.error?.message||'无法读取工程。')
     return body
   }
-  const reviews=createReviews({local,engine,buffers,checkpoint:reviewCheckpoint,invoke})
+  const reviews=createReviews({local,engine,buffers,checkpoint:reviewCheckpoint,aiRunner,chatRunner,serial,invoke,
+    receiptRunner,exportText:textExporter(dataRoot,guardData),
+    async verifyProject(root,modId){
+      await guardStudioStorage()
+      const current=await state()
+      if(!current.ok||current.root!==root||current.project?.modId!==modId||await projectPath(root)!==root)
+        stale('工程已变化，请重新打开。')
+    }
+  })
+  const entryAI=createEntryAI({aiRunner,store:local.entryAI,reviews,serial,async verifyProject(root,modId){
+    await guardStudioStorage()
+    if(await projectPath(root)!==root)stale()
+    return scanCurrent(root,modId)
+  }})
+  const entryEdit=createEntryEdit({store:local.entry,unlocked:reviews.unlocked,contentPath,checkpoint:entryCheckpoint,
+    scanCurrent:async(root,modId)=>{
+      const fresh=await scanCurrent(root,modId)
+      await reviews.readDrafts(fresh)
+      return fresh
+    }})
+  async function checkCardProject(root){
+    if(!root||await projectPath(root)!==root||(await readJson(await guardData(selection)))?.root!==root)
+      stale('工程已切换，请重新打开卡牌。')
+    const source=(await readJson(await guardData(path.join(dataRoot,'source-area.json'))))?.sourcePath
+    if(source){
+      const resolved=await closestReal(source)
+      if(within(resolved,root)||within(root,resolved))throw Error('游戏源码目录为只读，不能修改卡牌。')
+    }
+    await ensureNoSync(root)
+  }
+  async function checkCardWrite(current){
+    await entryEdit.guard(current)
+    await reviews.unlocked(current.root)
+    return reviews.readDrafts(current)
+  }
+  const cardEditor=createCardValueEditor({engine,dataRoot,guardData,readStudioOwnership,
+    checkProject:checkCardProject,checkDrafts:checkCardWrite,scanCurrent})
+  async function verifyImplementation({root,modId}){
+    await guardStudioStorage()
+    await checkCardProject(root)
+    const current=await state()
+    if(!modId||current.root!==root||current.project?.modId!==modId)stale('工程已变化，未写入。')
+    await checkCardWrite(current)
+  }
+  const implementation=createImplementation({local,runner:implementationRunner,serial,projectPath,verify:verifyImplementation,
+    async inspect(identity){
+      await verifyImplementation(identity)
+      const {root,modId}=identity
+      const current=await scanCurrent(root,modId)
+      const drafts=await checkCardWrite(current)
+      return {current,drafts,engine,invoke,revisions:await revisions.read(root),
+        reads:projectReads(root,contentPath,localizationEntries,readStudioOwnership)}
+    }})
+  async function scanCurrent(root,modId){
+    const result=await api(new Request('http://studio.invalid/api/mod-studio',{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'scan',projectRoot:root})}))
+    const value=await result.json()
+    if(!value.ok||value.root!==root||!modId||value.project?.modId!==modId)stale('工程身份变化，请重新打开。')
+    return value
+  }
   if (initial.ok && selected?.root && !startupIssue && !initial.project) await recover('上次工程加载失败，请检查工程配置与文件。')
   if (initial.project) await remember(initial.project)
 
@@ -429,7 +484,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }
     let buildInfo={}
     const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','delete-character','delete-character-preset','replace-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
-    if (scopedActions.has(action) || action.startsWith('card-values-') || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
+    if (scopedActions.has(action) || action.startsWith('card-values-') || action.startsWith('entry-') || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
         status: 409, body: { ok: false, error: { code: 'mod-studio/project-changed', message: 'The selected project changed. Reload the studio before retrying.' } },
@@ -439,19 +494,38 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       const reads = projectReads(root,contentPath,localizationEntries,readStudioOwnership)
       try {
         if(action.startsWith('card-values-')){
+          if(!args.modId||current.project?.modId!==args.modId)stale('工程身份变化，请重新打开卡牌。')
+          // The shared lock creates its parent directory. Reject a stale or
+          // read-only project before acquiring it, then recheck under the lock.
+          if(['card-values-preset','card-values-apply','card-values-undo'].includes(action))await checkCardProject(root)
           if(action==='card-values-preset')return await withWorkspaceLock(root,async()=>{
             await checkCardProject(root)
-            await reviews.unlocked(root)
-            const drafts=updateCardPreset(current,await reviews.readDrafts(current),args)
+            const fresh=await scanCurrent(root,args.modId)
+            const drafts=updateCardPreset(fresh,await checkCardWrite(fresh),args)
+            await checkCardProject(root)
             await invoke('save-drafts',{projectRoot:root,drafts})
             return {status:200,body:await state()}
           })
-          if(action==='card-values-apply'||action==='card-values-undo')return await withWorkspaceLock(root,async()=>{
-            await reviews.unlocked(root)
-            return success(await cardEditor(current,reads,args))
-          })
-          return success(await cardEditor(current,reads,args))
+          const edit=async()=>success(await cardEditor.edit(current,reads,args))
+          if(action==='card-values-apply'||action==='card-values-undo')return await withWorkspaceLock(root,edit)
+          return await edit()
         }
+        if(action.startsWith('entry-')){
+          if(!args.modId||current.project?.modId!==args.modId||await projectPath(root)!==root)stale('工程身份变化，请重新打开。')
+          if(action.startsWith('entry-impl-'))return success(await implementation.run(current,args))
+          if(action.startsWith('entry-ai-')){
+            const source=['entry-ai-plan','entry-ai-start'].includes(action)?await scanCurrent(root,args.modId):current
+            return success(await entryAI.run(source,args,reads))
+          }
+          const change=await entryEdit.run(current,args,reads)
+          if(!['entry-read','entry-preview'].includes(action)){
+            change.state=await scanCurrent(root,args.modId)
+            change.state.reviewEpoch=(await local.review.get(root))?.epoch
+          }
+          return success(change)
+        }
+        if(['sync','sync-apply','localize','delete-character','delete-card','replace-character','delete-character-preset',
+          'project-design-save','review-apply','review-complete','locale-fill','translate-localization'].includes(action))await entryEdit.guard(current)
         if(action.startsWith('review-')){
           if(await projectPath(root)!==root)stale('工程实际路径已改变，请重新打开。')
           return success(await reviews.run(current,args))
@@ -463,15 +537,29 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
         if (['delete-character','delete-character-preset','replace-character','delete-card'].includes(action)) {
           if (args.confirm !== true) return {status:400,body:{ok:false,error:{code:'studio-codex/confirm',message:'请先确认删除或替换操作。'}}}
           if (await projectPath(root) !== root) throw Error('工程实际路径已改变，请重新打开。')
+          if(action!=='delete-character-preset')await guardDestructive(await scanCurrent(root,current.project.modId),args)
         }
         if(action==='translate-localization'&&args.confirmOnline!==true)throw Error('请先确认将中文本地化内容发送给在线翻译服务。')
         if (action === 'compile-record') return success({record:await local.compile.get(root)})
         if (action.startsWith('studio-') || ['translate-localization','edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','project-design-save','project-file-open','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','compile-project','project-settings','adapt-check','adapt-deps'].includes(action)) {
           if (await projectPath(root) !== root) throw Error('工程实际路径已改变，请重新打开。')
         }
-        if(action==='edit-buffer-read')return success({records:await buffers.read(root)})
-        if(action==='edit-buffer-put'){await buffers.put(root,args.record);return success({})}
-        if(action==='edit-buffer-remove'){if(!await buffers.remove(root,args.id,args.rev))return {status:409,body:{ok:false,error:{code:'studio-codex/stale-draft',message:'草稿有更新，未清除。请刷新核对。'}}};return success({})}
+        if(action==='edit-buffer-read'){
+          const records=await buffers.read(root)
+          if(args.includeSourceCards===true)records.push(...await revisions.read(root))
+          return success({records})
+        }
+        if(action==='edit-buffer-put'||action==='edit-buffer-remove'){
+          const put=action==='edit-buffer-put',id=put?args.record?.id:args.id
+          const [kind,uid]=JSON.parse(id)
+          const original=kind==='cards'&&typeof uid==='string'&&uid.startsWith('source-card:')
+          const target=original?revisions:buffers
+          if(put){
+            if(original!==(args.record?.value?.sourceCard===true))throw Error('原卡修改稿身份不匹配。')
+            await target.put(root,args.record,args.previousRev)
+          }else if(!await target.remove(root,id,args.rev))return {status:409,body:{ok:false,error:{code:'studio-codex/stale-draft',message:'草稿有更新，未清除。请刷新核对。'}}}
+          return success({})
+        }
         if(action==='locale-coverage')return success(await reads.inspect(current))
         if(action==='locale-fill')return success(await reads.fill(current,args))
         if(action==='project-file-list')return success(await reads.fileList())
@@ -632,7 +720,13 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (body.ok && action === 'set-project') await withLastTab(body)
     if (body.ok && ['source-clear','source-configure'].includes(action) && startupIssue?.scope === 'mount') startupIssue = null
     if (body.ok && ['set-project','create-project'].includes(action)) await remember(body.project || body.state?.project)
-    if(body.ok&&['set-project','create-project','clear-project'].includes(action))reviews.reset()
+    if(body.ok&&['set-project','create-project','clear-project'].includes(action)){
+      await implementation.reset()
+      cardEditor.reset()
+      entryAI.reset()
+      entryEdit.reset()
+      await reviews.reset(projectPath)
+    }
     if (action === 'project-defaults' && body.ok) body.defaultParent = workspaceRoot
     return { status: response.status, body }
   }
@@ -667,7 +761,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (args.action === 'concept-import') await guardConceptInput(args)
     if(['import','sync','localize'].includes(args.action)&&args.write){
       const current=await state()
-      if(current.root)await reviews.unlocked(current.root)
+      if(current.root){await entryEdit.guard(current);await reviews.unlocked(current.root)}
     }
     const result = await tool.execute(args, { signal: new AbortController().signal })
     if (args.action === 'defaults' && result?.data) {
@@ -676,7 +770,11 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }
     if (args.action === 'open' && args.source && result.data?.project && startupIssue?.scope === 'mount') startupIssue = null
     if (args.action === 'open' || (args.action === 'create' && result.data?.opened)) {
-      reviews.reset()
+      await implementation.reset()
+      cardEditor.reset()
+      entryAI.reset()
+      entryEdit.reset()
+      await reviews.reset(projectPath)
       await remember((await state()).project)
     }
     return result

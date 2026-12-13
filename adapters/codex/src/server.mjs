@@ -23,13 +23,22 @@ export function createServer({ studio, html, icons = [] }) {
     new ResourceTemplate('ui://dsh-mod-studio/v{version}/panel.html', { list: undefined }), panelMetadata, readPanel)
   registerAppResource(server, 'Creation Studio original entry',
     'ui://dsh-mod-studio/panel.html', panelMetadata, readPanel)
-  registerAppTool(server, 'open_creation_studio', {
-    title: studioName,
-    description: 'Open the original Creation Studio UI in Codex. Edit designs and drafts, preview generated code and explicitly synchronize new Mod projects.',
-    inputSchema: z.object({}).strict(),
-    annotations: { readOnlyHint: true, openWorldHint: false },
-    _meta: { ui: { resourceUri: UI_URI }, 'openai/outputTemplate': UI_URI, 'openai/ui': { entrypoints: [{ type: 'thread' }, { type: 'global' }] } },
-  }, async () => result({ ready: true, version: studioVersion, uiResource: UI_URI }, `${studioName} v${studioVersion} 已准备。`))
+  // Codex can restore a mounted sidebar by tool name even when its resource URI
+  // changes. Rotate only the global route; chat calls keep their stable name.
+  const openPanel = async () => result({ ready: true, version: studioVersion, uiResource: UI_URI }, `${studioName} v${studioVersion} 已准备。`)
+  function registerEntry(name, type, description) {
+    registerAppTool(server, name, {
+      title: studioName,
+      description,
+      inputSchema: z.object({}).strict(),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: { ui: { resourceUri: UI_URI }, 'openai/outputTemplate': UI_URI, 'openai/ui': { entrypoints: [{ type }] } },
+    }, openPanel)
+  }
+  registerEntry('open_creation_studio', 'thread',
+    'Open Creation Studio in this chat. Edit designs and drafts, preview generated code and explicitly synchronize new Mod projects.')
+  registerEntry('open_creation_studio_v' + studioVersion.replace(/[.-]/g, '_'), 'global',
+    'Codex desktop sidebar entry for Creation Studio. In chat, use open_creation_studio instead.')
   const upstreamSchema = z.fromJSONSchema(studio.parameters).passthrough()
   for (const write of [false, true]) {
     const name = write ? 'mod_studio_write' : 'mod_studio'

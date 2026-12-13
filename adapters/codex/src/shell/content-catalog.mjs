@@ -80,10 +80,19 @@ export function kindOf(ctx,x,pool=poolOf(ctx,x),directory){
 }
 const defaults={cards:['character','colorless','derived'],powers:['Buff','Debuff'],potions:['character','shared'],relics:['character','shared','event'],enchantments:['amount','hidden']}
 const groupNames={...labels,all:'全部',special:'特殊卡池',unknown:'未识别',shared:'共享',colorless:'无色',derived:'生成牌',event:'事件',amount:'显示数值',hidden:'隐藏数值',other:'其他',vanilla:'原版'}
+const basicRanks=['Basic','Common','Uncommon','Rare','Ancient','Event','Token','Status','Curse','Quest']
+function libraryRarities(rows,card){
+  const present=new Set(rows.map(x=>x.item.rarity).filter(Boolean))
+  if(!card)return [...present]
+  const known=basicRanks.filter(k=>present.delete(k))
+  return [...known,...[...present].sort()]
+}
 export function catalog(ctx,filters={}){
   const {tab,drafts,state:{project}}=ctx
-  const {query='',type,rarity,source:from,group,pool}=filters
+  const {query='',type,source:from,group,pool}=filters
   const rows=libraryRows(tab,drafts,project,ctx.pending?.conflicts)
+  const rarities=libraryRarities(rows,tab==='cards')
+  const rarity=tab==='cards'&&!rarities.includes(filters.rarity)?'':filters.rarity
   const directory=poolDirectory(tab,project)
   for(const row of rows){
     const scanned=tab==='cards'?row.code?.pools||[]:[]
@@ -109,8 +118,18 @@ export function catalog(ctx,filters={}){
     count:id==='all'?matches.length:matches.filter(x=>x.groups.includes(id)).length
   }))
   const visible=group&&group!=='all'?matches.filter(x=>x.groups.includes(group)):matches
+  if(tab==='cards'){
+    // Sort only the filtered view. Equal ranks preserve their source order
+    // (including same-title drafts), and missing values stay last both ways.
+    const ranks=new Map(rarities.map((v,i)=>[v,i]))
+    visible.sort((a,b)=>{
+      const x=ranks.get(a.item.rarity),y=ranks.get(b.item.rarity)
+      if(x===undefined||y===undefined)return Number(x===undefined)-Number(y===undefined)
+      return filters.descending?y-x:x-y
+    })
+  }
   const counts={total:rows.length,code:rows.filter(x=>x.code).length,draft:rows.filter(x=>x.draft).length,conflict:rows.filter(x=>x.conflict).length}
-  return {rows,visible,counts,groups,typeKey,directory}
+  return {rows,visible,counts,groups,typeKey,directory,rarities,rarity}
 }
 
 export function itemLanguages(kind,row,project,languages=[]){

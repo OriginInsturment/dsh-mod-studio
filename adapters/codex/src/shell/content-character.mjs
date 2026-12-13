@@ -6,8 +6,241 @@ import {characterDesign,characterFiles,characterLanguages} from './character-lin
 import {workspace} from './design-model.mjs'
 import {ProtoPage,PI} from './prototype.mjs'
 import {PendingEntries} from './review-pending.mjs'
+import {EntryActions,entryRef} from './entry-actions.mjs'
+import {EntryEditor,entryCall} from './entry-editor.mjs'
+import {RolePage,RoleSource,roleSection} from './role-page.mjs'
+import {valid,input,area,check,select,field,bar,hint} from './content-ui.mjs'
 
 const action=(label,onClick,cls='',attrs={})=>h('button',{type:'button',className:'btn sm '+cls,onClick,...attrs},label)
+const characterNames=ctx=>[ctx.drafts.character,...(ctx.drafts.characters||[]),...(ctx.state.project.characters||[]),...(ctx.state.scan?.items||[])].filter(Boolean)
+const pools=['cardPool','relicPool','potionPool']
+// BaseLib's character code fixes the card pool to the project default.
+// Relics and potions may reference existing pools; no new pools are generated.
+const shared={cardPool:'ColorlessCardPool',relicPool:'SharedRelicPool',potionPool:'SharedPotionPool'}
+const poolOptions=(project,key)=>[...new Set([project[key],...(project[key+'s']||[]).map(x=>x.className),shared[key]].filter(valid))]
+function withNewPools(ctx,value){
+ const {project}=ctx.state
+ if(project.library!=='base')return {...value,...ctx.contentTools.derivedPools(value.className)}
+ return {...value,cardPool:project.cardPool||shared.cardPool,
+   relicPool:value.relicPool||project.relicPool||shared.relicPool,
+   potionPool:value.potionPool||project.potionPool||shared.potionPool}
+}
+function reservedNames(ctx,except){
+ const taken=new Set(characterNames(ctx).filter(x=>!except||x.uid!==except)
+   .flatMap(x=>[x.className,...pools.map(k=>x[k])]).filter(Boolean).map(x=>x.toLowerCase()))
+ for(const kind of pools)for(const x of ctx.state.project[kind+'s']||[])if(x.className)taken.add(x.className.toLowerCase())
+ return taken
+}
+function takenForNew(ctx){
+ const taken=reservedNames(ctx)
+ const {project}=ctx.state
+ for(const key of pools){
+   if(project[key])taken.add(project[key].toLowerCase())
+   if(project.library==='base')taken.add(shared[key].toLowerCase())
+ }
+ for(const key of ['cards','powers','relics','potions','events','enchantments','variables','keywords']){
+   for(const item of ctx.drafts[key]||[]){
+     if(item.className)taken.add(item.className.toLowerCase())
+     if(key==='cards'&&item.starterFor)taken.add(item.starterFor.toLowerCase())
+   }
+ }
+ return taken
+}
+function newIssue(ctx,value,taken){
+ const names=[value.className,...pools.map(k=>value[k])]
+ if(names.some(name=>!valid(name)))return '请检查角色类名和资源池。'
+ const {project}=ctx.state
+ const base=project.library==='base'
+ // The generator treats <Class>CardPool as an auto pool, so it cannot
+ // satisfy BaseLib's pool check when the project has no default of its own.
+ if(base&&!project.cardPool&&value.cardPool===value.className+'CardPool')return '请更换角色类名，避免与默认卡池同名。'
+ if((base?[value.className]:names).some(name=>taken.has(name.toLowerCase()))||
+   new Set(names.map(name=>name.toLowerCase())).size!==names.length)return '角色类名或资源池已占用，请更换后保存。'
+ if(base&&pools.some(key=>!poolOptions(project,key).includes(value[key])))return '请重新选择工程中已有的资源池。'
+ return ''
+}
+function freshIdentity(ctx,hero,copy=false){
+ const taken=takenForNew(ctx),base=ctx.state.project.library==='base'
+ const start=hero.className||'MyCharacter'
+ if(copy)taken.add(start.toLowerCase())
+ let className=start,index=2
+ // Only retry conflicts that another name can resolve, not a missing project pool.
+ while(taken.has(className.toLowerCase())||(!base&&Object.values(ctx.contentTools.derivedPools(className)).some(name=>taken.has(name.toLowerCase())))){
+   className=start+index++
+ }
+ return withNewPools(ctx,{className})
+}
+export function newCharacterDraft(ctx){
+ const hero=ctx.contentTools.newCharacter()
+ return {...hero,...freshIdentity(ctx,hero)}
+}
+export function characterCopy(ctx,hero,source=!hero.uid){
+ return {uid:ctx.contentTools.uid(),enabled:false,...freshIdentity(ctx,hero,true),title:(hero.title||hero.className)+' 副本',
+   description:hero.description||'',maxHp:source?'':hero.maxHp??'',startingGold:source?'':hero.startingGold??'',
+   gender:hero.gender||'Neutral',color:hero.color||'#8d7bff'}
+}
+export async function readCharacterStats(ctx,hero){
+ const data=await entryCall(ctx,entryRef('character',hero,hero),'entry-read',{mode:'source'})
+ if(data.recoveryId)throw Error('请先恢复未完成的原文件修改。')
+ const verified=(key,min)=>{
+   const matches=data.fields.filter(f=>f.key===key)
+   const [f]=matches
+   return matches.length===1&&!f.readOnly&&Number.isSafeInteger(f.value)&&f.value>=min?f.value:''
+ }
+ return {maxHp:verified('StartingHp',1),startingGold:verified('StartingGold',0)}
+}
+
+// Revert only fields this save changed and which still have the submitted
+// value. An independent edit during the write must survive a failed flush.
+function undoCharacter(current,before,saved){
+ if(current===saved)return before
+ if(!before||current?.uid!==saved.uid)return current
+ const restored={...current}
+ for(const k of new Set([...Object.keys(before),...Object.keys(saved)])){
+   if(before[k]===saved[k]||current[k]!==saved[k])continue
+   if(Object.hasOwn(before,k))restored[k]=before[k]
+   else delete restored[k]
+ }
+ return restored
+}
+export async function saveCharacterDraft(ctx,hero,submitted,copy,creation){
+ // Mirror saveCharacterPreset in a single, reversible update. Suspend the
+ // debounced save while the explicit write is pending.
+ if(ctx.isCurrentProject?.()===false)throw Error('工程已切换。')
+ let undo
+ ctx.setBusy?.(true)
+ try{
+   ctx.updateDrafts(prev=>{
+     const value=creation||copy?withNewPools(ctx,submitted):submitted
+     const list=prev.characters||[],prior=list.find(x=>x.uid===value.uid)
+     if(!value.uid||(creation||copy?prior||prev.character?.uid===value.uid:prev.character!==hero))return prev
+     if(creation&&prev.character!==creation.previous)return prev
+     const reserved=(creation||copy)&&takenForNew({...ctx,drafts:prev})
+     if(reserved){
+       if(copy&&hero.className)reserved.add(hero.className.toLowerCase())
+       const issue=newIssue(ctx,value,reserved)
+       if(issue)throw Error(issue)
+     }
+     if(creation){
+       // Only commit the switch and the starter cards once the final class is known.
+       const archived=ctx.contentTools.saveCharacterPreset(prev)
+       const saved={...value,savedAt:new Date().toISOString()}
+       const starters=ctx.contentTools.defaultStarterCards(saved,archived.cards||[],[...reserved,saved.className,...pools.map(k=>saved[k])])
+       const next={...archived,character:saved,characters:[...(archived.characters||[]),saved],cards:[...(archived.cards||[]),...starters]}
+       // Archiving preserves row order and appends only previously unsaved records.
+       // Roll back our own rows without replacing unrelated edits made during flush.
+       const restore=(key,now)=>{
+         const before=prev[key]||[],rows=next[key]
+         if(now===rows)return before
+         const changed=new Map(rows.map((row,index)=>[row,before[index]]))
+         return (now||[]).flatMap(row=>!changed.has(row)?[row]:changed.get(row)?[changed.get(row)]:[])
+       }
+       undo=now=>now===next?prev:{...now,character:now.character===saved?prev.character:now.character,
+         characters:restore('characters',now.characters),cards:restore('cards',now.cards)}
+       return next
+     }
+     const saved=copy?{...value,enabled:false}:
+       {...value,savedAt:new Date().toISOString()}
+     const characters=prior?list.map(x=>x===prior?saved:x):[...list,saved]
+     const changed=new Map()
+     // New starters reference the working name even before the first save.
+     // Older ones may still reference the previously saved name.
+     const aliases=new Set([hero.className,prior?.className].filter(name=>name&&name!==saved.className))
+     const cards=!copy&&aliases.size?(prev.cards||[]).map(card=>{
+       if(!aliases.has(card.starterFor))return card
+       const next={...card,starterFor:saved.className}
+       changed.set(next.uid||next,card)
+       return next
+     }):prev.cards
+     undo=now=>{
+       const restored=(now.characters||[]).flatMap(x=>{
+         if(x.uid!==saved.uid)return [x]
+         const original=undoCharacter(x,prior,saved)
+         return original?[original]:[]
+       })
+       const result={...now,characters:restored}
+       if(!copy)result.character=undoCharacter(now.character,prev.character,saved)
+       if(changed.size)result.cards=(now.cards||[]).map(card=>{
+         const original=changed.get(card.uid||card)
+         return original&&card.starterFor===saved.className?{...card,starterFor:original.starterFor}:card
+       })
+       return result
+     }
+     return copy?{...prev,characters}:{...prev,character:saved,characters,...(changed.size?{cards}:{})}
+   })
+   if(!undo)throw Error('当前角色已变化，请重新打开预设。')
+   if(await ctx.flushDrafts()===false)throw Error('保存失败，请重试。')
+ }catch(e){
+   if(undo&&ctx.isCurrentProject?.()!==false)ctx.updateDrafts(undo)
+   throw e
+ }finally{if(ctx.isCurrentProject?.()!==false)ctx.setBusy?.(false)}
+}
+export function CharacterPage({ctx,hero,copy,close,source=!hero.uid,creation}){
+ const fresh=!!(creation||copy),base=ctx.state.project.library==='base'
+ const [draft,set]=useState(()=>copy?characterCopy(ctx,hero,source):hero)
+ const value=fresh?withNewPools(ctx,draft):draft
+ const [reading,wait]=useState(copy&&source)
+ const [busy,lock]=useState(false),[error,warn]=useState('')
+ useEffect(()=>{
+   if(!copy||!source)return
+   let live=true
+   readCharacterStats(ctx,hero).then(stats=>{
+     if(live)set(old=>({...old,...stats}))
+   }).catch(()=>{if(live)warn('未能核实原文件，请手动填写生命与金币。')})
+     .finally(()=>{if(live)wait(false)})
+   return ()=>{live=false}
+ },[hero,copy,source])
+ const {className,title,maxHp,startingGold}=value
+ const taken=fresh?takenForNew(ctx):reservedNames(ctx,value.uid)
+ if(copy&&hero.className)taken.add(hero.className.toLowerCase())
+ const issue=fresh&&newIssue(ctx,value,taken)
+ const invalid=reading||!valid(className)||!title?.trim()||
+   (fresh?issue:className!==hero.className&&taken.has(className.toLowerCase()))||
+   !Number.isSafeInteger(maxHp)||maxHp<1||!Number.isSafeInteger(startingGold)||startingGold<0
+ const change=(k,v)=>{
+   const next={...value,[k]:v}
+   if(!fresh&&k==='className'){
+     const before=ctx.contentTools.derivedPools(className),after=ctx.contentTools.derivedPools(v)
+     for(const key of pools)if(!value[key]||value[key]===before[key])next[key]=after[key]
+   }
+   set(next)
+ }
+ const edit=(k,label,numeric=false)=>field(label,fresh&&base&&['relicPool','potionPool'].includes(k)?
+   select(label,value[k],poolOptions(ctx.state.project,k),v=>change(k,v)):
+   input(value[k],v=>change(k,numeric&&v!==''?Number(v):v),{type:numeric?'number':'text',readOnly:fresh&&pools.includes(k)}))
+ async function save(){
+   if(invalid||busy||ctx.busy||ctx.isCurrentProject?.()===false)return
+   lock(true)
+   try{
+     await saveCharacterDraft(ctx,hero,value,copy,creation)
+     if(ctx.isCurrentProject?.()!==false)close(true)
+   }catch(e){
+     warn(e.message)
+   }finally{lock(false)}
+ }
+ return h(RolePage,{ctx,kind:'character',mode:creation?'new':copy?'copy':'preset',value,disabled:busy||reading,
+   status:h(Fragment,null,hint(creation?'保存后将保留原角色预设，切换到新角色，并添加打击和防御各 4 张的起始牌预设。取消不会更改当前角色。':
+     copy?'另存为未启用预设，不激活或替换当前角色。不复制起始配置、文件或手写逻辑。':'保存到当前角色预设，不改动原文件。起始配置在角色主页调整。'),
+     reading?hint('正在核对原文件中的生命与金币…'):copy&&source&&(maxHp===''||startingGold==='')?
+       hint('未核实的数值已留空，请补齐后再保存。'):invalid&&hint(issue||'请检查名称、独立类名和资源池、正整数生命与非负整数金币。'),error&&hint(error)),
+   actions:bar(action(copy?'放弃新建':'取消',()=>close(),'',{disabled:busy}),action(copy?'保存新角色预设':'保存角色预设',save,'ac',{disabled:invalid||busy||ctx.busy}))},
+   roleSection('基本信息',edit('title','名称'),edit('className','类名'),edit('maxHp','最大生命',true),edit('startingGold','初始金币',true),
+     field('性别',select('性别',value.gender||'Neutral',['Neutral','Masculine','Feminine'],v=>change('gender',v),{Neutral:'中性',Masculine:'男',Feminine:'女'})),edit('color','主题色')),
+   roleSection('资源池',fresh&&hint(base?'BaseLib 使用工程默认卡池，遗物池和药水池从已有池中选择。':'三个资源池随角色类名自动填写，不能单独修改。'),
+     edit('cardPool','卡池'),edit('relicPool','遗物池'),edit('potionPool','药水池'),
+     !copy&&check('启用',value.enabled!==false,v=>change('enabled',v))),
+   roleSection('描述',field('描述',area(value.description,v=>change('description',v)))))
+}
+function StarterIcon({ctx,draft,code,cards,type}){
+ const path=x=>!x||x.imageExists===false?'':cards?x.image||x.portrait:x.icon||x.image
+ const art=path(draft)||path(code)
+ const src=art&&ctx.contentTools.assetUrl(art)
+ // The media bridge resolves asynchronously and may return no URL. Keep a
+ // real fallback underneath rather than mounting a broken or sourceless img.
+ return h('span',{className:cards?'th':'th r',style:{position:'relative'}},cards?type?.slice(0,1)||'牌':'遗',
+   src&&h('span',{'aria-hidden':true,style:{position:'absolute',inset:0,backgroundSize:'cover',
+     backgroundPosition:'center',backgroundImage:'url('+JSON.stringify(src)+')'}}))
+}
 function Starters({ctx,hero,rows,kind,editable}){
  const cards=kind==='cards',pool=cards?'cardPool':'relicPool'
  const options=(ctx.drafts[kind]||[]).filter(x=>x.enabled!==false&&!x.starter&&(!x.pool||x.pool===hero[pool]))
@@ -18,15 +251,14 @@ function Starters({ctx,hero,rows,kind,editable}){
        const code=ctx.state.project[kind]?.find(x=>x.className===name),item=draft||code
        const type=ctx.contentTools.TYPE_LABEL?.[item?.type]||item?.type
        const rarity=ctx.contentTools.RARITY_LABEL?.[item?.rarity]||item?.rarity
-       const art=cards?(draft?.image||code?.image||code?.portrait||''):(draft?.icon||code?.icon||draft?.image||code?.image||'')
        const jump=()=>ctx.navigate(cards?'cards':'relics',draft?.uid?{id:draft.uid}:{file:code?.file})
-       const visual=art?h('img',{src:ctx.contentTools.assetUrl(art),alt:'',loading:'lazy',decoding:'async',onError:e=>{e.currentTarget.hidden=true}}):h('span',{className:cards?'th':'th r'},cards?type?.slice(0,1)||'牌':'遗')
+       const visual=h(StarterIcon,{ctx,draft,code,cards,type})
        return h('div',{className:'dk',key:draft?.uid||name},
          h('button',{type:'button',className:'cs-starterIcon'+(cards?'':' relic'),title:'在'+(cards?'卡牌库':'遗物库')+'中查看',onClick:jump,'aria-label':'查看'+(item?.title||name)},visual),
          h('div',{className:'nm'},h('b',null,item?.title||name),h('small',null,[type,rarity,draft?'预设':'来自代码 · 只读'].filter(Boolean).join(' · '),
-           !editable?h('small',null,'先基于该角色创建预设'):!draft&&h('small',null,'先在'+(cards?'卡牌':'遗物')+'库导入为预设'),
+           !editable?h('small',null,'需先选择可编辑的角色预设'):!draft&&h('small',null,'先在'+(cards?'卡牌':'遗物')+'库使用「以此新建」'),
            draft&&!code&&h('span',{className:'df'},'新增，未写入'))),
-         !editable||!draft?h('span',{className:'cs-starterCount',title:!editable?'先基于该角色创建预设，再调整已导入的起始项':'从内容库导入为预设后可调整'},count+(cards?' 张':' 件')):
+         !editable||!draft?h('span',{className:'cs-starterCount',title:!editable?'需先选择可编辑的角色预设，再调整已导入的起始项':'从内容库使用「以此新建」后可调整'},count+(cards?' 张':' 件')):
          h(Fragment,null,cards&&h('div',{className:'stp'},
            h('button',{type:'button',disabled:count<=1,onClick:()=>update(draft.uid,count-1),'aria-label':'减少'+name},'−'),
            h('span',null,count),h('button',{type:'button',onClick:()=>update(draft.uid,count+1),'aria-label':'增加'+name},'＋')),
@@ -62,6 +294,7 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
  const [confirmReplace,setConfirmReplace]=useState(false)
  const [pending,setPending]=useState('')
  const [notice,setNotice]=useState('')
+ const [editor,edit]=useState(null)
  useEffect(()=>{setPresetToDelete(null);setConfirmReplace(false);setPending('');setNotice('')},[root,hero?.className])
  async function runCharacterAction(name,body,success){
    if(pending||ctx.busy||!ctx.isCurrentProject())return
@@ -89,6 +322,12 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
    setConfirmReplace(false)
    return '已替换 '+(result?.file||hero.className)+'；原文件备份在 '+(result?.backup||'.modstudio/backups')
  })
+ if(editor?.entry)return h(EntryEditor,{ctx,entry:editor.entry,mode:'source',type:'角色',close:()=>edit(null),
+   renderPage:props=>h(RoleSource,{...props,source:code?.file===editor.entry.file?code:editor.source})})
+ if(editor)return h(CharacterPage,{ctx,hero:editor.hero,copy:editor.copy,source:editor.source,close:saved=>{
+   edit(null)
+   if(saved)setNotice(editor.copy?'已保存新角色预设，当前角色不变。':'已保存角色预设。')
+ }})
  const pendingEntries=h(PendingEntries,{ctx:{...ctx,designDocs:evidence.w?.docs??ctx.designDocs},kind:'character'})
  if(!hero)return h(ProtoPage,{page:'character',className:'cs-character'},pendingEntries,h('div',{className:'emp ms2-charEmpty'},
     h('div',{className:'ms2-emptyIcon'},h(PI,{name:'user',size:40})),
@@ -117,8 +356,10 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
    h('div',{className:'sw ct-switch'},...selectors,action('＋ 新建角色',onCreate,'new-hero')),
    pendingEntries,
    h('section',{className:'chero ms2-charHero',...marker(draft?.uid)},
-    h('div',{className:'por ms2-charHeroPortrait'},h(PI,{name:'user'}),code?.image&&h('img',{src:ctx.contentTools.assetUrl(code.image),alt:'',onError:e=>e.currentTarget.hidden=true})),
+    h('div',{className:'por ms2-charHeroPortrait'},h(PI,{name:'user'}),code?.image&&code.imageExists!==false&&h('img',{src:ctx.contentTools.assetUrl(code.image),alt:'',onError:e=>e.currentTarget.hidden=true})),
     h('div',{className:'cb'},h('h2',null,hero.title||hero.className,charChanged&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'})),h('code',null,hero.className),
+      h(EntryActions,{ctx,entry:entryRef('character',hero,code,linked),preset:draft?()=>edit({hero,copy:false}):null,
+        editSource:entry=>edit({entry,source:code}),copy:()=>edit({hero,copy:true,source:!draft}),preview:draft?()=>ctx.openPreview({file:code?.file}):null}),
       h('div',{className:'tg3'},h('span',{className:'pill2 rel'},draft&&code?'预设与代码已关联':draft?'仅预设':'仅代码'),
        differences.length>0&&h('span',{className:'pill2 loc'},'预设有 '+differences.length+' 处基础信息差异'))),
     h('div',{className:'stt'},...['最大生命','初始金币','起始牌','初始遗物'].map((k,i)=>h(i<2?'div':'button',{key:k,className:'ms2-charStat',...(i<2?{}:{
@@ -146,15 +387,10 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
        h('div',{className:'ds2'},h('h5',null,'代码'),!files.length&&h('small',null,'未找到关联源码'),
         files.map(file=>h('button',{key:file,type:'button',className:'lk2 cs-charFile','data-file':file,title:file,onClick:()=>ctx.navigate('code',{file})},
          h(PI,{name:'file'}),h('span',null,file.split('/').pop()),h('code',null,file.slice(0,file.lastIndexOf('/')+1))))),
-       h('div',{className:'ds2 acts3'},
-         code?.file&&action(ctx.editor?.label||'打开文件',()=>ctx.openFile(code.file)),
-         action('交给 AI',()=>ctx.openAI('请核对角色 '+hero.className+' '+(code?.file||'')))),
        // One button per action: switching presets lives in the tabs above, writing
        // goes through 预览并写入, and deletion sits only in the danger zone.
        h('div',{className:'ds2 cs-charMore',role:'group','aria-label':'角色操作'},
         draft&&action('保存角色预设',props.onSave,'ac'),
-        !draft&&code&&action('基于该角色创建预设',applyProject,'ac'),
-        draft&&action('预览并写入',()=>ctx.openPreview()),
         draft&&code&&action('从代码重新读取',applyProject),
         draft&&code&&draft.className===code.className&&action('用此预设替换代码…',()=>{setNotice('');setConfirmReplace(true)}),
         draft&&code&&draft.className!==code.className&&h('small',{className:'ms2-hint'},'预设类名与代码角色不同，不能直接替换；先把类名改成 '+code.className+'，或另存为新角色。'),
@@ -192,6 +428,7 @@ export function Character(ctx){
   const original=ctx.legacy(),props=original.props
   const {character,characters,project,onLoad}=props
   const [selected,setSelection]=useState(()=>initialSelection(project.characters||[],ctx.view,ctx.focusFile))
+  const [creation,create]=useState(null)
   function choose(name){
     if(ctx.view)ctx.view.selected=name
     setSelection(name)
@@ -222,10 +459,14 @@ export function Character(ctx){
     if(character&&character.uid===value.uid)return choose('')
     return switchSafely(()=>{choose('');onLoad(value)})
   }
+  if(creation)return h(CharacterPage,{ctx,hero:creation.hero,creation,close:saved=>{
+    if(saved)choose('')
+    create(null)
+  }})
   const extra=h(CharacterSheet,{ctx,props:{...props,onLoad:loadPreset},view,all,switchTo})
   return cloneElement(original,{character:draft,project:{...project,characters:code?[code]:[]},contentExtra:extra,
     summary:view, setTab:ctx.navigate||ctx.setTab,
-    onCreate:()=>switchSafely(()=>{choose('');props.onCreate()}),
+    onCreate:()=>{if(!switching.current&&!ctx.busy)create({hero:newCharacterDraft(ctx),previous:character})},
     onChange:value=>{
       const apply=()=>{choose('');props.onChange(value)}
       if(character&&character.uid!==value.uid)return switchSafely(apply)

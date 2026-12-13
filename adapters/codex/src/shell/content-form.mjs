@@ -2,12 +2,26 @@ import {unknownCost,cardIssue,libraryRows,upsert,importPreset,termRows,effectRow
 import {poolOf,simpleTrigger} from './content-catalog.mjs'
 import {capabilities} from './content-fields.mjs'
 import {valid} from './content-ui.mjs'
+import {libraryNameIssue,keepEventEffects} from './copy-guard.mjs'
 
 const kinds=['cards','relics','powers','potions','events','enchantments']
 const others=(tab,drafts,project)=>[drafts.character,...(drafts.characters||[]),...(project.characters||[]),
   ...kinds.filter(k=>k!==tab).flatMap(k=>[...(drafts[k]||[]),...(project[k]||[])])].filter(Boolean)
 
 export const upgradeValue=(before,after)=>Number(after)-Number(before||0)
+export function eventFormDraft(draft,t){
+  const value=structuredClone(draft)
+  if(!value.stages?.length)value.stages=t.newSimple('events').stages
+  for(const stage of value.stages){
+    stage.uid??=t.uid()
+    stage.options??=[]
+    for(const [idx,option] of stage.options.entries()){
+      option.uid??=t.uid()
+      option.id??='OPTION_'+(idx+1)
+    }
+  }
+  return value
+}
 export function beginForm(ctx,row,mode='new'){
   const {tab,contentTools:t,drafts,state:{project}}=ctx
   const fresh=()=>tab==='cards'?t.newCard():tab==='powers'?t.newPower():tab==='relics'?t.newRelic():t.newSimple(tab)
@@ -15,13 +29,17 @@ export function beginForm(ctx,row,mode='new'){
   let value=structuredClone(original||fresh())
   const recognized=[]
   if(mode==='import'){
-    value=importPreset(tab,value,fresh(),termRows('variables',drafts,project))
+    // Only a genuinely new preset starts with example effects, rarity and
+    // template text. A source import carries identified values, even false/0.
+    value=importPreset(tab,value,tab==='cards'?fresh():{},termRows('variables',drafts,project))
+    delete value.copyNotes
     if(tab==='potions')value.pool=poolOf(ctx,original)
     if(tab==='relics'){
-      value.timings=original.timings??(original.timing?[original.timing]:[])
+      value.timings=value.timings??(value.timing?[value.timing]:[])
       if(!simpleTrigger(original))value.timing=''
       if(!original.rarity)value.rarity=''
-      if(!original.effect)value.effect=''
+      if(!original.effect||original.effect==='none')value.effect=''
+      if(!value.effect||original.value==null)value.value=''
     }
     for(const [k,label] of Object.entries({title:'名称',type:'类型',rarity:'稀有度',description:'描述',powerType:'状态类型',timings:'触发时机',timing:'时机',stages:'事件页',usage:'使用时机',target:'目标',showAmount:'显示数值',extraText:'附加文字',pool:'池',icon:'图标'})){
       if(original[k]!=null&&original[k]!==''&&(!Array.isArray(original[k])||original[k].length))recognized.push(label)
@@ -33,16 +51,35 @@ export function beginForm(ctx,row,mode='new'){
     const pending=ctx.edits?.list().map(r=>r.value)||[]
     value.uid=t.uid()
     value.className=t.uniqueClassName(value.className+(mode==='import'?'Draft':''),[...existing,...pending,...(original?[original]:[])])
-    for(const key of ['pools','excludedPools','customTags','generatorBase','file','sourceFile','sourcePath','path','localizationKey','namespace','sourceHash','hash','generatedFile','relativePath'])delete value[key]
+    for(const key of ['pools','excludedPools','customTags','generatorBase','file','files','sourceFile','sourcePath','path','localizationKey','namespace','sourceHash','sourceDigest','usesGlobalAlias','localizedDescription','hash','generatedFile','relativePath','isGenerated','designId','docId','line','sourceId','ownership'])delete value[key]
+    if(tab!=='cards'&&['copy','import'].includes(mode)){
+      // Scanner paths may only be a guess. Once the scan flags are removed,
+      // a missing path would otherwise look like an explicit preset image.
+      if(original.imageExists===false){
+        const assetKey=s=>String(s??'').replaceAll('\\','/').replace(/^res:\/\//i,'').replace(/^\/+/,'')
+        if(assetKey(value.icon)===assetKey(original.image))value.icon=''
+        delete value.image
+      }
+      for(const key of ['attributes','localizations','source','sourceCode','code','base','category','kind','imageResPath','imageExists'])delete value[key]
+      if(tab==='events')for(const stage of value.stages||[]){
+        stage.uid=t.uid()
+        for(const option of stage.options||[])option.uid=t.uid()
+      }
+    }
+    if(['copy','import'].includes(mode)){
+      delete value.starterFor;delete value.starterCount;delete value.starter
+      if(value.appearance==='starter')delete value.appearance
+    }
   }
   if(tab==='cards')value=t.normalizeCard(value)
-  if(tab==='events'&&!value.stages?.length)value={...value,stages:fresh().stages}
-  if(tab==='events'&&mode==='import'&&value.stages[0]?.terminal){
-    const initial=fresh().stages[0]
-    initial.options[0].target=value.stages[0].id
-    value.stages=[initial,...value.stages]
-  }
-  return {value,baseline:mode==='edit'?JSON.stringify(original):null,recognized,manual:capabilities(tab,value,project).manual}
+  if(tab==='events'&&mode==='import'&&(!value.stages?.length||value.stages[0].terminal)){
+    // Do not infer a playable route from an isolated terminal page.
+    const initial={uid:t.uid(),id:'INITIAL',title:'初始页',description:value.description||'',options:[]}
+    value.stages=[initial,...(value.stages?.length?value.stages:[{uid:t.uid(),id:'END',title:'结束页',terminal:true,options:[]}])]
+  }else if(tab==='events'&&!value.stages?.length)value={...value,stages:fresh().stages}
+  if(tab==='events')value=eventFormDraft(value,t)
+  return {value,baseline:mode==='edit'?JSON.stringify(original):null,recognized,manual:capabilities(tab,value,project).manual,
+    ...(mode==='import'&&original.copyNotes?{copyNotes:original.copyNotes}:{})}
 }
 export function described(ctx,value){
   const t=ctx.contentTools
@@ -52,13 +89,10 @@ export function described(ctx,value){
 }
 export function preparePreset(ctx,value,{valuesOnly=false}={}){
   const {tab,drafts,state:{project},contentTools:t}=ctx
-  const list=drafts[tab]||[],old=list.find(x=>x.uid===value.uid)
   let issue=''
   if(!value.uid||!valid(value.className))issue='请输入有效的类名。'
   else if(!value.title?.trim())issue='请输入名称。'
-  else if(others(tab,drafts,project).some(x=>x.className===value.className)||list.some(x=>x.uid!==value.uid&&x.className===value.className)||
-    (old?.className!==value.className&&project[tab]?.some(x=>x.className===value.className)))issue='该类名已存在，请更换。'
-  else issue=capabilities(tab,value,project).issue
+  else issue=libraryNameIssue(tab,value,drafts,project,others(tab,drafts,project))||capabilities(tab,value,project).issue
   if(!issue&&tab==='cards'){
     issue=unknownCost(value)?'费用未识别，请填写费用或选择 X 费。':cardIssue(value)
     if(!issue&&(value.cost<0||Number(value.cost)+Number(value.costUpgrade||0)<0||['damage','draw','energy','block'].some(k=>value[k]<0)))issue='费用和基础效果不能为负数。'
@@ -70,7 +104,7 @@ export function preparePreset(ctx,value,{valuesOnly=false}={}){
   if(!issue&&tip)issue='找不到悬浮提示 '+tip
   if(issue)return {preset:null,issue}
   const preset=valuesOnly&&tab==='cards'?value:described(ctx,value)
-  return {preset:tab==='events'?t.normalizeEventDraft(preset):preset,issue:''}
+  return tab==='events'?keepEventEffects(preset,t.normalizeEventDraft(preset)):{preset,issue:''}
 }
 
 export function baselineChanged(items,value,baseline){
@@ -88,7 +122,7 @@ export async function commitPreset(ctx,value,baseline=JSON.stringify(ctx.drafts[
     ctx.updateDrafts(prev=>{
       const list=prev[tab]||[]
       old=list.find(x=>x.uid===preset.uid)
-      if(!current()||baselineChanged(list,value,baseline)||others(tab,prev,ctx.state.project).some(x=>x.className===preset.className)||list.some(x=>x.uid!==preset.uid&&x.className===preset.className))return prev
+      if(!current()||baselineChanged(list,value,baseline)||libraryNameIssue(tab,preset,prev,ctx.state.project,others(tab,prev,ctx.state.project)))return prev
       applied=true
       return {...prev,[tab]:upsert(list,preset)}
     })

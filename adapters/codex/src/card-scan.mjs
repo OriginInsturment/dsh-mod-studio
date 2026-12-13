@@ -33,7 +33,11 @@ function scanCardVars(block,varKeys){
   const upgrade=cardMember(code,/\bOnUpgrade\s*\(\s*\)\s*(?:=>|\{)/)
     .replace(/\s*([.\[\]()<>])\s*/g,'$1').replace(/\[(\w+)Var\.defaultName\]/g,'["$1"]')
     .replace(/\.UpgradeValueBy\((?:value|baseValue|amount)\s*:\s*/g,'.UpgradeValueBy(')
+    // The legacy matcher also searches indexed and Power upgrades; never let
+    // another card's member access shadow the current card's literal.
+    .replace(/(?<!\b(?:this|base))\.DynamicVars\b/g,'.otherVars')
   const dynamic=parseDynamicVars(vars+'\n'+upgrade,varKeys)
+  dynamic.declared=true
   const {dynamicVars,varUpgrades}=dynamic
   const known=new Set(dynamicVars.map(v=>v.name))
   const inputs=new Map()
@@ -47,8 +51,6 @@ function scanCardVars(block,varKeys){
     delete varUpgrades[key]
   }
   for(const m of upgrade.matchAll(/\bDynamicVars\s*(?:\.\s*(\w+)|\[\s*(?:"(\w+)"|(\w+)Var\.defaultName)\s*\])\s*\.\s*UpgradeValueBy\s*\(\s*(-?\d+(?:\.\d+)?)[mM]?\s*\)/g)){
-    const prefix=upgrade.slice(0,m.index).trimEnd()
-    if(prefix.endsWith('.')&&!/\b(?:this|base)\s*\.$/.test(prefix))continue
     const key=m[1]||m[2]||m[3]
     if(inputs.has(key))varUpgrades[key]=(varUpgrades[key]??0)+Number(m[4])
   }
@@ -203,11 +205,15 @@ export function transformCardScan(source,catalog){
   const marker='async function scanProject(root, modId = null) {'
   patch(marker,[maskCSharp,inheritanceList,resolveCardTypes,bindCardPools,catalog].map(f=>f.toString()).join('\n')+'\n'+marker+'\n  const poolSources=[],globalAliases=new Set()')
   const fields='function parseCardFields(block, item, project) {'
-  patch(fields,scanCardVars.toString()+'\n'+fields)
-  patch('  const dynamic = parseDynamicVars(block, project.varKeys)','  const dynamic = scanCardVars(block, project.varKeys)')
+  patch('  const dynamic = parseDynamicVars(block, project.varKeys)','')
+  patch(fields,scanCardVars.toString()+'\n'+fields+'\n  const dynamic = scanCardVars(block, project.varKeys)')
   const native=['Damage','Block','Cards','Energy']
-  const amounts=native.map(k=>`    ${k.toLowerCase()}: ${k==='Block'?'blockValue':k.toLowerCase()} ?? 0,`)
-  patch(amounts.join('\n'),amounts.map((line,i)=>line.replace(': ',`: dynamic.dynamicVars.find(v=>v.name==='${native[i]}')?.value ?? `)).join('\n'))
+  const amounts=native.map(name=>String.raw`  const ${name==='Block'?'blockValue':name.toLowerCase()} = firstNumber(block, [/new\s+${name}Var\(\s*(\d+(?:\.\d+)?)/])`)
+  patch(amounts.join('\n'),amounts.map((line,i)=>line.replace(' = ',` = dynamic.declared ? dynamic.dynamicVars.find(v=>v.name==='${native[i]}')?.value : `)).join('\n'))
+  // Legacy cards can use named keys or signed amounts that firstNumber misses.
+  // Restore their public values without changing type inference or widening CanonicalVars.
+  const outputs=native.map(k=>`    ${k.toLowerCase()}: ${k==='Block'?'blockValue':k.toLowerCase()} ?? 0,`)
+  patch(outputs.join('\n'),outputs.map((line,i)=>line.replace(': ',`: dynamic.dynamicVars.find(v=>v.name==='${native[i]}')?.value ?? `)).join('\n'))
   patch(native.map(k=>`    upgrade${k}: readUpgrade(block, '${k}'),`).join('\n'),
     native.map(k=>`    upgrade${k}: dynamic.varUpgrades.${k} ?? (/\\bCanonicalVars\\b/.test(block)?0:readUpgrade(block, '${k}')),`).join('\n'))
   patch('  const spec = cardSpec(item)\n  const lines = []\n  if (spec.hasAttack) {',`  const spec = cardSpec(item)

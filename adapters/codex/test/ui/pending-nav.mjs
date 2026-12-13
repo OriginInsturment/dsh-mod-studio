@@ -59,7 +59,7 @@ export async function run({page,frame,nav,fixture,shot}){
  await dot('卡牌').waitFor()
  assert.equal(await all.count(),1)
  await nav('relics')
- await frame.getByRole('button',{name:'删除预设',exact:true}).click()
+ await frame.getByRole('button',{name:'删除预设…',exact:true}).click()
  let release
  const gate=new Promise(resolve=>{release=resolve})
  const saving=request=>request.url().endsWith('/tool')&&request.postDataJSON()?.arguments?.action==='save-drafts'

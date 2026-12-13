@@ -1,10 +1,9 @@
 import {readFileSync,writeFileSync} from 'node:fs'
 import path from 'node:path'
-import {adapter,versions,verifyVersions} from '../shared/checks.mjs'
+import {adapter,versions,verifyVersions,verifyCodexVersion} from '../shared/checks.mjs'
 
 const next=versions.codex
-if (!/^\d+\.\d+\.\d+(-codex-t[1-9]\d*)?$/.test(next) ||
-   (next.includes('-') && !next.startsWith(versions.sourceRelease+'-'))) throw Error('Invalid Codex version in version.json')
+verifyCodexVersion(versions)
 const files = ['package.json','package-lock.json','plugin.json','src/branding.mjs',
   'README.md','release/README-zh.md','release/THIRD-PARTY-NOTICES.txt']
 const edits = files.map(name=>{

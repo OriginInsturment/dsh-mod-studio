@@ -1,0 +1,30 @@
+@scope (.dd-page[data-proto] .dd-docs .outline) {
+ .lh.dd-compact-title{height:49px;padding:0 16px}
+ .dd-compact-title b{font-size:14px;font-weight:650}
+ .dd-compact-title svg{display:block;flex:none;color:light-dark(#6150cb,#9b94ff)}
+ .dd-compact-controls{padding:15px 15px 17px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;font-size:13px;line-height:1.5}
+ .dd-compact-controls label{display:grid;gap:6px;color:light-dark(#373e53,#d3d9ea)}
+ .dd-compact-optional{margin-left:6px;color:light-dark(#555f75,#9da7bf);font-size:12px}
+ .dd-compact-select{position:relative;display:block;min-width:0}
+ .dd-compact-select svg{width:14px;height:14px;position:absolute;right:10px;top:calc(50% - 7px);pointer-events:none;color:light-dark(#555f75,#b8c1dc)}
+ .dd-compact-controls :is(select,textarea,button){font:inherit;line-height:1.55;color:var(--tx);border:1px solid light-dark(#c4cad9,#333a53);border-radius:8px;margin:0}
+ .dd-compact-controls :is(select,textarea){display:block;width:100%;background:light-dark(#f5f6fa,#10121c);transition:border-color .15s}
+ .dd-compact-controls select{appearance:none;height:36px;padding:0 30px 0 10px;cursor:pointer}
+ .dd-compact-controls textarea{padding:8px 10px;resize:vertical;min-height:90px;height:107px;max-height:250px;line-height:1.7;overflow-wrap:anywhere}
+ .dd-compact-controls textarea::placeholder{color:light-dark(#606b83,#939fb9)}
+ .dd-compact-controls :is(select,textarea):hover:not(:disabled){border-color:light-dark(#7268c4,#616a8e)}
+ .dd-compact-controls :focus-visible{outline:2px solid light-dark(#6554dd,#938bff);outline-offset:2px}
+ .dd-compact-controls :is(select,textarea):disabled{opacity:1;color:light-dark(#57617a,#b7c0d8);-webkit-text-fill-color:currentColor;border-color:var(--line);background:light-dark(#eceff6,#141724);cursor:default;resize:none}
+ .dd-compact-actions,.dd-compact-actions [role=status]{display:flex;align-items:center;justify-content:center;gap:8px;min-height:35px}
+ .dd-compact-actions{margin-top:2px}
+ .dd-compact-actions button{cursor:pointer;height:35px;padding:0 12px;font-weight:500;background:light-dark(#f0f1f9,#202537);color:light-dark(#333e57,#dce2f3)}
+ .dd-compact-actions .dd-compact-start{width:100%;border:0;font-weight:600;color:white;box-shadow:0 4px 14px #565be32b;background:linear-gradient(108deg,light-dark(#6751df,#796bff),light-dark(#2f6ac9,#5099ff))}
+ .dd-compact-actions button:hover:not(:disabled){filter:brightness(1.09)}
+ .dd-compact-actions button:active:not(:disabled){transform:translateY(1px)}
+ .dd-compact-actions [role=status]{margin:0 auto 0 2px;color:light-dark(#5044ae,#bebaff);font-weight:500}
+ .dd-compact-actions i{width:14px;height:14px;border:2px solid light-dark(#c7c9e8,#444670);border-top-color:light-dark(#6c55de,#a79aff);border-right-color:light-dark(#3974da,#80acff);border-radius:50%;animation:dd-compact-spin .86s linear infinite}
+ @media(prefers-reduced-motion:reduce){.dd-compact-actions i{animation:none}}
+}
+@keyframes dd-compact-spin{to{transform:rotate(360deg)}}
+.dd-page[data-proto] .dd-docs:not(.wide) .dd-compact-jump{display:none}
+@media(max-width:1000px){.dd-page[data-proto] .dd-docs:not(.wide) .dd-compact-jump{display:inline-flex}}
