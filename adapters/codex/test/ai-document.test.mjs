@@ -4,6 +4,7 @@ import {buildPrompt,normalizeAiItems,schema,checkAnswers,modelSource} from '../s
 import {instantItems} from '../src/shell/instant-items.mjs'
 import {reviewRows,resolveRow,resolvePending} from '../src/shell/review-model.mjs'
 import {safeResult,sourceRange} from '../src/shell/design-model.mjs'
+import {recognitionText} from '../src/recognition-text.mjs'
 
 const document=content=>({id:'fiction',title:'虚构草案',category:'设计',content})
 const attr=(key,value,line)=>({key,value,line})
@@ -167,6 +168,102 @@ test('a custom keyword is source evidence, not an enum or an instruction to repl
   ]}})
   assert.equal(bound.status,'blocked')
   assert.equal(resolveRow(bound,{mode:'new'}).action,'skip')
+})
+
+test('simple relic prose fills the actual review fields and keeps literal TXT evidence',()=>{
+  for(const [timing,effect,value,action,trigger,separator] of [
+    ['回合开始时','抽1张牌','1','draw','turn-start',''],
+    ['每回合开始时','抽2张牌','2','draw','turn-start','，'],
+    ['拾取时','获得3点格挡','3','block','pickup','：'],
+    ['战斗胜利时','回复 4 点生命','4','heal','combat-victory','，']
+  ]){
+    const prose=timing+separator+effect+(separator?'。':'')
+    const doc=document('初始遗物\n灯盏\n'+prose)
+    const fields=[attr('rarity','初始遗物',1),attr('timing',timing,3),attr('effect',effect,3),
+      attr('value',value,3),attr('description',prose,3)]
+    const [{parsed}]=checkAnswers([doc],{items:[entry('relics','灯盏',2,fields,3)]})
+    assert.deepEqual(parsed.warnings,[])
+    const [row]=review(doc,parsed.items)
+    assert.deepEqual(row.item.modelEvidence.fields,fields)
+    const {values}=resolveRow(row)
+    assert.deepEqual([values.rarity,values.timing,values.effect,values.value,values.description],
+      ['Starter',trigger,action,Number(value),prose])
+    const {source}=modelSource(doc,row.item,new Map(),parsed.items)
+    const txt=recognitionText([{title:doc.title,items:[{...row.item,checks:source.checks}]}])
+    assert.ok(txt.includes('效果：'+effect+'  (第 3 行)'))
+    assert.doesNotMatch(txt,/待核对：效果/)
+  }
+})
+
+test('a fragment cannot stand for a whole relic action even if the model omits the rest',()=>{
+  for(const [prose,extra=[],effect='获得3点格挡',value=attr('value','3',2)] of [
+    ['回合开始时，手牌为空则获得3点格挡'],
+    ['回合开始时，对手获得3点格挡'],
+    ['回合开始时获得3点格挡并抽1张牌'],
+    ['回合开始时获得3点格挡，获得3点格挡'],
+    ['回合开始时获得3点格挡\n战斗胜利时抽1张牌'],
+    ['回合开始时获得3点格挡\n仅限首次'],
+    ['回合开始时获得3点格挡',[attr('effect','获得3点格挡',2)]],
+    ['回合开始时获得3点格挡',[attr('timing','回合开始时',2)]],
+    ['回合开始时获得3点格挡',[attr('value','3',2)]],
+    ['回合开始时获得3点格挡',[],'获得3点格挡',null],
+    ['回合开始时获得3点格挡\n上限5',[],'获得3点格挡',attr('value','5',3)],
+    ['回合开始时获得3点格挡并抽1张牌',[],'格挡'],
+    ['回合开始时对手获得3点格挡',[],'格挡']
+  ]){
+    const doc=document('灯盏\n'+prose)
+    const fields=[attr('timing','回合开始时',2),attr('effect',effect,2),value,...extra].filter(Boolean)
+    const [{parsed}]=checkAnswers([doc],{items:[entry('relics','灯盏',1,fields,doc.content.split('\n').length)]})
+    const [row]=review(doc,parsed.items)
+    assert.deepEqual(row.item.modelEvidence.fields,fields)
+    const {values}=resolveRow(row)
+    assert.deepEqual([values.effect,values.value],['',''],prose)
+    assert.ok(row.checks?.length,prose)
+  }
+})
+
+test('a relic may end at another item, but a model-truncated continuation still needs review',()=>{
+  const fields=[attr('timing','回合开始时',2),attr('effect','抽1张牌',2),attr('value','1',2)]
+  const relic=entry('relics','灯盏',1,fields,2)
+  for(const [tail,next,expected] of [
+    ['战斗胜利时获得1点能量',[],''],
+    ['\n只能触发一次',[],''],
+    ['### 限制\n只能触发一次',[],''],
+    ...['战斗胜利时抽2张牌','仅限首次','只能触发一次','回合结束时','额外获得三点格挡','并抽1张牌','若手牌为空',
+      '弃一张牌','限首轮','只在夜间生效','Draw two cards','然后弃掉所有手牌','并消耗所有能量','手牌为空时',
+      '随后将手牌移出','消耗所有能量','弃掉所有手牌','并且再抽一张牌','Then exhaust all cards']
+      .map(text=>[text,[entry('relics',text,3)],'']),
+    ['说明：铜镜',[entry('relics','铜镜',3)],''],
+    ['普通遗物\n铜镜',[entry('relics','铜镜',4)],'draw'],
+    ['铜镜',[entry('relics','铜镜',3)],'draw']
+  ]){
+    const doc=document('灯盏\n回合开始时抽1张牌\n'+tail)
+    const [{parsed}]=checkAnswers([doc],{items:[relic,...next]})
+    const [row]=review(doc,parsed.items)
+    const {values}=resolveRow(row)
+    assert.deepEqual([values.effect,values.value],[expected,expected?1:''],tail)
+    if(!expected)assert.ok(row.checks?.length,tail)
+  }
+})
+
+test('a number in the relic name or an unrelated label is not an effect amount',()=>{
+  for(const [name,tail,line] of [['3','',1],['铜镜','\n时机：3',4]]){
+    const doc=document(name+'\n触发时机：拾取时\n效果：格挡'+tail)
+    const fields=[attr('timing','拾取时',2),attr('effect','格挡',3),attr('value','3',line)]
+    const [{parsed}]=checkAnswers([doc],{items:[entry('relics',name,1,fields,tail?4:3)]})
+    const [row]=review(doc,parsed.items)
+    assert.equal(resolveRow(row).values.effect,'')
+  }
+})
+
+test('named relic fields keep their exact aliases without taking a second action as metadata',()=>{
+  const fields=[attr('timing','拾取时',2),attr('effect','格挡',3),attr('value','3',4)]
+  for(const extra of ['', '\n战斗胜利时抽1张牌']){
+    const doc=document('铜镜\n触发时机：拾取时\n效果：格挡\n数值：3'+extra)
+    const [{parsed}]=checkAnswers([doc],{items:[entry('relics','铜镜',1,fields,extra?5:4)]})
+    const [row]=review(doc,parsed.items)
+    assert.equal(resolveRow(row).values.effect,extra?'':'block')
+  }
 })
 
 test('complex effect prose cannot borrow an old preset effect or turn a condition into a fixed number',()=>{

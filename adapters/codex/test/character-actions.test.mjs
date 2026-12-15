@@ -18,7 +18,7 @@ export function render(state){
 }`
 const here=fileURLToPath(new URL('..',import.meta.url))
 const bundle=await build({stdin:{contents:entry,resolveDir:here,loader:'js'},bundle:true,write:false,format:'esm',platform:'node',logLevel:'error',external:['react','react-dom'],
-  plugins:[{name:'bridge',setup(b){b.onResolve({filter:/client-bridge\.mjs$/},()=>({path:'bridge',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},()=>({contents:"import {createElement} from 'react';export const studioElement=createElement",loader:'js',resolveDir:here}))}}]})
+  plugins:[{name:'bridge',setup(b){b.onResolve({filter:/client-bridge\.mjs$/},()=>({path:'bridge',namespace:'stub'}));b.onLoad({filter:/.*/,namespace:'stub'},()=>({contents:"import {createElement} from 'react';export const studioElement=createElement;export const app={openLink(){throw Error('Unexpected desktop navigation')}}",loader:'js',resolveDir:here}))}}]})
 const {render}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text.replace(/from ['"]react(-dom(?:\/server)?)?['"]/g,(m,s)=>"from '"+import.meta.resolve('react'+(s||''))+"'")).toString('base64'))
 const buttons=html=>[...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(m=>m[1].replace(/<[^>]+>/g,'').trim()).filter(Boolean)
 const hero=(uid,className)=>({uid,className,title:className,maxHp:80,startingGold:99,cardPool:className+'CardPool',relicPool:className+'RelicPool',potionPool:className+'PotionPool'})

@@ -17,5 +17,16 @@ export async function readConfig({ env = process.env, argv = process.argv.slice(
   if (!Array.isArray(excludedRoots) || excludedRoots.some(value => typeof value !== 'string' || !path.isAbsolute(value))) throw new Error('STUDIO_EXCLUDED_ROOTS must be a JSON array of absolute paths.')
   const recognitionArea=env.STUDIO_RECOGNITION_AREA
   const implementationArea=env.STUDIO_IMPLEMENTATION_AREA
-  return { workspace, data, excludedRoots, ...(recognitionArea?{recognitionArea}:{}), ...(implementationArea?{implementationArea}:{}) }
+  function pin(id,folder,name){
+    if(id===undefined)return
+    if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)||
+      !folder||!path.isAbsolute(folder)||path.basename(folder)!==name)
+      throw Error('请核对'+name+'的桌面项目 ID 与绝对路径。')
+    return id.toLowerCase()
+  }
+  const recognitionProjectId=pin(env.STUDIO_RECOGNITION_PROJECT_ID,recognitionArea,'识别区')
+  const implementationProjectId=pin(env.STUDIO_IMPLEMENTATION_PROJECT_ID,implementationArea,'实现区')
+  if(recognitionProjectId&&recognitionProjectId===implementationProjectId)throw Error('识别区和实现区的项目 ID 重复。')
+  return { workspace, data, excludedRoots, ...(recognitionArea?{recognitionArea}:{}), ...(implementationArea?{implementationArea}:{}),
+    ...(recognitionProjectId?{recognitionProjectId}:{}),...(implementationProjectId?{implementationProjectId}:{}) }
 }

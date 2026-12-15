@@ -7,6 +7,10 @@ export async function run({frame,page,nav,shot,fixture}){
   const file=path.join(f.root,'Scripts/Scout.cs')
   const src='public class Scout : CustomCardModel {\n  public Scout() : base(1, CardType.Attack, CardRarity.Common, TargetType.AnyEnemy) {}\n  protected override IEnumerable<DynamicVar> CanonicalVars => [new DamageVar(6, ValueProp.Move)];\n  protected override void OnUpgrade(){ DynamicVars.Damage.UpgradeValueBy(3); }\n  private int UniqueFormula(int n) => n * 3;\n}'
   await writeFile(file,src)
+  const content='斥候\n打出时，造成6点伤害。'
+  await f.call('project-design-save',{kind:'design',name:'workspace',value:{version:1,
+    docs:[{id:'d',title:'斥候',category:'设计',content}],
+    items:[{id:'scout',name:'斥候',kind:'cards',docId:'d',excerpt:content,line:1,files:['Scripts/Scout.cs']}]}})
   await f.call('scan')
   const read=()=>readFile(file,'utf8')
   await page.setViewportSize({width:1650,height:1100})
@@ -40,6 +44,7 @@ export async function run({frame,page,nav,shot,fixture}){
   await btn('确认写回可直接修改项').waitFor()
   assert.equal(await read(),src)
   const review=await editor.locator('.cr-plan').innerText()
+  await btn('查看联动预览').waitFor()
   assert.match(review,/可直接写回 · 1 项/)
   assert.match(review,/需手动合并 · 3 项/)
   assert.match(review,/ScoutRenamed/)
@@ -66,5 +71,11 @@ export async function run({frame,page,nav,shot,fixture}){
   await btn('编辑卡牌').waitFor()
   assert.equal(await resume.count(),0)
   assert.equal((await f.call('state')).drafts.cards.length,0)
+  assert.equal(await read(),src)
+  await btn('编辑卡牌').click()
+  await field('Damage').fill('7')
+  await btn('预览本卡修改').click()
+  await btn('查看联动预览').click()
+  await frame.locator('.batch-panel').getByText(/斥候 · 卡牌/).waitFor()
   assert.equal(await read(),src)
 }

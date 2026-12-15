@@ -9,7 +9,7 @@ export async function verifyEntrypoints(client, version) {
   const sidebar = 'open_creation_studio_v' + version.replace(/[.-]/g, '_')
   const uri = `ui://dsh-mod-studio/v${version}/panel.html`
   const names = tools.map(tool => tool.name).sort()
-  assert.deepEqual(names, ['creation_studio_action', 'creation_studio_image', 'mod_studio', 'mod_studio_write', thread, sidebar])
+  assert.deepEqual(names, ['creation_studio_action', 'creation_studio_ai_task', 'creation_studio_image', 'mod_studio', 'mod_studio_write', thread, sidebar])
   for (const [type, name] of [['thread', thread], ['global', sidebar]]) {
     const entries = tools.filter(tool => tool._meta?.['openai/ui']?.entrypoints?.some(entry => entry.type === type))
     assert.deepEqual(entries.map(tool => tool.name), [name])

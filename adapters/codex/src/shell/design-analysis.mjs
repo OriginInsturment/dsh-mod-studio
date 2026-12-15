@@ -1,5 +1,6 @@
 import {useState,useEffect,useRef} from 'react'
 import {StudioConsole} from './studio-console.mjs'
+import {TestWorkflow} from './test-workflow.mjs'
 import {issueContext,serialize,codePath,checkIssues,imagesOf} from './design-model.mjs'
 import {h,el,box,space,clickable,row,hint,btn,input,check,stamp,record,request,uid} from './design-ui.mjs'
 
@@ -176,6 +177,8 @@ export function Analysis({ctx,w,result,notify,tools,loading}){
   return h('section',{className:'wf-analysis'},
     box('ai-subnav',h('div',{className:'dd-seg small',role:'group','aria-label':'AI 分析子页面'},
       ...['问题分析','控制台'].map((name,index)=>h('button',{key:name,type:'button',className:'dd-seg-item'+(consoleOpen===!!index?' on':''),'aria-pressed':consoleOpen===!!index,onClick:()=>toggle(!!index)},h('b',null,name)))),
+      !consoleOpen&&ctx.desktopAI&&h(TestWorkflow,{ctx,seed:{title:issue.title,steps:issue.steps,actual:issue.actual,
+        expected:issue.expected||'',related:issue.related||'',log:issue.log||'',attachments:issue.attachments||[]}}),
       !consoleOpen&&tools),
     consoleOpen?h(StudioConsole,{ctx,key:root}):!w?loading&&hint('正在读取工程记录…'):box('ag',
     h('div',null,box('dd-issues-head',h('b',null,'问题'),space(),btn('记录问题',()=>openIssue(blank(version)),true,busy)),

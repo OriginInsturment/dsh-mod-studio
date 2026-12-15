@@ -78,6 +78,74 @@ test('release records and version changes validate identity, revision and paths'
   current.project.modJsonFile='../outside.json'
   await assert.rejects(call('release-version',{confirm:true,revision:result.revision,version:'0.3.0'}))
 })
+test('正式登记锁定实际文件内容，拒绝伪造通过、调试残留与过期清单，草稿不受限',async t=>{
+  const {root,call,current}=await fixture(t)
+  const {revision}=await call('release-status')
+  const folder='dist',entry={version:'0.1.0',status:'已发布'}
+  const args={revision,confirm:true,folder}
+  const check=async()=> (await call('release-check',args)).releaseCheck
+  const save=releaseDigest=>call('release-save',{...args,entry,releaseDigest,nativeDsh:true,verified:true})
+  assert.equal((await check()).allowed,false)
+  await assert.rejects(save('fake'))
+  await mkdir(join(root,folder))
+  const file=name=>join(root,folder,name)
+  await writeFile(file('Example.json'),JSON.stringify({id:'Example',version:'0.1.0',has_dll:true,has_pck:false}))
+  await writeFile(file('Example.dll'),'build-1')
+  const first=await check()
+  assert.equal(first.allowed,true,first.reason)
+  await writeFile(file('Example.dll'),'build-2')
+  await assert.rejects(save(first.digest),/已变化/)
+  const next=await check()
+  current.activeTargets=[join(root,folder)]
+  await assert.rejects(save(next.digest),/部署/)
+  current.activeTargets=[]
+  await writeFile(file('TestTools.dll'),'debug')
+  await assert.rejects(save(next.digest),/调试/)
+  await rm(file('TestTools.dll'))
+  await save(next.digest)
+  const latest=await call('release-status')
+  assert.equal(latest.entries[0].releaseCheck.digest,next.digest)
+})
+
+test('宿主禁止通用追加发布记录和无根清单的工坊准备，保留开发记录',async t=>{
+  const {host,project,home}=await workflowFixture()
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const call=async(action,body={})=>(await host.dispatch(action,{projectRoot:project,...body})).body
+  const append=name=>call('project-record-append',{kind:'records',name,entry:{status:'已发布',version:'0.1.0'}})
+  assert.match((await append('releases')).error.message,/核对正式包/)
+  assert.ok((await append('resolved-issues')).ok)
+  await rm(join(project,'ExampleMod.json'))
+  await host.agent({action:'open',project})
+  assert.match((await call('studio-workshop-prepare',{nativeDsh:true})).error.message,/工程清单/)
+  await assert.rejects(readFile(join(project,'.modstudio','records','releases.json')),{code:'ENOENT'})
+})
+
+test('工坊从宿主准备独立快照，工程根清单外部变化后旧回执作废',async t=>{
+  const {host,project,home}=await workflowFixture()
+  t.after(()=>rm(home,{recursive:true,force:true}))
+  const manifest={id:'ExampleMod',version:'1.0.0',name:'Example',has_dll:true,has_pck:false}
+  const rootJson=join(project,'ExampleMod.json'),previewFile=join(project,'preview.png')
+  const contentDir=join(project,'dist'),game=join(home,'mock-game')
+  await mkdir(game)
+  await writeFile(join(game,'release_info.json'),'{}')
+  const cs=join(project,'ExampleMod.csproj')
+  await writeFile(cs,(await readFile(cs,'utf8')).replace('</PropertyGroup>','<Sts2Dir>'+game+'</Sts2Dir></PropertyGroup>'))
+  await writeFile(rootJson,JSON.stringify(manifest))
+  await mkdir(contentDir)
+  await writeFile(join(contentDir,'ExampleMod.json'),JSON.stringify(manifest))
+  await writeFile(join(contentDir,'ExampleMod.dll'),'release')
+  await writeFile(previewFile,'preview')
+  await host.agent({action:'open',project})
+  const call=async(action,args)=>(await host.dispatch('studio-workshop-'+action,{projectRoot:project,...args})).body
+  const r=await call('prepare',{contentDir,previewFile})
+  assert.ok(r.ok,r.error?.message)
+  assert.equal(await readFile(join(r.uploadFolder,'ExampleMod.dll'),'utf8'),'release')
+  await writeFile(rootJson,JSON.stringify({...manifest,version:'2.0.0'}))
+  const failed=await call('publish',{confirm:true,preparationId:r.preparationId,vdf:r.vdf})
+  assert.equal(failed.ok,false)
+  assert.match(failed.error.message,/清单|重新/)
+})
+
 test('nested repository requires a fresh explicit choice',async t=>{
   const {root,call,current}=await fixture(t)
   const child=join(root,'child')

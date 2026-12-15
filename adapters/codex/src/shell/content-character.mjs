@@ -6,6 +6,7 @@ import {characterDesign,characterFiles,characterLanguages} from './character-lin
 import {workspace} from './design-model.mjs'
 import {ProtoPage,PI} from './prototype.mjs'
 import {PendingEntries} from './review-pending.mjs'
+import {newPresetNamer} from './class-suggestions.mjs'
 import {EntryActions,entryRef} from './entry-actions.mjs'
 import {EntryEditor,entryCall} from './entry-editor.mjs'
 import {RolePage,RoleSource,roleSection} from './role-page.mjs'
@@ -178,6 +179,7 @@ export async function saveCharacterDraft(ctx,hero,submitted,copy,creation){
 export function CharacterPage({ctx,hero,copy,close,source=!hero.uid,creation}){
  const fresh=!!(creation||copy),base=ctx.state.project.library==='base'
  const [draft,set]=useState(()=>copy?characterCopy(ctx,hero,source):hero)
+ const [suggestName]=useState(()=>newPresetNamer(fresh?'new':'edit'))
  const value=fresh?withNewPools(ctx,draft):draft
  const [reading,wait]=useState(copy&&source)
  const [busy,lock]=useState(false),[error,warn]=useState('')
@@ -203,7 +205,7 @@ export function CharacterPage({ctx,hero,copy,close,source=!hero.uid,creation}){
      const before=ctx.contentTools.derivedPools(className),after=ctx.contentTools.derivedPools(v)
      for(const key of pools)if(!value[key]||value[key]===before[key])next[key]=after[key]
    }
-   set(next)
+   set(suggestName(ctx,value,next))
  }
  const edit=(k,label,numeric=false)=>field(label,fresh&&base&&['relicPool','potionPool'].includes(k)?
    select(label,value[k],poolOptions(ctx.state.project,k),v=>change(k,v)):
@@ -263,8 +265,9 @@ function Starters({ctx,hero,rows,kind,editable}){
            h('button',{type:'button',disabled:count<=1,onClick:()=>update(draft.uid,count-1),'aria-label':'减少'+name},'−'),
            h('span',null,count),h('button',{type:'button',onClick:()=>update(draft.uid,count+1),'aria-label':'增加'+name},'＋')),
            action('移除',()=>update(draft.uid,0),'',{'aria-label':'移除'+name})))
-     }),editable&&options.length>0&&h('div',{className:'dk'},h('select',{className:'btn sm',value:'','aria-label':'从角色池添加',onChange:e=>{if(e.target.value)update(e.target.value,1)}},
-       h('option',{value:''},cards?'＋ 从角色卡池添加':'＋ 从角色遗物池添加'),options.map(x=>h('option',{key:x.uid,value:x.uid},x.title||x.className))))))
+     }),editable&&options.length>0&&h('div',{className:'dk'},h('select',{className:'btn sm',value:'','aria-label':'从角色池添加',onChange:e=>{const item=options.find(x=>x.uid===e.target.value);if(item)update(item.uid,quantity(item))}},
+       h('option',{value:''},cards?'＋ 从角色卡池添加':'＋ 从角色遗物池添加'),options.map(x=>h('option',{key:x.uid,value:x.uid},(x.title||x.className)+(quantity(x)>1?' ×'+quantity(x):'')))))))
+ function quantity(x){return cards&&Number.isSafeInteger(x.starterCount)&&x.starterCount>0?x.starterCount:1}
 }
 function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreate,expanded,setExpanded,openDelete}){
  const {hero,code,draft,stats,pools,differences}=view

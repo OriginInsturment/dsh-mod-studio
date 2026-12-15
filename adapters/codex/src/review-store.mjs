@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto'
-import {open,mkdir,unlink,lstat} from 'node:fs/promises'
+import {open,mkdir,unlink,lstat,readFile} from 'node:fs/promises'
 import path from 'node:path'
 import {readRecord,writeRecord,recordFile} from './project-data.mjs'
 import {workspace} from './shell/design-model.mjs'
@@ -43,12 +43,21 @@ export async function withWorkspaceLock(root,operation){
   try{handle=await open(lock,'wx')}
   catch(e){
     if(e.code!=='EEXIST')throw e
-    const info=await lstat(lock)
-    if(!info.isFile()||info.nlink!==1||Date.now()-info.mtimeMs<120000)stale('设计记录正在保存，请稍后重试。')
+    const busy=()=>stale('设计记录正在保存，请稍后重试。')
+    const info=await lstat(lock,{bigint:true})
+    if(!info.isFile()||info.nlink!==1n||info.size>64n)busy()
+    const pid=Number(await readFile(lock,'utf8'))
+    if(Number.isSafeInteger(pid)&&pid>0){
+      let live=true
+      try{process.kill(pid,0)}catch(err){live=err.code!=='ESRCH'}
+      if(live)busy()
+    }else if(Date.now()-Number(info.mtimeMs)<120000)busy()
+    const current=await lstat(lock,{bigint:true})
+    if(current.ino!==info.ino||current.mtimeNs!==info.mtimeNs||current.birthtimeNs!==info.birthtimeNs)busy()
     await unlink(lock)
     handle=await open(lock,'wx')
   }
-  try{return await operation()}
+  try{await handle.writeFile(String(process.pid));return await operation()}
   finally{await handle.close();await unlink(lock)}
 }
 
@@ -59,9 +68,9 @@ function compatible(raw,normalized){
   return Object.entries(raw).every(([key,value])=>Object.hasOwn(normalized,key)&&compatible(value,normalized[key]))
 }
 
-function environment(state,edits){
+function environment(state,edits,checkSource=true){
   return hash([state.project.modId,state.project.library,state.manifest,
-    state.scan.items.map(i=>[i.file,i.className]),edits.map(e=>[e.id,e.rev])])
+    state.scan.items.map(i=>checkSource?[i.file,i.className,i.sourceDigest]:[i.file,i.className]),edits.map(e=>[e.id,e.rev])])
 }
 
 export function reviewStore({local,engine,checkpoint,invoke,buffers}){
@@ -88,7 +97,7 @@ export function reviewStore({local,engine,checkpoint,invoke,buffers}){
     const {checksum,...intent}=job
     const {journal,...prior}=ledger
     if(checksum!==hash(intent)||!job.id||job.project!==current.project.modId||job.previous!==hash(prior)||
-       job.next?.journal||!job.drafts||!job.workspace)stale('导入记录不完整，请核对工程文件。')
+       job.next?.journal||!job.drafts||!job.workspace&&!(job.fieldsOnly&&job.workspace===null&&job.beforeWorkspace===hash(null)))stale('导入记录不完整，请核对工程文件。')
     validLedger(job.next,root)
     workspace(job.workspace)
     const check=(value,before,after)=>{
@@ -104,7 +113,7 @@ export function reviewStore({local,engine,checkpoint,invoke,buffers}){
     if(saveDrafts){
       if(hash([raw])!==job.original)stale('预设原文件已更改，未补写。')
       const fresh=await invoke('scan',{projectRoot:root})
-      if(fresh.root!==root||environment(fresh,await buffers.read(root))!==job.environment)
+      if(fresh.root!==root||environment(fresh,await buffers.read(root),job.checkSource===true)!==job.environment)
         stale('工程代码或未保存的表单发生变化，未补写预设。')
       await invoke('save-drafts',{projectRoot:root,drafts:job.drafts})
       await checkpoint?.('drafts')
@@ -121,7 +130,7 @@ export function reviewStore({local,engine,checkpoint,invoke,buffers}){
     return {...state,reviewEpoch:job.next.epoch,workspace:job.workspace,revision:revision(root,job.workspace),report:job.next.history[0],
       pending:job.next.pending,history:job.next.history,uid:job.uid}
   }
-  async function commit(current,ledger,{drafts,design,next,uid}){
+  async function commit(current,ledger,{drafts,design,next,uid,fieldsOnly=false}){
     const {root}=current
     const raw=await store.drafts(root)
     const before=await readDrafts(current,{value:raw})
@@ -134,7 +143,8 @@ export function reviewStore({local,engine,checkpoint,invoke,buffers}){
     workspace(design)
     validLedger(next,root)
     if(hash(before)!==hash(after))next.epoch=randomUUID()
-    const intent={id:randomUUID(),project:current.project.modId,previous:hash(ledger),beforeDrafts:hash(before),
+    if(fieldsOnly&&(hash(after)!==hash(drafts)||hash(design)!==hash(beforeWorkspace)))stale('预设规范化将改动其他内容，请先核对。')
+    const intent={id:randomUUID(),project:current.project.modId,previous:hash(ledger),beforeDrafts:hash(before),fieldsOnly,checkSource:true,
       original:hash([raw]),environment:environment(current,current.buffers),
       beforeWorkspace:hash(beforeWorkspace),drafts:after,workspace:design,next,uid}
     // One private atomic rename prepares the intent; replacing it with next

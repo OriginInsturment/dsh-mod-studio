@@ -169,7 +169,7 @@ export async function run({frame,page,nav,shot,fixture}){
   const {batch}=await design.call('review-inspect',{local:true,docIds,designDigest:await designDigest(await read(design.call),docIds)})
   assert.equal(batch.source,'local')
   await button('刷新批次').click()
-  await button(/^提取复核 · 2$/).click()
+  await button(/^提取复核 · 2 项 · 待处理 2$/).click()
   await frame.locator('.er-footer').getByText('已选 1 项',{exact:true}).waitFor()
   assert.equal(await frame.getByLabel('提取批次').inputValue(),batch.id)
   await button('确认写入内容页').waitFor()

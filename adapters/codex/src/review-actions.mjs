@@ -1,18 +1,21 @@
 import {randomUUID} from 'node:crypto'
+import {writtenFields} from './proposal-transaction.mjs'
 import {backgroundRecognition} from './background-recognition.mjs'
 import {recognitionIndex} from './recognition-cache.mjs'
 import {parseDesignText} from '../../../design.js'
 import {instantItems} from './shell/instant-items.mjs'
 import {workspace,designDigest,assertCurrent,selectedDesignDocs,fromRules,safeResult} from './shell/design-model.mjs'
 import {reviewRows,resolveRow,resolvePending} from './shell/review-model.mjs'
+import {inspectCode} from './field-sources.mjs'
 import {readRecord} from './project-data.mjs'
 import {hash,stale,revision,ledgerFor,reviewStore,readWorkspace,withWorkspaceLock} from './review-store.mjs'
+import {rememberReviewUndo,undoPreview,applyReviewUndo} from './review-undo.mjs'
 
 const plain=value=>!!value&&typeof value==='object'&&!Array.isArray(value)
 const nonEmpty=value=>typeof value==='string'&&!!value.trim()
 const lower=value=>String(value||'').trim().toLowerCase()
 const bucket=kind=>kind==='character'?'characters':kind
-const reviewed=(ledger,batchId,id)=>ledger.processed.find(p=>p.batchId===batchId&&p.id===id)
+const reviewed=(ledger,batchId,id)=>ledger.processed.find(p=>p.batchId===batchId&&(p.id===id||p.mergedIds?.includes(id)))
 const scopeOf=r=>['ai','local','model'].includes(r.source)&&r.scope==='selected'?{scope:'selected'}:{}
 
 function rules(docs){
@@ -122,6 +125,28 @@ function comparisonBatch(index,batch){
   if(new Set(items.map(i=>i.id)).size!==items.length)stale('识别条目编号重复，请重新识别。')
   return {...batch,items,origins,docIds}
 }
+// Scan values may contain parser defaults. Only offer a code choice after
+// validating the corresponding literal, both on preview and on confirmation.
+async function reviewCode(ctx,targets){
+  const out=new Map(),uids=new Set(Object.values(targets))
+  const key=({docId,kind,name})=>JSON.stringify([docId,kind,name])
+  const expected=new Set(ctx.batch.items.map(key))
+  for(const binding of ctx.ledger.bindings)if(expected.has(key(binding)))uids.add(binding.uid)
+  if(!uids.size)return out
+  const classes=Map.groupBy(ctx.scan.items,item=>lower(item.className))
+  for(const kind of new Set(ctx.batch.items.map(item=>item.kind))){
+    const list=ctx.drafts[bucket(kind)]
+    if(!Array.isArray(list))continue
+    for(const preset of list){
+      const files=classes.get(lower(preset.className))
+      if(!preset.uid||!uids.has(preset.uid)||!files)continue
+      const disk=await inspectCode(ctx,kind,preset)
+      const digest=hash(files.map(item=>[item.file,item.sourceDigest]))
+      out.set(preset.uid,{...disk,digest})
+    }
+  }
+  return out
+}
 function visibleRows(ctx){
   const rows=reviewRows({...ctx,batch:ctx.comparison})
   if(ctx.batch===ctx.comparison)return rows
@@ -133,10 +158,12 @@ function validateDecisions(decisions,preview){
     throw Error('请确认不重复的复核条目。')
   for(const d of decisions){
     const record=preview.entries.get(d?.id)
-    if(!record||!plain(d)||Object.keys(d).some(k=>!['id','targetUid','mode','choices'].includes(k))||
+    if(!record||!plain(d)||Object.keys(d).some(k=>!['id','targetUid','mode','choices','ancient','poolConfirmed'].includes(k))||
+       (Object.hasOwn(d,'poolConfirmed')&&(!record.poolCandidate||d.poolConfirmed!==true))||
+       (Object.hasOwn(d,'ancient')&&(!record.upgradeKey||d.ancient!==true))||
        (d.targetUid!=null&&record.targetUid!==d.targetUid)||!['old','new','auto'].includes(d.mode??'auto')||
        (d.choices!==undefined&&(!plain(d.choices)||Object.entries(d.choices).some(([key,value])=>
-         !record.keys.includes(key)||!['old','new'].includes(value)))))
+         !record.keys.includes(key)||!['old','new'].includes(value)&&!(value==='code'&&record.codeKeys.includes(key))))))
       throw Error('复核决定无效。请仅选择该条目的已有属性。')
   }
 }
@@ -145,6 +172,7 @@ function signature(row,ctx){
   const uid=row.targetUid
   const existing=ctx.drafts[bucket(row.kind)]?.find(p=>p.uid===uid)
   return hash([ctx.batch.origins?.[row.id],ctx.batch.source==='model'&&[row.item,row.sources,row.sourceId],row.status,row.designId,uid,row.className,existing,
+    row.codeSource,row.relations,row.upgradeKey,row.mergedIds,row.poolCandidate,row.poolKey,row.fields.map(f=>[f.key,f.base,f.code,f.uncertain,f.defaultChoice]),
     ctx.ledger.pending.find(p=>p.id===uid),ctx.ledger.bindings.find(b=>b.designId===row.designId),
     ctx.workspace.items.find(i=>i.id===row.designId),ctx.buffers.filter(b=>uid&&b.value?.uid===uid)])
 }
@@ -158,12 +186,47 @@ function putPreset(drafts,kind,preset,uid,update){
 }
 const ids=value=>Array.isArray(value)?value.filter(nonEmpty):[]
 const relationKinds={mechanisms:'mechanism',rules:'monsterRule',appliesTo:'monster'}
+function saveInsights(w,existing,item,batch){
+  if(batch.source!=='model'||item.modelEvidence?.insightVersion!==1||!item.insights?.length)return
+  // The whole document can contribute to one interpretation. Freeze only
+  // the cited physical lines, never an entire unrelated range of text.
+  const [doc,...others]=w.docs.filter(d=>d.id===item.docId)
+  if(!doc||others.length)stale()
+  const lines=doc.content.split(/\r?\n/)
+  const cited=new Set(item.insights.flatMap(x=>x.lines))
+  const sources=[...cited].sort((a,b)=>a-b).map(line=>({line,text:lines[line-1]}))
+  if(!sources.length||sources.some(s=>!s.text?.trim()))stale('设计结论的引用已失效，请重新核对。')
+  existing.insights=structuredClone(item.insights)
+  existing.insightSources=sources
+}
+function saveBehaviors(w,existing,item,batch){
+  saveInsights(w,existing,item,batch)
+  if(batch.source==='model'&&item.modelEvidence&&Array.isArray(item.behaviors)){
+    existing.behaviors=structuredClone(item.behaviors)
+    if(item.kind==='events'&&item.modelEvidence.linkedEvent&&Array.isArray(item.behaviorSegments))
+      existing.behaviorSegments=structuredClone(item.behaviorSegments)
+    else delete existing.behaviorSegments
+    return
+  }
+  // Quick recognition omits behavior evidence. Preserve the checked deep
+  // result while its original lines, including later event stages, still match.
+  const lines=existing.behaviorSegments&&w.docs.find(d=>d.id===item.docId)?.content.split(/\r?\n/)
+  if(existing.excerpt!==item.excerpt||existing.line!==item.line||
+    lines&&(!Array.isArray(existing.behaviorSegments)||existing.behaviorSegments.some(s=>lines[s?.line-1]!==s?.text))){
+    delete existing.behaviors
+    delete existing.behaviorSegments
+  }
+  if(existing.insights?.length&&!existing.behaviors)existing.behaviors=[]
+}
 function saveDesignItem(w,next,row,batch){
   const {item,designId}=row
   const existing=w.items.find(i=>i.id===designId)
   // Candidates may contain host-specific UIDs. Only project metadata and
   // confirmed stable relationships belong in the shared design index.
   const record={id:designId}
+  if(row.relations)record.recognitionRelations=structuredClone(row.relations)
+  else if(existing&&batch.source==='model')delete existing.recognitionRelations
+  saveBehaviors(w,existing||record,item,batch)
   for(const key of ['kind','name','docId','excerpt','line','status','subtype','generated','details','aliases','alias','className'])
     if(Object.hasOwn(item,key))record[key]=item[key]
   const refs={mechanisms:ids(item.mechanisms),rules:ids(item.rules)}
@@ -212,34 +275,82 @@ function connect(w,next,batch){
 function accept(ctx,next,drafts,w,row,decision,result){
   const {id,kind,designId,item,name}=row
   const {action,preset,values,missing}=result
+  if(Object.hasOwn(result,'relations'))row={...row,relations:result.relations}
   const prior=next.bindings.find(b=>b.designId===designId)
+  const origin=ctx.batch.origins?.[id]
+  const processed={id,designId,batchId:origin?.batchId||ctx.batch.id,action}
+  if(row.mergedIds?.length){
+    for(const merged of row.mergedIds){
+      const peer=ctx.batch.items.find(x=>x.id===merged)
+      if(!peer||peer.docId!==item.docId||peer.kind!==kind||peer.name!==name||
+        (ctx.batch.origins?.[merged]?.batchId||ctx.batch.id)!==processed.batchId||reviewed(next,processed.batchId,merged))
+        stale('起始牌来源已变化，请重新核对。')
+    }
+    processed.mergedIds=[...row.mergedIds]
+  }
+  if(action==='evidence'){
+    const existing=w.items.find(i=>i.id===designId)
+    if(!existing||!prior||ctx.batch.source!=='model'||!Array.isArray(item.behaviors)&&item.modelEvidence?.version!==2)stale()
+    saveBehaviors(w,existing,item,ctx.batch)
+    if(row.relations)existing.recognitionRelations=structuredClone(row.relations)
+    else if(item.modelEvidence?.version===2)delete existing.recognitionRelations
+    Object.assign(existing,{line:item.line,excerpt:item.excerpt})
+    // Preserve the original binding sequence for pending completion and
+    // deferred links. This separate review has its own undoable generation.
+    next.processed.push({...processed,seq:origin?.seq??ctx.batch.seq})
+    // No preset UID belongs to this change. Otherwise a later completion
+    // would be merged into this undo record instead of the original import.
+    return {id,kind,name,designId,action,uid:null,pendingId:row.pendingId??null,
+      ...(origin?{origin}:{}),reason:result.reason}
+  }
   const uid=row.targetUid||prior?.uid||(action==='design'?null:randomUUID())
   const pending=next.pending.find(p=>p.id===uid)
   if(action==='pending'){
     const data={id:uid,kind,name,designId,revision:(pending?.revision||0)+1,values,preset:{...preset,uid},missing,item}
+    if(row.relations)data.recognitionRelations=structuredClone(row.relations)
+    else if(pending)delete pending.recognitionRelations
     if(pending)Object.assign(pending,data)
     else next.pending.push(data)
   }else if(action==='update'||action==='create'){
-    if(pending||missing.length)throw Error('待补全内容只能在内容页保存。')
+    if(missing.length)stale('预设仍缺少必填项，请重新核对。')
+    if(pending){
+      if(action!=='create'||!row.directPreset||!row.pending||row.pendingId!==uid||
+         pending.designId!==designId||pending.kind!==kind||prior?.uid!==uid)stale('待补全记录与原绑定不一致。')
+      next.pending=next.pending.filter(p=>p.id!==uid)
+    }
     putPreset(drafts,kind,preset,uid,action==='update')
   }
-  const base={...prior?.base}
-  for(const field of row.fields)if(field.provided)base[field.key]=field.incoming
-  const origin=ctx.batch.origins?.[id]
-  const binding={designId,kind,uid,className:preset?.className||row.className||prior?.className,name,
-    docId:item.docId,base,choices:decision,seq:origin?.seq??ctx.batch.seq}
+  const base={...prior?.base},providedKeys=[],observations={}
+  for(const field of row.fields)if(field.provided){
+    base[field.key]=field.incoming
+    providedKeys.push(field.key)
+    const selected=action==='keep'?field.current:values[field.key]
+    if(Number.isSafeInteger(selected)&&Number.isSafeInteger(field.incoming)){
+      observations[field.key]={value:selected,doc:field.incoming,code:field.code,file:row.codeSource?.file}
+    }
+  }
+  const binding={designId,kind,uid,className:action==='design'&&row.poolCandidate?'':preset?.className||row.className||prior?.className,name,
+    docId:item.docId,base,providedKeys,observations,choices:decision,seq:origin?.seq??ctx.batch.seq}
   if(prior)Object.assign(prior,binding)
   else next.bindings.push(binding)
-  next.processed.push({id,designId,batchId:origin?.batchId||ctx.batch.id,action})
-  if(action!=='keep'||!w.items.some(i=>i.id===designId))saveDesignItem(w,next,row,ctx.batch)
-  return {id,kind,name,designId,action,uid,...(origin?{origin}:{}),pendingId:action==='pending'||pending?uid:null,
-    reason:action==='pending'&&!missing.length?'信息已齐，请到内容页补全并保存。':result.reason}
+  next.processed.push(processed)
+  const existing=w.items.find(i=>i.id===designId)
+  if(action!=='keep'||!existing)saveDesignItem(w,next,row,ctx.batch)
+  else{
+    // Adopt the reviewed source location without importing new gameplay or
+    // relationships into an item whose saved form was explicitly retained.
+    saveBehaviors(w,existing,item,{source:'local'})
+    Object.assign(existing,{excerpt:item.excerpt,line:item.line})
+  }
+  return {id,kind,name,designId,action,uid,...(origin?{origin}:{}),pendingId:action==='pending'||pending&&action!=='create'?uid:null,
+    reason:action==='create'?'已保存到内容页。':result.reason}
 }
 function applyDecisions(ctx,decisions,preview){
   const {batch,ledger}=ctx
   const next=structuredClone(ledger),drafts=structuredClone(ctx.drafts),design=structuredClone(ctx.workspace)
   const rows=new Map(visibleRows(ctx).map(row=>[row.id,row]))
   const results=[],used=new Set()
+  const upgrades=new Map()
   for(const d of decisions){
     const row=rows.get(d.id)
     const origin=batch.origins?.[d.id]
@@ -249,6 +360,11 @@ function applyDecisions(ctx,decisions,preview){
          (b.designId===row.designId||b.uid&&b.uid===row.targetUid||b.kind===row.kind&&b.className&&lower(b.className)===lower(row.className)))){
       results.push({...rejected,reason:'目标或复核版本已变化，请刷新后重新对比。'})
       continue
+    }
+    if(row.upgradeKey){
+      if(upgrades.has(row.upgradeKey)&&upgrades.get(row.upgradeKey)!==!!d.ancient)
+        stale('同一对遗物的升级途径不一致，请重新核对。')
+      upgrades.set(row.upgradeKey,!!d.ancient)
     }
     const result=resolveRow(row,d)
     const keys=[row.designId,row.targetUid,row.className&&row.kind+':'+lower(row.className)].filter(Boolean)
@@ -261,7 +377,7 @@ function applyDecisions(ctx,decisions,preview){
   }
   if(batch.source==='model'&&results.some(r=>r.action==='skip'))
     stale('所选来源或目标发生变化，本次均未写入，请刷新后重新复核。')
-  if(results.some(r=>r.action!=='skip'))connect(design,next,batch)
+  if(results.some(r=>r.action!=='skip'&&r.action!=='evidence'))connect(design,next,batch)
   for(const result of results)if(next.links.some(l=>l.batchId===batch.id&&l.from===result.designId))
     result.reason=[result.reason,'存在待关联条目'].filter(Boolean).join('；')
   next.history.unshift({batchId:batch.id,createdAt:new Date().toISOString(),results})
@@ -274,6 +390,13 @@ function progress(ledger,args){
   const patch=args.patch??{}
   if(!plain(patch)||Buffer.byteLength(JSON.stringify(patch))>512*1024)throw Error('补填内容或长度无效。')
   const {values,preset,missing}=resolvePending(entry,patch)
+  if(Object.hasOwn(patch,'className')){
+    const links=ledger.bindings.filter(b=>b.designId===entry.designId)
+    const [link]=links
+    if(links.length===1&&link.uid===entry.id&&link.kind===entry.kind&&link.name===entry.name&&
+      link.docId===entry.item?.docId&&(!link.className||link.className===entry.values.className&&link.className===entry.preset.className))
+      link.className=values.className
+  }
   Object.assign(entry,{values,preset:{...preset,uid:entry.id},missing,revision:entry.revision+1})
   return entry
 }
@@ -300,11 +423,12 @@ function complete(ctx,args){
   return {drafts,next,design:ctx.workspace,uid}
 }
 
-export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,chatRunner,receiptRunner,exportText,serial,verifyProject}){
+export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,chatRunner,recognitionCli,receiptRunner,desktopTasks,exportText,serial,verifyProject}){
   const store=local.review
-  const ai=backgroundRecognition({store,unlocked,aiRunner,chatRunner,receiptRunner,exportText,serial,verifyProject})
+  const ai=backgroundRecognition({store,unlocked,aiRunner,chatRunner,recognitionCli,receiptRunner,desktopTasks,exportText,serial,verifyProject})
   const {commit,finish,readDrafts}=reviewStore({local,engine,checkpoint,invoke,buffers})
   const previews=new Map()
+  const undoPlans=new Map()
   async function unlocked(root){
     const ledger=await ledgerFor(store,root)
     if(ledger.journal)stale('上次导入中断，请先到提取复核页恢复。')
@@ -345,6 +469,7 @@ export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,c
     const {action}=args
     if(action==='review-ai-read')return ai.read(current,args)
     if(action==='review-ai-cancel')return ai.cancel(current,args)
+    if(action==='review-ai-pause'||action==='review-ai-resume')return ai.control(current,args)
     const ledger=await ledgerFor(store,root)
     if(action==='review-recognition')return recognition(root,ledger,args)
     const value=await readWorkspace(root)
@@ -357,10 +482,28 @@ export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,c
         outlines,pageBatches:summaries(pages,ledger),recognitionStates:ledger.journal?[]:index.recognitionStates,
         revision:revision(root,value),recovery:!!ledger.journal}
     }
-    if(['review-complete','review-apply','review-recover'].includes(action)&&args.confirm!==true)
+    if(['review-complete','review-apply','review-recover','review-undo-apply'].includes(action)&&args.confirm!==true)
       throw Error('请先确认本次操作。')
     if(action==='review-recover')return finish(current,ledger)
     if(ledger.journal)stale('请先恢复上次中断的导入。')
+    if(action==='review-undo-plan'||action==='review-undo-apply'){
+      if(args.modId!==undefined&&args.modId!==current.project.modId)stale('工程身份已变化，请重新打开。')
+      if(!value)stale('未找到原设计文档。')
+      const fresh=await invoke('scan',{projectRoot:root})
+      if(fresh.root!==root||fresh.project.modId!==current.project.modId)stale('工程已变化，未撤回。')
+      await readDrafts(fresh)
+      const ctx={...fresh,workspace:w,ledger,buffers:await buffers.read(root),scan:{...fresh.scan,manifest:fresh.manifest}}
+      if(action==='review-undo-plan'){
+        const {projection,...preview}=undoPreview(ctx,args),token=randomUUID()
+        if(undoPlans.size>=100)undoPlans.delete(undoPlans.keys().next().value)
+        undoPlans.set(token,{...preview,ids:structuredClone(args.ids),root,modId:current.project.modId,expires:Date.now()+600000})
+        return {token,batchId:preview.batchId,rows:preview.rows}
+      }
+      const preview=undoPlans.get(args.token)
+      if(!preview||preview.root!==root||preview.modId!==current.project.modId||preview.expires<Date.now())stale('撤回预览已失效，请重新核对。')
+      undoPlans.delete(args.token)
+      return commit(ctx,ledger,applyReviewUndo(ctx,preview))
+    }
     if(action==='review-progress'){
       const entry=progress(ledger,args)
       await store.save(root,ledger)
@@ -400,8 +543,9 @@ export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,c
     const fresh=await invoke('scan',{projectRoot:root})
     if(root!==fresh.root||fresh.project.modId!==current.project.modId)stale('工程身份已变更，请重新打开。')
     await readDrafts(fresh)
-    const ctx={...fresh,workspace:w,ledger,buffers:await buffers.read(root),scan:{...fresh.scan,manifest:fresh.manifest}}
-    if(action==='review-complete')return commit(ctx,ledger,complete(ctx,args))
+    const ctx={...fresh,workspace:w,ledger,buffers:await buffers.read(root),scan:{...fresh.scan,manifest:fresh.manifest},
+      written:await writtenFields({root,modId:current.project.modId},local.implementationGroups)}
+    if(action==='review-complete')return commit(ctx,ledger,rememberReviewUndo(ctx,complete(ctx,args)))
     const index=recognitionIndex(ledger,current.project.modId,w)
     const batch=(await listBatches(root,ledger,current.project.modId,index)).find(b=>b.id===batchId)
       ??reviewPages(index,ledger).pages.find(b=>b.id===batchId)
@@ -420,6 +564,7 @@ export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,c
         throw Error('来源选择无效。')
       if(!plain(ctx.targets)||Object.entries(ctx.targets).some(([id,uid])=>!nonEmpty(uid)||!batch.items.some(i=>i.id===id)))
         throw Error('目标选择无效。')
+      ctx.codeByUid=await reviewCode(ctx,ctx.targets)
       const rows=visibleRows(ctx)
       // Another panel can start a newer request after we received the
       // result, while this panel is still preparing the item preview.
@@ -432,18 +577,20 @@ export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,c
       const token=randomUUID()
       if(previews.size>=100)previews.delete(previews.keys().next().value)
       previews.set(token,{root,modId:ctx.project.modId,batchId,targets:structuredClone(ctx.targets),sources:[...ctx.sources],
-        entries:new Map(rows.map(row=>[row.id,{signature:signature(row,ctx),keys:row.fields.map(f=>f.key),targetUid:row.targetUid}]))})
+          entries:new Map(rows.map(row=>[row.id,{signature:signature(row,ctx),upgradeKey:row.upgradeKey,poolCandidate:row.poolCandidate,keys:row.fields.map(f=>f.key),
+          codeKeys:row.fields.filter(f=>f.provided&&f.code!==undefined).map(f=>f.key),targetUid:row.targetUid}]))})
       return {batch,token,rows,history:ledger.history}
     }
     if(action!=='review-apply')throw Error('未知复核操作。')
     ctx.targets=preview.targets
     ctx.sources=preview.sources
+    ctx.codeByUid=await reviewCode(ctx,ctx.targets)
     const change=applyDecisions(ctx,args.decisions,preview)
     previews.delete(args.token)
-    return commit(ctx,ledger,change)
+    return commit(ctx,ledger,rememberReviewUndo(ctx,change))
   }
   return {
-    unlocked,receive,readDrafts,reset:projectPath=>{previews.clear();return ai.reset(projectPath)},
+    unlocked,receive,readDrafts,commit,reset:projectPath=>{previews.clear();undoPlans.clear();return ai.reset(projectPath)},
     async checkSave(current,args){
       const ledger=await unlocked(current.root)
       if(ledger.epoch&&args.reviewEpoch!==ledger.epoch)stale('其他窗口已经导入了内容，请保留手动修改并刷新后再保存。')

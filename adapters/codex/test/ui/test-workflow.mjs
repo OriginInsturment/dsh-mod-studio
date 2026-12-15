@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import {appendFile} from 'node:fs/promises'
+import path from 'node:path'
+
+export async function run({frame,nav,page,shot,fixture}){
+  const f=await fixture('code')
+  const panel=frame.locator('.tw-panel')
+  const button=name=>panel.getByRole('button',{name,exact:true})
+  const click=name=>button(name).click()
+  const input=name=>panel.getByLabel(name,{exact:true})
+  const open=()=>frame.getByRole('button',{name:'游戏测试与反馈',exact:true}).click()
+  const fixed='确认当前版已修复，转为待复测'
+  const close='确认当前版两项游戏实测通过，关闭问题'
+  const reopen='确认问题复发，重新打开'
+  const update=async note=>{
+    const revision=panel.locator('.fs-tabs .ms2-hint')
+    const before=await revision.innerText()
+    await appendFile(path.join(f.root,'Scripts','Scout.cs'),'\n// '+note+'\n')
+    await click('重新读取')
+    await revision.filter({hasText:before}).waitFor({state:'detached'})
+  }
+  const fit=async()=>assert.equal(await panel.evaluate(el=>[...el.querySelectorAll('.impl-content,.impl-footer')]
+    .every(section=>section.scrollWidth<=section.clientWidth+1)),true)
+  await nav('verify')
+  await open()
+  await click('辅助测试')
+  await click('预览部署')
+  await panel.locator('.impl-note').first().waitFor()
+  assert.equal(await button('确认部署并启动游戏').count(),0)
+  await shot('manual-only')
+  await click('手动反馈')
+  await input('问题标题').fill('前哨重复结算')
+  await input('实际表现').fill('同一目标结算两次。')
+  await input('预期表现').fill('对所选目标结算一次。')
+  await input('复现步骤').fill('抽到前哨，选中一个目标后打出。')
+  await input('相关内容').fill('前哨')
+  await input('游戏日志').fill('首行无关信息\n重复结算')
+  await input('截图或文本附件').setInputFiles([
+    {name:'sample.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')},
+    {name:'review.log',mimeType:'text/plain',buffer:Buffer.from('模拟日志无关信息')},
+    {name:'unrelated.txt',mimeType:'text/plain',buffer:Buffer.from('与反馈无关')}
+  ])
+  await click('移除 unrelated.txt')
+  await input('附件内容').fill('清理后的文本')
+  await fit()
+  await click('预览反馈')
+  await click('返回修改')
+  await input('游戏日志').fill('仅保留重复结算')
+  await click('预览反馈')
+  await button('确认保存反馈').waitFor()
+  assert.doesNotMatch(await panel.innerText(),/无关信息|与反馈无关|unrelated/)
+  assert.equal(await panel.getByRole('img',{name:'sample.png'}).evaluate(async img=>{await img.decode();return img.naturalWidth}),1)
+  await fit()
+  await shot('feedback-review')
+  await click('确认保存反馈')
+  await button(fixed).waitFor()
+  await click('关闭')
+  await panel.waitFor({state:'detached'})
+  await open()
+  await click('问题与复测')
+  await button(fixed).waitFor()
+  assert.match(await panel.innerText(),/仅保留重复结算/)
+  assert.match(await panel.innerText(),/清理后的文本/)
+  assert.doesNotMatch(await panel.innerText(),/无关信息|与反馈无关|unrelated/)
+  await panel.locator('select[aria-label="模型"]').selectOption('gpt-6.2-astra')
+  await panel.locator('select[aria-label="推理强度"]').selectOption('high')
+  await panel.getByRole('checkbox',{name:'sample.png'}).check()
+  await click('核对分析材料')
+  await button('确认发送并分析').waitFor()
+  await shot('ai-materials')
+  assert.equal(await page.evaluate(()=>window.testLinks?.length??0),0)
+  await click('确认发送并分析')
+  await page.waitForFunction(()=>window.testLinks?.length)
+  const cwd=new URL(await page.evaluate(()=>window.testLinks[0])).searchParams.get('path')
+  assert.equal(path.basename(cwd),'识别区')
+  await panel.getByText('调度未创建任务聊天？',{exact:true}).click()
+  const title=await input('备用任务聊天标题').inputValue()
+  await click('已有空白任务聊天，查看交接文本')
+  const draft=await input('备用任务交接文本').inputValue()
+  const id=draft.match(/id=([\w-]+)/)[1],token=draft.match(/token=([\w-]+)/)[1]
+  const threadId=crypto.randomUUID()
+  const detail={id:threadId,hostId:'local',cwd,title,model:'gpt-6.2-astra',reasoningEffort:'high'}
+  const observed={threadId,detail,listed:{...detail,projectId:crypto.randomUUID()}}
+  const task=async args=>{
+    const r=await f.client.callTool({name:'creation_studio_ai_task',arguments:args})
+    assert.ok(!r.isError,r.content[0].text)
+    return r
+  }
+  const {nextRead}=(await task({operation:'handoff',id,token,observed})).structuredContent
+  const pending=await task(nextRead)
+  assert.equal(pending.structuredContent.status,'waiting')
+  assert.equal(pending.content.length,1)
+  assert.doesNotMatch(pending.content[0].text,/前哨|sample\.png/)
+  await click('核对无误，放行材料')
+  await button('核对无误，放行材料').waitFor({state:'detached'})
+  const released=await task(nextRead)
+  assert.equal(released.content[1]?.type,'image')
+  assert.equal(released.content[1].mimeType,'image/png')
+  assert.doesNotMatch(released.content[0].text,/仅保留重复结算|清理后的文本|review\.log|base64/)
+  assert.match(released.structuredContent.prompt,/前哨重复结算/)
+  const output={facts:[{source:'m3',quote:'结算两次',text:'作者观察到重复结算'}],
+    hypotheses:['可能存在重复回调'],suggestions:['核对回调次数']}
+  await task({...nextRead,operation:'complete',output})
+  await panel.getByText('可能存在重复回调',{exact:true}).waitFor()
+  await shot('analysis')
+  await update('first fix')
+  await click(fixed)
+  await input('正常情境').fill('旧修订的正常记录')
+  assert.ok(await button(close).isDisabled())
+  await input('边界情境').fill('旧修订的边界记录')
+  await update('second fix, same display version')
+  await button(fixed).waitFor()
+  assert.equal(await button(close).count(),0)
+  await click(fixed)
+  assert.equal(await input('正常情境').inputValue(),'')
+  assert.equal(await input('边界情境').inputValue(),'')
+  await input('正常情境').fill('单目标结算一次。')
+  await input('边界情境').fill('没有目标时未额外结算。')
+  await fit()
+  await shot('retest-current')
+  await click(close)
+  await button(reopen).waitFor()
+  await click(reopen)
+  await button(fixed).waitFor()
+  await panel.locator('summary').filter({hasText:'处理与复测历史'}).click()
+  assert.match(await panel.innerText(),/单目标结算一次/)
+  assert.match(await panel.innerText(),/没有目标时未额外结算/)
+  await shot('reopened-history')
+  await click('关闭')
+  await panel.waitFor({state:'detached'})
+}

@@ -18,6 +18,38 @@ const state=(draft=old,bind=binding)=>({drafts:{cards:[draft]},ledger:{bindings:
 const inspect=(text,extras)=>reviewRows(sample(text,extras))[0]
 const tuple=({preset:x})=>[x.cost,x.damage,x.damage+x.upgradeDamage]
 
+test('曾保留本地值后仅磁盘再次变化，其他字段更新不能吞掉新的差异',()=>{
+  const file='Dawn.cs'
+  const observations={damage:{value:8,doc:6,code:8,file}}
+  const row=inspect(dawn('2','效果：造成 6 点伤害。'),{...state(old,{...binding,observations}),
+    codeByUid:new Map([['uid',{file,values:{damage:12,cost:1}}]])})
+  assert.deepEqual(resolveRow(row).conflicts,['伤害'])
+  assert.equal(resolveRow(row,{choices:{damage:'old'}}).preset.damage,8)
+})
+test('重识别只采纳已核实的磁盘数值，未提及的升级终值不变',()=>{
+  const compare=(disk,doc=dawn(),draft={...old,damage:6})=>inspect(doc,{...state(draft),
+    codeByUid:new Map([['uid',disk]])})
+  const row=compare({file:'Dawn.cs',values:{damage:12,cost:1}})
+  assert.equal(row.status,'conflict')
+  assert.deepEqual(resolveRow(row).conflicts,['伤害'])
+  for(const [choice,damage] of [['old',6],['new',10],['code',12]]){
+    const result=resolveRow(row,{choices:{damage:choice}})
+    assert.deepEqual(tuple(result),[2,damage,10])
+  }
+  const unknown=compare({reason:'无法核实声明',values:{}})
+  assert.deepEqual(resolveRow(unknown).conflicts,['费用','伤害'])
+  assert.equal(resolveRow(unknown,{choices:{damage:'code'}}).action,'skip')
+  assert.equal(resolveRow(unknown,{mode:'old'}).action,'keep')
+  const omitted=compare({file:'Dawn.cs',values:{damage:12,cost:1}},dawn('2',''))
+  assert.deepEqual(tuple(resolveRow(omitted)),[2,6,10])
+  assert.equal(resolveRow(omitted,{choices:{damage:'code'}}).action,'skip')
+  const same=compare({file:'Dawn.cs',values:{damage:10,cost:1}})
+  assert.deepEqual(tuple(resolveRow(same)),[2,10,10])
+  const diverged=compare({file:'Dawn.cs',values:{damage:12,cost:1}},dawn('1'),{...old,damage:10})
+  assert.equal(diverged.status,'conflict')
+  assert.equal(resolveRow(diverged,{choices:{damage:'old'}}).action,'keep')
+})
+
 const light='初光 x3\n初始，魔法：光\n打击\n1费 1FP\n造成3点伤害\n//升级3=>5'
 const silent='静默\n初始，技能，防护\n保留\n0费1FP\n抽牌'
 const plainText='基础：\n'+light+'\n\n'+silent+'\n'

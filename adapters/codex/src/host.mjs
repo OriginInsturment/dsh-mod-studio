@@ -1,4 +1,10 @@
 import {createEditBufferStore} from './edit-buffer-store.mjs'
+import {createFieldSync} from './field-sync-host.mjs'
+import {createTestWorkflow} from './test-feedback.mjs'
+import {observeBuild} from './test-artifacts.mjs'
+import {withReleaseTargets} from './debug-capabilities.mjs'
+import {localBehavior} from './shell/local-behavior.mjs'
+import {fingerprint,readExact} from './entry-transaction.mjs'
 import {createCardValueEditor,updateCardPreset} from './card-values-host.mjs'
 import {createReviews} from './review-actions.mjs'
 import {createEntryEdit} from './entry-edit.mjs'
@@ -7,6 +13,7 @@ import {createImplementation} from './implementation.mjs'
 import {textExporter} from './recognition-text.mjs'
 import {guardDestructive,ensureNoSync} from './entry-identity.mjs'
 import {withWorkspaceLock,revision,readWorkspace,stale} from './review-store.mjs'
+import {ruleDecisions} from './rule-decisions.mjs'
 export { READ_ACTIONS, WRITE_ACTIONS } from '../../../shared/contracts.mjs'
 import {editorState} from './editors.mjs'
 import {releaseAction} from './release-host.mjs'
@@ -127,7 +134,7 @@ export function startupReason(error){
   return '请检查工程路径和访问权限，或重新选择工程。'
 }
 
-export async function createHost({ workspace, data, excludedRoots = [], previewFrames, setDataRoot, reviewCheckpoint, aiRunner, chatRunner, receiptRunner, implementationRunner, entryCheckpoint }, loadStudio) {
+export async function createHost({ workspace, data, excludedRoots = [], previewFrames, setDataRoot, reviewCheckpoint, aiRunner, chatRunner, recognitionCli, receiptRunner, implementationRunner, desktopTasks, entryCheckpoint, proposalCheckpoint, testRuntime }, loadStudio) {
   const workspaceRoot = await realpath(workspace)
   const dataRoot = await closestReal(path.resolve(data))
   const excluded = excludedRoots.map(value => path.resolve(value))
@@ -191,6 +198,20 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     return file
   }
   const local = createLocalData(dataRoot, guardData)
+  // Only the native adapter supplies a data-root setter. Neither the project
+  // manifest nor a panel request can opt out of the Codex release checks.
+  const nativeDsh=typeof setDataRoot==='function'&&!desktopTasks
+  const targetGuard=current=>fn=>withReleaseTargets({dataRoot,guardData,local,root:current.root},async(targets,hashes)=>{
+    const live=await state()
+    if(live.root!==current.root||live.project?.modId!==current.project.modId||
+      (await readJson(await guardData(selection)))?.root!==current.root)stale()
+    return fn(targets,hashes)
+  })
+  async function ensureGroupSettled(current){
+    const modId=current.project?.modId
+    if(current.root&&modId&&(await local.implementationGroups.get(current.root,modId))?.pending)
+      stale('有中断的联动写入，请先到「机制复核 → AI 实现计划 → 写入历史」核对恢复。')
+  }
   const buffers=createEditBufferStore(dataRoot,guardData)
   const revisions=createEditBufferStore(dataRoot,guardData,true)
   const selection = await guardData(path.join(dataRoot, 'mod-studio', 'state.json'))
@@ -306,8 +327,8 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if(!body.ok)throw Error(body.error?.message||'无法读取工程。')
     return body
   }
-  const reviews=createReviews({local,engine,buffers,checkpoint:reviewCheckpoint,aiRunner,chatRunner,serial,invoke,
-    receiptRunner,exportText:textExporter(dataRoot,guardData),
+  const reviews=createReviews({local,engine,buffers,checkpoint:reviewCheckpoint,aiRunner,chatRunner,recognitionCli,serial,invoke,
+    receiptRunner,desktopTasks,exportText:textExporter(dataRoot,guardData),
     async verifyProject(root,modId){
       await guardStudioStorage()
       const current=await state()
@@ -351,13 +372,25 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     await checkCardWrite(current)
   }
   const implementation=createImplementation({local,runner:implementationRunner,serial,projectPath,verify:verifyImplementation,
+    feedback:()=>testing,
+    checkpoint:proposalCheckpoint,refresh:({root,modId})=>scanCurrent(root,modId),
     async inspect(identity){
       await verifyImplementation(identity)
       const {root,modId}=identity
       const current=await scanCurrent(root,modId)
       const drafts=await checkCardWrite(current)
       return {current,drafts,engine,invoke,revisions:await revisions.read(root),
+        ledger:await reviews.unlocked(root),
         reads:projectReads(root,contentPath,localizationEntries,readStudioOwnership)}
+    }})
+  const fieldSync=createFieldSync({local,reviews,buffers,revisions,scanCurrent,verify:verifyImplementation,
+    guard:ensureGroupSettled,checkpoint:proposalCheckpoint})
+  const testing=createTestWorkflow({local,dataRoot,guardData,checkExcluded,runtime:testRuntime,runner:aiRunner,serial,scanCurrent,
+    reads:root=>projectReads(root,contentPath,localizationEntries,readStudioOwnership),
+    async verify({root,modId}){
+      const selected=await state()
+      if(selected.root!==root||selected.project?.modId!==modId||await projectPath(root)!==root)stale()
+      await checkCardProject(root)
     }})
   async function scanCurrent(root,modId){
     const result=await api(new Request('http://studio.invalid/api/mod-studio',{
@@ -477,14 +510,62 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (action === 'import-external-buffer') return { status: 200, body: await readExternalBuffer(args) }
     // The panel restores its page from this copy instead of a second round trip.
     if (action === 'state') return { status: 200, body: await withLastTab(await state()) }
+    if(action==='desktop-ai-settings-read'||action==='desktop-ai-settings-save'){
+      const current=await state()
+      if(!current.root||args.projectRoot!==current.root||!current.project?.modId||args.modId!==current.project.modId)
+        return {status:409,body:{ok:false,error:{code:'studio-codex/project-changed',message:'工程或 Mod 身份已变化。'}}}
+      try{
+        const {normalizeDesktopSettings,normalizeCliSettings}=await import('./shell/recognition-options.mjs')
+        const cli=args.cli===true&&!!recognitionCli
+        const normalize=cli?normalizeCliSettings:normalizeDesktopSettings
+        const prefs=cli?local.cliSettings:local.aiSettings
+        if(action==='desktop-ai-settings-read'){
+          const saved=await prefs.get(current.root,current.project.modId)
+          return {status:200,body:{ok:true,settings:normalize(saved?.modId===current.project.modId?saved.settings:undefined)}}
+        }
+        if(typeof args.settings?.model!=='string'||typeof args.settings?.effort!=='string')
+          throw Error('请完整选择模型和推理强度。')
+        const settings=normalize(args.settings)
+        await prefs.save(current.root,{modId:current.project.modId,settings:{model:settings.model,effort:settings.effort}})
+        return {status:200,body:{ok:true,settings:{model:settings.model,effort:settings.effort}}}
+      }catch(error){return {status:400,body:{ok:false,error:{code:'studio-codex/ai-settings',message:error.message}}}}
+    }
     if (action === 'startup-issue') return { status: 200, body: { ok: true, issue: startupIssue } }
+    if(action==='desktop-ai-release'){
+      const current=await state()
+      if(!desktopTasks?.release||!current.root||!current.project?.modId||
+        args.projectRoot!==current.root||args.modId!==current.project.modId||
+        args.confirm!==true||typeof args.id!=='string'||!args.id||typeof args.jobId!=='string'||!args.jobId||
+        !args.settings?.model||!args.settings?.effort)
+        return {status:409,body:{ok:false,error:{code:'studio-codex/task-changed',message:'请重新核对当前工程、聊天和任务。'}}}
+      try{
+        if(await projectPath(current.root)!==current.root)throw Error()
+        const {released}=await desktopTasks.release({root:current.root,modId:current.project.modId,jobId:args.jobId,
+          id:args.id,settings:args.settings,confirm:true,threadId:args.threadId,...(args.projectId?{projectId:args.projectId}:{})})
+        if(!released)throw Error()
+        return {status:200,body:{ok:true,released:true}}
+      }catch{return {status:409,body:{ok:false,error:{code:'studio-codex/task-changed',message:'任务已变化、取消或尚未请求材料，请重新核对。'}}}}
+    }
+    if(action==='desktop-ai-opened'){
+      const current=await state()
+      if(!desktopTasks?.opened||!current.root||args.projectRoot!==current.root||!current.project?.modId||
+        args.modId!==current.project.modId||!args.id||!args.jobId)stale('工程已变化。')
+      await desktopTasks.opened({root:current.root,modId:args.modId,jobId:args.jobId,taskId:args.id,copyOnly:args.copyOnly===true})
+      return {status:200,body:{ok:true}}
+    }
+    if(action==='desktop-ai-next'){
+      const current=await state()
+      if(!desktopTasks||args.projectRoot!==current.root||args.modId!==current.project?.modId)stale('工程已变化，未打开聊天。')
+      return {status:200,body:{ok:true,handoff:await desktopTasks.next({root:current.root,modId:args.modId,jobId:args.jobId})}}
+    }
     if (action === 'recent-list' || action === 'recent-forget') {
       const entries = action === 'recent-list' ? await local.recent.list() : await local.recent.forget(args.root)
       return { status: 200, body: { ok: true, recent: await availability(entries) } }
     }
     let buildInfo={}
     const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','delete-character','delete-character-preset','replace-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
-    if (scopedActions.has(action) || action.startsWith('card-values-') || action.startsWith('entry-') || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
+    const ruleAction=action==='desktop-rules-read'||action==='desktop-rules-save'
+    if (ruleAction || scopedActions.has(action) || action.startsWith('card-values-') || action.startsWith('entry-') || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
         status: 409, body: { ok: false, error: { code: 'mod-studio/project-changed', message: 'The selected project changed. Reload the studio before retrying.' } },
@@ -493,6 +574,35 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       const success = data => ({status:200,body:{ok:true,...data}})
       const reads = projectReads(root,contentPath,localizationEntries,readStudioOwnership)
       try {
+        if(['sync','sync-apply','sync-recover','compile-project','entry-impl-apply','entry-impl-undo','entry-impl-batch-start',
+          'entry-impl-batch-resume','entry-impl-batch-repair','entry-impl-batch-retry','entry-apply','entry-undo','entry-recover',
+          'card-values-apply','card-values-undo','review-inspect','review-apply','review-complete','review-undo-apply',
+          'delete-card','delete-character','replace-character','mechanism-write',
+          'create-pool','delete-pool','create-enum','localize','translate-localization','project-settings'].includes(action)||
+          action.startsWith('studio-release-')||action.startsWith('studio-workshop-'))await ensureGroupSettled(current)
+        if(ruleAction){
+          const {modId}=args
+          const verify=async()=>{
+            if(!desktopTasks||!modId||current.project?.modId!==modId||await projectPath(root)!==root||
+              (await readJson(await guardData(selection)))?.root!==root)stale('工程或 Mod 身份已变化。')
+          }
+          await verify()
+          const run=async(empty=false)=>{
+            await verify()
+            await scanCurrent(root,modId)
+            await verify()
+            const ledger=await reviews.unlocked(root)
+            const value=await readWorkspace(root)
+            if(empty!==(value===null))stale('设计已变化，请刷新后核对。')
+            return success(await ruleDecisions(local.ruleDecisions,root,modId,ledger,value,args))
+          }
+          // Reading an empty project must not create a .modstudio directory.
+          if(await readWorkspace(root)===null){
+            if(action==='desktop-rules-save')stale('请先保存设计再核对规则。')
+            return await run(true)
+          }
+          return await withWorkspaceLock(root,run)
+        }
         if(action.startsWith('card-values-')){
           if(!args.modId||current.project?.modId!==args.modId)stale('工程身份变化，请重新打开卡牌。')
           // The shared lock creates its parent directory. Reject a stale or
@@ -510,6 +620,15 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
           if(action==='card-values-apply'||action==='card-values-undo')return await withWorkspaceLock(root,edit)
           return await edit()
         }
+        if(action.startsWith('entry-test-')){
+          if(!args.modId||args.modId!==current.project?.modId)stale()
+          if(!['entry-test-read','entry-test-log','entry-test-restore'].includes(action))await ensureGroupSettled(current)
+          return success(await testing.run({root,modId:args.modId},args))
+        }
+        if(action.startsWith('entry-fields-')){
+          if(!args.modId||current.project?.modId!==args.modId||await projectPath(root)!==root)stale('工程已切换，请重新核对。')
+          return success(await fieldSync.run(current,args))
+        }
         if(action.startsWith('entry-')){
           if(!args.modId||current.project?.modId!==args.modId||await projectPath(root)!==root)stale('工程身份变化，请重新打开。')
           if(action.startsWith('entry-impl-'))return success(await implementation.run(current,args))
@@ -525,7 +644,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
           return success(change)
         }
         if(['sync','sync-apply','localize','delete-character','delete-card','replace-character','delete-character-preset',
-          'project-design-save','review-apply','review-complete','locale-fill','translate-localization'].includes(action))await entryEdit.guard(current)
+          'project-design-save','review-apply','review-complete','review-undo-apply','locale-fill','translate-localization'].includes(action))await entryEdit.guard(current)
         if(action.startsWith('review-')){
           if(await projectPath(root)!==root)stale('工程实际路径已改变，请重新打开。')
           return success(await reviews.run(current,args))
@@ -578,17 +697,29 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
           const manifest = path.resolve(root,current.project.modJsonFile)
           if (!within(root,manifest) || !within(root,await realpath(manifest))) throw Error('工程清单路径已改变。')
         }
-        if (action === 'compile-project') buildInfo={library:current.project.library,modVersion:current.project.version}
+        if (action === 'compile-project') buildInfo={library:current.project.library,modVersion:current.project.version,
+          beforeBuild:await observeBuild(current)}
         if (action === 'adapt-check') return success(await checkVersions({root,project:current.project,state:current}))
         if (action === 'adapt-deps') return success(await checkDependencyRepos({root,contentPath}))
         if (action.startsWith('studio-workshop-')) {
           if (action === 'studio-workshop-info') return success(await workshopInfo({state:current}))
-          if (action === 'studio-workshop-prepare') return success(await workshopPrepare({root,state:current,contentPath,args}))
-          if (action === 'studio-workshop-publish') return success(await workshopPublish({root,state:current,args}))
+          if(!nativeDsh&&(!current.project?.modJsonFile||!current.project.modId||
+             typeof current.project.version!=='string'||!current.project.version.trim()))
+            throw Error('未识别到有效的工程清单、Mod ID 和版本，请先核对根目录并重新扫描。')
+          const input={root,state:{...current,nativeDsh,withTargetGuard:targetGuard(current)},contentPath,args}
+          if (action === 'studio-workshop-prepare') return success(await workshopPrepare(input))
+          if (action === 'studio-workshop-publish') return success(await workshopPublish(input))
           throw Error('未知的创意工坊操作。')
         }
         if (action.startsWith('studio-git-')||action.startsWith('studio-release-')){
-          return success(await releaseAction(root,action,args,{...current,compile:await local.compile.get(root)}))
+          const input={...current,nativeDsh,compile:await local.compile.get(root)}
+          if(!nativeDsh&&(action==='studio-release-check'||action==='studio-release-save'&&args.entry?.status==='已发布')){
+            if(await projectPath(root)!==root)stale()
+            return await withWorkspaceLock(root,()=>targetGuard(current)(async (activeTargets,debugHashes)=>{
+              return success(await releaseAction(root,action,args,{...input,activeTargets,debugHashes,contentPath}))
+            }))
+          }
+          return success(await releaseAction(root,action,args,input))
         }
         if(action==='studio-editors'||action==='studio-editor-select')return success(await editorState(local,root,action==='studio-editor-select'?args.id:undefined,args.refresh===true))
         if(action==='project-file-open'){
@@ -599,11 +730,16 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
         }
         if(action==='project-design-save'&&args.kind==='design'&&args.name==='workspace'){
           return success(await withWorkspaceLock(root,async()=>{
-            await reviews.unlocked(root)
+            const ledger=await reviews.unlocked(root)
             const disk=await readWorkspace(root)
             if((disk!==null||args.revision!==undefined)&&revision(root,disk)!==args.revision)
               stale('设计记录已变化，请刷新后核对，本次未覆盖。')
             await saveDesign(current,args)
+            // Remember removals even if the author re-adds the same item before
+            // opening the rule panel. A private file error must not undo a design save.
+            if(desktopTasks&&current.project?.modId)
+              await ruleDecisions(local.ruleDecisions,root,current.project.modId,ledger,args.value)
+                .catch(error=>console.error('无法更新本机规则复核状态',error.message))
             return {saved:true,revision:revision(root,args.value)}
           }))
         }
@@ -625,6 +761,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
         }
         if (action === 'project-record-append') {
           if (args.kind !== 'records' || !args.entry || typeof args.entry !== 'object' || Array.isArray(args.entry)) throw Error('记录类型或内容无效。')
+          if(!nativeDsh&&args.name==='releases')throw Error('请从发布页核对正式包后保存发布记录。')
           if(args.name==='resolved-issues'){
             const records=await readRecord(root,'records',args.name)
             if(records?.entries?.some(x=>x.version===args.entry.version&&x.id===args.entry.id))return success(records)
@@ -712,8 +849,26 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       throw error
     } finally { if (action === 'compile-project') compiling = null }
     const body = await response.json()
+    if(action==='sync-inspect'&&body.ok){
+      for(const change of body.changes){
+        const {previewCode,priorHash}=change
+        delete change.previewCode
+        delete change.priorHash
+        let before
+        if(priorHash&&typeof previewCode==='string'){
+          const original=await readExact(args.projectRoot,change.path).catch(()=>null)
+          if(original!==null&&fingerprint(original)===priorHash)before=original
+        }
+        const metadata=change.section==='localization'||!change.path.endsWith('.cs')||
+          /(?:^|\/)Pools\//i.test(change.path)||
+          /^\s*public\s+(?:sealed\s+)?class\s+\w+\s*:\s*TypeList(?:Card|Relic|Potion)PoolModel\b/m.test(previewCode??'')
+        change.behavior=localBehavior({...change,before,generated:previewCode,expected:!metadata})
+      }
+    }
     if (action === 'compile-project') {
       const at = new Date().toISOString()
+      const current=await state()
+      if(current.root===args.projectRoot)buildInfo.afterBuild=await observeBuild(current)
       await local.compile.save(args.projectRoot,{...body,...buildInfo,compileId:args.compileId,at,projectRoot:args.projectRoot,passed:body.passed === true})
       body.recordedAt = at
     }
@@ -722,6 +877,8 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (body.ok && ['set-project','create-project'].includes(action)) await remember(body.project || body.state?.project)
     if(body.ok&&['set-project','create-project','clear-project'].includes(action)){
       await implementation.reset()
+      fieldSync.reset()
+      await testing.reset()
       cardEditor.reset()
       entryAI.reset()
       entryEdit.reset()
@@ -761,7 +918,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (args.action === 'concept-import') await guardConceptInput(args)
     if(['import','sync','localize'].includes(args.action)&&args.write){
       const current=await state()
-      if(current.root){await entryEdit.guard(current);await reviews.unlocked(current.root)}
+      if(current.root){await ensureGroupSettled(current);await entryEdit.guard(current);await reviews.unlocked(current.root)}
     }
     const result = await tool.execute(args, { signal: new AbortController().signal })
     if (args.action === 'defaults' && result?.data) {
@@ -771,6 +928,8 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (args.action === 'open' && args.source && result.data?.project && startupIssue?.scope === 'mount') startupIssue = null
     if (args.action === 'open' || (args.action === 'create' && result.data?.opened)) {
       await implementation.reset()
+      fieldSync.reset()
+      await testing.reset()
       cardEditor.reset()
       entryAI.reset()
       entryEdit.reset()

@@ -53,3 +53,102 @@
  .impl-line{grid-template-columns:3em 3em 1.4em minmax(0,1fr)}
  .impl-line span,.impl-line b{padding:0 .2em}
 }
+.batch-panel .batch-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.batch-panel .batch-section{min-width:0;display:flex;flex-direction:column;gap:9px}
+.batch-panel .batch-section+.batch-section{padding-top:14px;border-top:1px solid var(--border)}
+.batch-panel .impl-material>.batch-section{padding:12px}
+.batch-panel .impl-content>.ms2-btn{align-self:flex-end}
+.batch-panel .impl-note>.ms2-btn{margin-top:7px}
+.batch-panel .impl-content>.impl-alert{max-height:none}
+.batch-panel fieldset.ds-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.batch-panel .ds-settings legend{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.batch-panel .ds-settings .ds-setting{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;font-size:13px;font-weight:600}
+.batch-panel .ds-setting span{white-space:nowrap}
+.batch-panel .ds-setting select.ms2-select{width:100%;min-width:0;height:auto;padding:9px 11px;font:inherit;font-weight:400;color:inherit;background:var(--surface);border:1px solid var(--border);border-radius:8px}
+.batch-panel .ds-setting select:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.batch-panel .batch-coverage{overflow:auto;max-height:30vh;overscroll-behavior:contain;border:1px solid var(--border);border-radius:9px}
+.batch-coverage table{width:100%;border-spacing:0;font-size:13px;text-align:left}
+.batch-coverage :is(th,td){text-align:left;vertical-align:middle;padding:8px 12px;border-bottom:1px solid var(--border)}
+.batch-coverage thead th{position:sticky;top:0;background:var(--surface);z-index:1;color:var(--muted);white-space:nowrap}
+.batch-coverage tbody th{width:28%;min-width:155px}
+.batch-coverage tbody td:nth-last-child(-n+2){width:12%;white-space:nowrap}
+.batch-coverage small{display:block;color:var(--muted);font-weight:400}
+.batch-coverage tbody tr:last-child>*{border-bottom:none}
+.batch-coverage tr:has([aria-pressed=true]){background:var(--dsw-alias-bg-layer-2)}
+.batch-coverage .ms2-btn{height:auto;max-width:100%;padding:4px 6px;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.batch-panel [aria-pressed=true].ms2-btn{border-color:var(--blue);color:var(--blue)}
+.batch-panel .batch-paths{margin:0;padding-inline-start:20px;font-size:13px;line-height:1.8}
+.batch-panel .batch-section>.ms2-btn{align-self:flex-end}
+@media(max-width:620px){
+ .batch-panel .batch-controls,.batch-panel fieldset.ds-settings{grid-template-columns:1fr}
+}
+
+/* Field maintenance shares the implementation dialog shell and code review. */
+.fs-panel .fs-tabs,.fs-panel .fs-tools,.fs-panel .fs-settings label,.fs-panel .fs-changes li{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.fs-panel .fs-tabs{flex:none;padding:10px 20px;border-bottom:1px solid var(--border)}
+.fs-panel .fs-tools,.fs-panel .fs-settings,.fs-panel .fs-changes{font-size:13px}
+.fs-panel :is(.fs-tools,.fs-settings,.fs-table) :is(select,input:not([type=checkbox])){min-width:0;max-width:100%;min-height:30px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:inherit;font:inherit;padding:4px 7px}
+.fs-panel .fs-tools input[type=search]{flex:1;min-width:150px}
+.fs-panel .fs-tools input[type=number]{width:150px}
+.fs-panel .fs-tools select{max-width:180px}
+.fs-panel .fs-table{overflow:auto;overscroll-behavior:contain;max-height:48dvh;border:1px solid var(--border);border-radius:8px}
+.fs-panel .fs-table table{width:100%;min-width:710px;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums}
+.fs-panel .fs-table :is(td,th){text-align:left;padding:7px 9px;vertical-align:middle;border-bottom:1px solid var(--border)}
+.fs-panel .fs-table :is(th,td):nth-child(n+3):nth-child(-n+6){text-align:center;min-width:55px}
+.fs-panel .fs-table thead th{position:sticky;top:0;color:var(--muted);background:var(--surface);z-index:1;white-space:nowrap}
+.fs-panel .fs-table tbody tr:last-child>*{border-bottom:none}
+.fs-panel .fs-table tbody tr:has(input:checked){background:var(--dsw-alias-bg-layer-2)}
+.fs-panel .fs-table tbody th{width:24%}
+.fs-panel .fs-table td:first-child{width:44px;text-align:center}
+.fs-panel .fs-table td:nth-last-child(2){width:19%}
+.fs-panel .fs-table td:last-child{width:130px}
+.fs-panel .fs-table small,.fs-panel .fs-settings small{display:block;color:var(--muted);font-weight:400}
+.fs-panel .fs-table [data-action=conflict] b{color:var(--red)}
+.fs-panel .fs-table [data-action=draft] b{color:var(--green)}
+.fs-panel .fs-table select,.fs-panel .fs-table input[type=number]{width:108px}
+.fs-panel .fs-table input[type=number]{margin-top:4px}
+.fs-panel .fs-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px}
+.fs-panel .fs-settings label,.fs-panel .fs-changes li{justify-content:space-between;padding:8px 3px;border-bottom:1px solid var(--border)}
+.fs-panel .fs-changes{list-style:none;padding:0;margin:0}
+.fs-panel .fs-changes strong{font-variant-numeric:tabular-nums;color:var(--blue)}
+.fs-panel fieldset .impl-alert{max-height:none}
+.fs-panel .impl-footer{gap:6px}
+.fs-panel .impl-footer .ms2-btn{padding-inline:10px}
+@media(max-width:720px){
+ .fs-panel .fs-settings{grid-template-columns:1fr}
+ .fs-panel .impl-footer{padding:8px 12px}
+}
+
+/* Game test runs, local feedback and retest records. */
+.tw-panel{font-size:13px}
+.tw-panel .tw-row,.tw-panel .tw-check{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tw-panel .tw-row>*{min-width:0}
+.tw-panel .tw-check{cursor:pointer}
+.tw-panel .fs-tabs .ms2-hint{margin-inline-start:auto;max-width:52%;font-size:12px}
+.tw-panel .fs-tabs [aria-pressed=true]{color:var(--blue);border-color:currentColor}
+.tw-panel .impl-field :is(input,select,textarea){padding:6px 9px;box-sizing:border-box}
+.tw-panel .impl-field textarea{min-height:58px}
+.tw-panel .impl-content,.tw-panel fieldset{gap:11px}
+.tw-panel .tw-files,.tw-panel .tw-list{margin:0;padding:0}
+.tw-panel .tw-files li,.tw-panel .tw-list{display:grid;gap:6px 14px}
+.tw-panel .tw-files li{align-items:center;grid-template-columns:3em minmax(8em,1fr) minmax(0,2fr);padding:8px 0;border-bottom:1px solid var(--border)}
+.tw-panel .tw-list{grid-template-columns:5em minmax(0,1fr);padding:10px 12px;background:var(--dsw-alias-bg-layer-2);border-radius:8px}
+.tw-panel .tw-list dt,.tw-panel .tw-files code{color:var(--muted)}
+.tw-panel .tw-list dd{margin:0;white-space:pre-wrap}
+.tw-panel .tw-attachment{display:grid;gap:8px;padding:10px;border:1px solid var(--border);border-radius:8px}
+.tw-panel .tw-attachment img{max-width:100%;height:auto}
+.tw-panel .impl-footer [role=status]{max-width:55%;max-height:12vh;overflow:auto;white-space:pre-wrap}
+
+/* Manual console scenarios in the game test dialog. */
+.tw-panel .debug-scenario,.tw-panel .debug-step{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.debug-scenario .impl-field{flex-direction:row;align-items:center;white-space:nowrap}
+.debug-scenario .impl-field :is(input,select){flex:1;min-width:0}
+.debug-scenario .debug-link,.debug-scenario .debug-id{flex:1 1 235px}
+.debug-scenario .debug-amount{width:110px}
+.debug-scenario .debug-target{width:135px}
+.tw-panel .debug-step{gap:5px;padding:10px 0 0;border-top:1px solid var(--border)}
+.debug-step .debug-command{padding:4px 8px;background:var(--dsw-alias-bg-layer-2);border-radius:6px}
+.debug-command code{flex:1 1 240px;user-select:all;cursor:text;overflow-wrap:anywhere}
+.debug-command [role=status],.debug-scenario .debug-advice{color:var(--muted);font-size:12px}
+.debug-scenario .debug-advice{display:grid;gap:3px}
+.debug-step .debug-error{color:var(--red);font-size:12px}

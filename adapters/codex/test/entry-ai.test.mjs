@@ -36,7 +36,9 @@ async function fixture(t,runner=async()=>reply){
   let queue=Promise.resolve()
   const serial=fn=>queue=queue.catch(()=>{}).then(fn)
   const hooks={}
-  const ai=createEntryAI({verifyProject:async()=>{await hooks.beforeVerify?.();return current},serial,aiRunner:async request=>{calls.push(request);return runner(request)},
+  const aiRunner=async request=>{calls.push(request);return runner(request)}
+  aiRunner.desktop=runner.desktop===true
+  const ai=createEntryAI({verifyProject:async()=>{await hooks.beforeVerify?.();return current},serial,aiRunner,
     store:{get:k=>cache.get(k),save:(k,v)=>cache.set(k,v)}})
   const call=(op,body={})=>serial(()=>ai.run(current,{action:'entry-ai-'+op,ref,...body},reads))
   const start=(plan,body)=>call('start',{planId:plan.planId,confirm:true,...body})
@@ -139,6 +141,68 @@ test('确认后发前二次检查，模型回执前再核对，变化时零发�
   assert.equal(second.status,'stale')
   assert.equal(f.calls.length,1)
   assert.equal(f.cache.size,0)
+})
+
+async function switchCli(t,f){
+  const home=process.env.CODEX_HOME
+  const dir=path.join(f.current.root,'mock-service')
+  await mkdir(dir)
+  process.env.CODEX_HOME=dir
+  t.after(()=>{if(home===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=home})
+  return name=>writeFile(path.join(dir,'config.toml'),'model_provider="'+name+'"')
+}
+test('DSH 条目分析绑定 CLI 配置，审批、发送及回写时重验，切换后不复用报告',async t=>{
+  const f=await fixture(t)
+  const update=await switchCli(t,f)
+  await update('initial')
+  const planned=await f.call('plan')
+  assert.equal(Object.hasOwn(planned,'profile'),false)
+  await update('changed-before-approval')
+  await assert.rejects(f.start(planned),/分析范围已失效/)
+  f.hooks.beforeVerify=()=>update('changed-before-send')
+  const blocked=await f.result(await f.start(await f.call('plan')))
+  assert.equal(blocked.status,'stale')
+  assert.equal(f.calls.length,0)
+  let count=0
+  f.hooks.beforeVerify=async()=>{if(++count===2)await update('changed-before-write')}
+  const late=await f.result(await f.start(await f.call('plan')))
+  assert.equal(late.status,'stale')
+  assert.equal(f.cache.size,0)
+  assert.match(f.calls[0].profile,/^[a-f0-9]{64}$/)
+  delete f.hooks.beforeVerify
+  const accepted=await f.start(await f.call('plan'))
+  assert.equal((await f.result(accepted)).status,'ready')
+  const hit=await f.call('plan')
+  assert.equal(hit.cached,true)
+  await update('another-service')
+  await assert.rejects(f.start(hit),/分析范围已失效/)
+  assert.equal((await f.result(accepted)).status,'stale')
+  assert.equal((await f.call('plan')).cached,false)
+  assert.equal(f.calls.length,2)
+})
+test('desktop detail analysis binds the selected model and effort to the task runner',async t=>{
+  let captured
+  const runner=async input=>{captured=input;return reply}
+  runner.desktop=true
+  const f=await fixture(t,runner)
+  const {call,start,result,calls}=f
+  const update=await switchCli(t,f)
+  await update('first')
+  const settings={model:'gpt-6.1-terra',effort:'xhigh',instruction:''}
+  const plan=await call('plan',{settings})
+  assert.equal(plan.model,settings.model)
+  assert.equal(plan.effort,settings.effort)
+  await update('second')
+  const job=await start(plan)
+  const done=await result(job)
+  assert.equal(done.status,'ready')
+  assert.equal(captured.settings.model,settings.model)
+  assert.equal(captured.settings.effort,settings.effort)
+  assert.equal(Object.hasOwn(captured,'profile'),false)
+  await update('third')
+  assert.equal(calls.length,1)
+  assert.equal((await call('plan',{settings:{model:'gpt-6.2-astra',effort:'high'}})).cached,false)
+  assert.equal((await call('plan',{settings})).cached,true)
 })
 test('绝对路径、疑似凭据、替换成无关类不得进入预览；资源 URI 不是磁盘路径',async t=>{
   const {call,write,calls}=await fixture(t)

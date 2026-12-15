@@ -175,7 +175,7 @@ function GraphSvg({layout,selected,onSelect}){
         h('rect',{x:layout.left+index*(layout.nodeWidth+88)-24,y:28,width:layout.nodeWidth+48,height:height-70,rx:16,className:'dd-net-laneRect'}),
         h('text',{x:layout.left+index*(layout.nodeWidth+88)-8,y:54,className:'dd-net-laneLabel'},lane))),
     ...ordered.map(edge=>{
-      const hot=selected&&(edge.from===selected||edge.to===selected)
+      const hot=selected?(edge.from===selected||edge.to===selected):edge.active===true&&layout.label==='规则逻辑流程图'
       return h('path',{key:'e'+edgeKey(edge),className:'dd-net-edge'+(edge.variant==='dashed'?' dashed':'')+(hot?' hot':''),d:edge.d,markerEnd:hot?'url(#dd-net-arrow-hot)':'url(#dd-net-arrow)'},edge.label&&h('title',null,edge.label))
     }),
     ...ordered.map(edge=>{
@@ -196,7 +196,7 @@ function GraphSvg({layout,selected,onSelect}){
         onClick:event=>{event.stopPropagation();onSelect(node.id)},role:'button',tabIndex:0,'aria-label':node.label+'，'+kindLabel(node.kind),
         onKeyDown:event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelect(node.id)}}},
         h('title',null,node.label+(node.description?'\n'+node.description:'')),
-        h('rect',{width:node.w,height:node.h,rx:11,className:'dd-net-nodeRect'}),
+        h('rect',{width:node.w,height:node.h,rx:11,className:'dd-net-nodeRect'+(node.active===true&&layout.label==='规则逻辑流程图'?' rw-active':'')}),
         h('rect',{x:10,y:center-16,width:32,height:32,rx:8,className:'dd-net-glyphBox'}),
         h('text',{x:26,y:center+4.5,textAnchor:'middle',className:'dd-net-glyph'},glyph),
         layered?node.title.map((line,index)=>fittedText(line,{key:index,x:52,y:baseline+16*index,className:'dd-net-nodeTitle'}))

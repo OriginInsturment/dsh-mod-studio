@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {designDigest} from '../src/shell/design-model.mjs'
 import {hash} from '../src/review-store.mjs'
 import {checkAnswers} from '../src/ai-document.mjs'
-import {recognitionIndex} from '../src/recognition-cache.mjs'
+import {recognitionIndex,pageKey,selection,savePage,currentPageKey} from '../src/recognition-cache.mjs'
+import {docs as publicDocs,answer as publicAnswer} from './public-rule-fixture.mjs'
 import {make,sample,respond} from './recognition-fixture.mjs'
 
 const badCard=(name,line)=>({kind:'cards',name,line,end:line,parts:[],
@@ -526,4 +527,42 @@ test('fictional mixed categories have the same attributed rows in grouped and un
     assert.equal(metrics.length,combine?4:12)
     t.diagnostic('mixed mock: '+metrics.length+' requests / '+metrics.reduce((a,b)=>a+b.chars,0)+' prompt characters / first saved by '+Math.round(metrics[1].time-start)+' ms / total incl. inspection '+Math.round(performance.now()-start)+' ms')
   }
+})
+
+test('desktop page keys isolate legacy, quick, deep, team and dependency revisions',()=>{
+  const settings={transport:'desktop',model:'gpt-6.3-astra',effort:'high',instructionHash:''}
+  const doc={id:'a',title:'机制',content:'设定',category:'设计'}
+  const key=(mode,digest='selection-1')=>pageKey('root','ExampleMod',doc,settings,mode,digest)
+  assert.equal(key(),pageKey('root','ExampleMod',doc,settings))
+  assert.equal(new Set([key(),key('quick'),key('deep'),key('team'),key('quick','selection-2')]).size,5)
+})
+
+test('分工仅在桌面宿主明确支持时开放，保留行为出处，旧版缓存不能充当新分工清单',async()=>{
+  const root='root',modId='mod',context={root,project:{modId}}
+  const doc=publicDocs[0],docId=doc.id,docIds=[docId],w={docs:[doc],items:[]}
+  const digest=await designDigest(w,docIds)
+  const ledger={root,requests:[]}
+  const args={docIds,designDigest:digest,modId,mode:'team',transport:'chat',desktop:true,teamAvailable:true,
+    settings:{model:'gpt-6.3-astra',effort:'high',instruction:''}}
+  const plan=patch=>selection(context,{...args,...patch},w,ledger)
+  for(const change of [{desktop:false},{transport:undefined},{teamAvailable:'true'},{teamAvailable:undefined},{teamAvailable:false}])
+    await assert.rejects(plan(change),/分工/)
+  const {inputs,options}=await plan()
+  assert.deepEqual(options.stages,['mechanics','cards','other','audit'])
+  assert.equal(Object.hasOwn(options,'teamAvailable'),false)
+  const legacy='e94decab4b3d7daf3c6a5c64b610d00b78e11e28a50e8cd9b135a1d19cc6fdf0'
+  assert.notEqual(inputs[0].key,legacy)
+  assert.equal(currentPageKey(root,modId,doc,{...options,key:legacy},w),legacy)
+  const [{parsed}]=checkAnswers(w.docs,{items:publicAnswer.documents[0].items},true)
+  const req={...options,inputs,source:'model',batchId:'model-r',requestId:'r',seq:1,sendIds:docIds,
+    groups:[{groupId:1,docIds}],pages:[],failures:[]}
+  savePage(req,inputs[0],1,parsed)
+  req.view={refs:[{docId,requestId:'r',signature:req.pages[0].signature}],designDigest:digest}
+  req.signature=hash([req.batchId,req.view.refs,digest])
+  ledger.requests.push(req)
+  const index=recognitionIndex(ledger,modId,w)
+  assert.deepEqual(index.outlines[0].items[0].behaviors,parsed.items[0].behaviors)
+  assert.ok(parsed.items[0].behaviors.length)
+  assert.deepEqual((await plan()).summary.reuseIds,docIds)
+  for(const mode of ['deep','quick',undefined])assert.deepEqual((await plan({mode})).summary.reuseIds,[])
 })

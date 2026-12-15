@@ -3,6 +3,27 @@
 :is(.rel-page,.cs-verify,.wf-settings,.wf-preview)[data-proto] :is(.wrap,.panel,.settings-body,.fg label,.pane,.list,.diff>div,.sc,.fr,.dr>div){min-width:0}
 .rel-page .hero{position:relative;padding-right:92px}
 .rel-page .hero>.btn{position:absolute;right:18px;top:18px;z-index:3}
+.rel-page .hero>.release-tools{position:absolute;right:18px;top:18px;z-index:3;display:flex;gap:8px;align-items:center}
+.rel-page .hero:has(.release-tools>.ms2-btn){padding-right:190px}
+.rel-page .release-check{margin:12px 18px;line-height:1.6}
+.release-check summary{color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:13px}
+.release-check pre,.rel-confirm .release-check pre{max-height:23vh;overflow:auto;font:12px/1.65 Consolas,monospace;overflow-wrap:anywhere}
+.rel-confirm .release-check{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.rel-confirm .release-check details{flex:1;min-width:190px}
+.rel-confirm .release-check .cs-row{width:100%;align-items:flex-end}
+.rel-confirm .release-check .cs-alert{color:var(--dsw-alias-label-primary);border-left:3px solid #eaae52;padding-left:10px}
+.rel-package .release-check{align-items:center;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);padding:12px 16px;border-radius:10px}
+.rel-package .release-check summary{color:inherit}
+.rel-package-title{display:grid;gap:4px}
+.rel-package-title b{font-size:17px}
+.rel-package small,.rel-package dt{color:var(--dsw-alias-label-secondary)}
+.rel-package dl{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px 16px;margin:0;font-size:13px}
+.rel-package dd{margin:0}
+.rel-package>.cs-row{justify-content:flex-end}
+@container(max-width:550px){
+ .rel-page .hero:has(.release-tools>.ms2-btn){padding-right:18px}
+ .rel-page .hero>.release-tools{position:relative;inset:auto;margin-top:8px}
+}
 .rel-page .panel>:is(.cs-row,.rel-check,.rel-field,small,.btn,textarea){display:flex;margin:12px 18px;max-width:calc(100% - 36px)}
 .rel-page .panel>small{color:var(--mu)}
 .rel-page .inrow{align-items:end;flex-wrap:wrap}

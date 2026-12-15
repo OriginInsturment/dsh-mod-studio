@@ -1,11 +1,12 @@
 import {randomUUID} from 'node:crypto'
 import {hash,stale,withWorkspaceLock} from './review-store.mjs'
-import {AiRunnerError} from './ai-runner.mjs'
-import {normalizeOptions} from './shell/recognition-options.mjs'
+import {AiRunnerError} from './ai-contract.mjs'
+import {normalizeOptions,normalizeDesktopSettings} from './shell/recognition-options.mjs'
 import {codeDiff,implementationSchema,proposeChanges} from './implementation-diff.mjs'
 import {captureImplementation,implementationShape} from './implementation-scope.mjs'
 import {implementationFiles} from './implementation-files.mjs'
 import {fingerprint} from './entry-transaction.mjs'
+import {createBatchImplementation} from './implementation-batch.mjs'
 
 const changed=()=>stale('本次 AI 建议或文件已失效，请重新核对。')
 const expiry=()=>Date.now()+10*60_000
@@ -25,7 +26,7 @@ function remember(map,id,value){
 
 // Plans bind the exact materials. A proposal is a second, single-use receipt
 // for the output, never an instruction for the filesystem from the renderer.
-export function createImplementation({local,runner,serial,verify,inspect,projectPath}){
+export function createImplementation({local,runner,serial,verify,inspect,projectPath,checkpoint,refresh,feedback}){
   const store=local.implementation,files=implementationFiles(local.implementationBackups)
   const plans=new Map(),jobs=new Map(),undos=new Map()
   async function locked(identity,work){
@@ -65,12 +66,13 @@ export function createImplementation({local,runner,serial,verify,inspect,project
   }
   async function capture(p){
     const {current,...tools}=await inspect(p)
-    const snap=await captureImplementation(current,p,tools)
+    const snap=await captureImplementation(current,{...p,desktop:runner.desktop===true},tools)
     if(p.stamp&&p.stamp!==snap.stamp)changed()
     return snap
   }
   async function plan(identity,args){
     const settings=normalizeOptions(args.settings)
+    if(runner.desktop)normalizeDesktopSettings(settings)
     if(settings.instruction||typeof args.instruction!=='string'||args.instruction.length>4000||
        !args.instruction.isWellFormed()||args.instruction.includes('\0'))throw Error('请核对本次要求，最多 4000 字。')
     const p={...identity,settings,instruction:args.instruction.trim(),target:structuredClone(args.target)}
@@ -83,14 +85,15 @@ export function createImplementation({local,runner,serial,verify,inspect,project
   }
   async function work(job,prompt){
     let selected=job.threadId
-    const beforeSend=()=>serial(async()=>{
+    const beforeRelease=async()=>{
       ensureActive(job)
       await locked(job,async()=>{
         await lease(job)
         await capture(job)
         ensureActive(job)
       })
-    })
+    }
+    const beforeSend=()=>serial(beforeRelease)
     const onThread=async(id,replaced)=>{
       ensureActive(job)
       if(typeof id!=='string'||!id.trim()||id.length>512||selected!==job.threadId||
@@ -110,11 +113,12 @@ export function createImplementation({local,runner,serial,verify,inspect,project
     }))
     try{
       ensureActive(job)
-      const raw=await runner({root:job.root,modId:job.modId,threadId:job.threadId,replaceBusy:true,
-        settings:job.settings,signal:job.controller.signal,prompt,schema:implementationSchema,onThread,onStarted,beforeSend})
+      const raw=await runner({root:job.root,modId:job.modId,jobId:job.jobId,threadId:job.threadId,replaceBusy:true,
+        settings:job.settings,signal:job.controller.signal,prompt,schema:implementationSchema,
+        ...(!runner.desktop?{onThread,onStarted}:{beforeRelease,deadline:job.expires}),beforeSend})
       await serial(()=>locked(job,async()=>{
         ensureActive(job)
-        if(!job.started||job.threadId!==selected)changed()
+        if(!runner.desktop&&(!job.started||job.threadId!==selected))changed()
         await lease(job)
         const {file,base,before,ownedHash}=await capture(job)
         const proposal=proposeChanges(base,raw)
@@ -158,10 +162,12 @@ export function createImplementation({local,runner,serial,verify,inspect,project
     setImmediate(()=>void work(job,prompt))
     return result(job)
   }
+  const batch=createBatchImplementation({local,runner,serial,inspect,locked,ledger,lease,release,remember,check,verify,checkpoint,refresh,feedback})
   async function run(current,args){
-    if(!runner)throw Error('此宿主未接入 AI 辅助写入。')
     const {action,jobId,token,undoId}=args
     const identity={root:current.root,modId:current.project.modId}
+    if(action.startsWith('entry-impl-batch-'))return batch.run(identity,args)
+    if(!runner)throw Error('此宿主未接入 AI 辅助写入。')
     if(action==='entry-impl-plan')return plan(identity,args)
     if(action==='entry-impl-start')return start(identity,args)
     if(action==='entry-impl-undo'){
@@ -203,6 +209,7 @@ export function createImplementation({local,runner,serial,verify,inspect,project
     return written
   }
   async function reset(){
+    await batch.reset()
     for(const job of jobs.values())if(job.status==='running'){
       job.controller.abort()
       job.status='cancelled'

@@ -1,5 +1,9 @@
 import {randomUUID} from 'node:crypto'
-import {AI_MODEL_VERSION,AiRunnerError,runAi} from './ai-runner.mjs'
+import {AI_MODEL_VERSION,AiRunnerError,unavailableRunner} from './ai-contract.mjs'
+import {normalizeDesktopSettings} from './shell/recognition-options.mjs'
+import {cliProfile} from './cli-profile.mjs'
+const runAi=typeof __STUDIO_DESKTOP_AI__!=='undefined'&&__STUDIO_DESKTOP_AI__?
+  unavailableRunner:async args=>(await import('./ai-runner.mjs')).runAi(args)
 import {collect,entryKey} from './entry-materials.mjs'
 import {hash,stale} from './review-store.mjs'
 
@@ -11,7 +15,6 @@ const evidence=rows({id:string,line:{type:'integer'},quote:string})
 const schema={type:'object',additionalProperties:false,required:['effects','comparison','related'],properties:{
   effects:rows({text:string,evidence}),comparison:rows({name:string,design:string,actual:string,status:{...string,enum:states},evidence}),
   related:rows({name:string,text:string,evidence})}}
-const protocol=hash([AI_MODEL_VERSION,instruction,schema])
 const invalid=()=>{throw Error('报告格式无效')}
 const changed=()=>stale('分析范围已失效，请重新核对并确认。')
 function field(text){
@@ -54,29 +57,40 @@ function validate(raw,materials){
 const result=({jobId,status,message,report})=>({jobId,status,...(message?{message}:{}),...(status==='ready'?{report}:{})})
 
 export function createEntryAI({aiRunner=runAi,store,reviews,serial,verifyProject}){
+  const protocol=hash([aiRunner.desktop?'desktop-chat-v1':AI_MODEL_VERSION,instruction,schema])
   const plans=new Map(),jobs=new Map()
+  function verifyService(plan){
+    if(!aiRunner.desktop&&plan.profile!==cliProfile())changed()
+  }
   async function snapshot(current,plan,reads){
     if(entryKey(current,plan.ref)!==plan.key)changed()
     const scope=await collect(current,plan.ref,plan.options,reads,reviews)
     const prompt=instruction+'\n'+JSON.stringify(scope.payload)
-    return {...scope,prompt,digest:hash([protocol,scope.version,prompt])}
+    verifyService(plan)
+    const key=[protocol,plan.settings?.model,plan.settings?.effort,scope.version,prompt]
+    // Keep existing desktop chat digests unchanged.
+    if(!aiRunner.desktop)key.push('local-cli-profile-v1',plan.profile)
+    return {...scope,prompt,digest:hash(key)}
   }
   async function cache(root){
     const data=await store.get(root)
     return data?.protocol===protocol&&Array.isArray(data.entries)?data.entries:[]
   }
-  async function plan(current,{ref,dependencies,designId,primary,force},reads){
+  async function plan(current,{ref,dependencies,designId,primary,force,settings},reads){
     const key=entryKey(current,ref)
     for(const [id,p] of plans)if(p.key===key)plans.delete(id)
+    const chosen=aiRunner.desktop?normalizeDesktopSettings(settings):undefined
     const p={key,ref:structuredClone(ref),options:structuredClone({dependencies,designId,primary}),
-      root:current.root,modId:current.project.modId}
+      root:current.root,modId:current.project.modId,...(chosen?{settings:chosen}:{profile:cliProfile()})}
     const scope=await snapshot(current,p,reads)
     const hit=!force&&(await cache(p.root)).find(e=>e?.digest===scope.digest)
+    verifyService(p)
     if(hit)try{p.report=validate(hit.raw,scope.materials)}catch{/* Do not trust corrupt local entries. */}
     const planId=randomUUID()
     if(plans.size>=64)plans.delete(plans.keys().next().value)
     plans.set(planId,{...p,digest:scope.digest,expires:Date.now()+600000})
-    return {planId,materials:scope.preview,available:scope.available,cached:!!p.report}
+    return {planId,materials:scope.preview,available:scope.available,cached:!!p.report,
+      ...(chosen?{model:chosen.model,effort:chosen.effort}:{})}
   }
   async function verify(job){
     const current=await verifyProject(job.root,job.modId)
@@ -93,7 +107,11 @@ export function createEntryAI({aiRunner=runAi,store,reviews,serial,verifyProject
       if(!active(job))return
       let scope
       try{scope=await verify(job)}catch{job.status='stale';return}
-      if(active(job))response=Promise.resolve(aiRunner({prompt:scope.prompt,schema,signal:job.controller.signal}))
+      if(active(job))response=Promise.resolve(aiRunner({root:job.root,modId:job.modId,jobId:job.jobId,
+        ...(job.settings?{settings:job.settings,beforeRelease:async()=>{
+          if(!active(job))changed()
+          await verify(job)
+        }}:{profile:job.profile}),prompt:scope.prompt,schema,signal:job.controller.signal}))
     })
     if(!response)return
     const raw=await response
@@ -104,11 +122,13 @@ export function createEntryAI({aiRunner=runAi,store,reviews,serial,verifyProject
       const report=validate(raw,scope.materials)
       const entries=(await cache(job.root)).filter(e=>e?.digest!==job.digest)
       if(!active(job))return
+      try{verifyService(job)}catch{job.status='stale';return}
       if(JSON.stringify(raw).length<128000){
         entries.unshift({digest:job.digest,raw})
         await store.save(job.root,{protocol,entries:entries.slice(0,20)})
       }
       if(!active(job))return
+      try{verifyService(job)}catch{job.status='stale';return}
       job.report=report
       job.status='ready'
     })

@@ -4,13 +4,39 @@ import {parseClass} from './entry-csharp.mjs'
 import {designBinding} from './entry-identity.mjs'
 import {ownership,optionalText} from './entry-transaction.mjs'
 import {currentCode,implementationFile} from './implementation-files.mjs'
-import {hash,stale} from './review-store.mjs'
+import {hash,stale,readWorkspace} from './review-store.mjs'
+import {hasInsights,linkedRules} from './insight-handoff.mjs'
+import {rulesForItem} from './rule-evidence.mjs'
+import {dependencyIndex,impact} from './rule-dependencies.mjs'
 import {implementationPrompt} from './implementation-diff.mjs'
 
 const unavailable=()=>stale('文件、预设或来源已变化，请刷新并重新核对 AI 写入范围。')
 const one=items=>{if(items.length!==1)unavailable();return items[0]}
 const clean=s=>typeof s==='string'?s.replaceAll('\\','/'):''
 const filtered=(items,name)=>items.filter(i=>i.className===name)
+// The shared design omits preset IDs. Resolve local bindings again for each
+// preview, send and apply. A preset may have been renamed since import.
+export function designFileOwners(current,tools,w,file,generated=false){
+  const path=file.toLowerCase()
+  const rows=current.scan.items.filter(row=>clean(row.file).toLowerCase()===path)
+  const names=new Set(rows.map(row=>row.className?.toLowerCase()).filter(Boolean))
+  const uids=new Set(rows.map(row=>row.uid).filter(Boolean))
+  // Generated targets follow <className>.cs even before the first scan.
+  if(generated||!names.size)names.add(basename(path,'.cs'))
+  const matches=name=>typeof name==='string'&&names.has(name.toLowerCase())
+  const {drafts,ledger}=tools
+  const presets=['characters','cards','powers','relics','events','potions','enchantments'].flatMap(key=>drafts?.[key]??[])
+  if(drafts?.character)presets.push(drafts.character)
+  for(const p of presets)if(p?.uid&&matches(p.className))uids.add(p.uid)
+  for(const row of ledger?.pending??[])if(row.id&&matches(row.preset?.className))uids.add(row.id)
+  const bound=new Set((ledger?.bindings??[]).filter(b=>matches(b.className)||b.uid&&uids.has(b.uid)).map(b=>b.designId))
+  return w.items.filter(i=>bound.has(i.id)||matches(i.className)||matches(i.candidate?.preset?.className)||
+    i.files?.some(f=>clean(f).toLowerCase()===path))
+}
+function affectedTarget(current,tools,w,affected,target,file){
+  if(target.mode==='mechanism'&&affected.has(target.mechanism.id))return true
+  return designFileOwners(current,tools,w,file,target.mode==='sync').some(i=>affected.has(i.id))
+}
 export async function implementationShape(text){
   const shape=await parseClass(text,{kind:'implementationDiff',className:''})
   if(shape.error||!shape.name||!shape.header||!shape.structure)throw Error(shape.error||'无法核对目标 C# 类型。')
@@ -64,7 +90,7 @@ async function skeleton(current,target,tools){
   return {file,base:plan.content,context:item.excerpt}
 }
 
-export async function captureImplementation(current,{target,instruction},tools){
+export async function captureImplementation(current,{target,instruction,desktop=false},tools){
   const {root,project}=current
   const materials=[]
   let file,base,before,context,reference,linked
@@ -91,6 +117,18 @@ export async function captureImplementation(current,{target,instruction},tools){
     if(!instruction&&!context&&(!reference||reference===before||before===null))
       throw Error('请说明需要 AI 实现的特殊逻辑。普通改动请直接使用本地写入。')
   }
+  if(!tools.reviewedBatch){
+    const w=await readWorkspace(root)
+    const complex=w?.items?.filter(hasInsights)??[]
+    if(complex.length){
+      const docs=new Map(w.docs.map(d=>[d.id,d]))
+      const linked=w.items.map(i=>linkedRules(i,rulesForItem(docs.get(i.docId),i)))
+      const {edges}=dependencyIndex(linked)
+      const affected=new Set(impact(edges,complex.map(i=>i.id)).flat())
+      if(affectedTarget(current,tools,w,affected,target,file))
+        throw Error('此文件关联复杂规则，请从机制复核的 AI 实现计划核对后发送。')
+    }
+  }
   if(current.scan.items.some(i=>clean(i.file)===file&&['pool','cardPool','relicPool','potionPool'].includes(i.kind)))
     throw Error('池类由本地管理，不能通过 AI 写入。')
   const add=(label,text)=>materials.push({label,text:safe(text)})
@@ -105,5 +143,5 @@ export async function captureImplementation(current,{target,instruction},tools){
   if(before===null&&Object.hasOwn(manifest.files,file))stale('该文件原由创作台管理，请先恢复已删除的原件。')
   const definition=project.modJsonFile?await optionalText(root,clean(project.modJsonFile)):null
   const stamp=hash([root,project.modId,project.namespace,definition,manifest,tools.drafts,file,before,materials,target,tools.revisions,linked])
-  return {file,base,before,materials,stamp,ownedHash:manifest.files[file],prompt:implementationPrompt(materials)}
+  return {file,base,before,materials,stamp,ownedHash:manifest.files[file],prompt:implementationPrompt(materials,desktop)}
 }

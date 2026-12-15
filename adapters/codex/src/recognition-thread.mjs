@@ -4,7 +4,7 @@ import {realpath,mkdtemp,rmdir} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {AiRunnerError,cliPath,cliEnvironment,disabled} from './ai-runner.mjs'
-import {normalizeOptions} from './shell/recognition-options.mjs'
+import {normalizeOptions,recognitionModels,modelLabel} from './shell/recognition-options.mjs'
 
 const recognition={
   client:'studio_recognition',title:'设计识别',label:'识别',result:'清单',
@@ -29,6 +29,67 @@ function resumeError(error,id,label){
 }
 const fail=message=>new AiRunnerError(message)
 const aborted=()=>fail('已停止等待工程对话。')
+const catalogFailure='无法核对本机 Codex 的模型列表，请检查 CLI 登录并刷新模型。'
+
+// A catalog from the Desktop process can contain models the CLI cannot use.
+// Intersect the CLI inventory with the adapter's supported options. Never use
+// arbitrary model strings, descriptions or flags supplied by the project.
+export async function readModelCatalog(request){
+  const available=new Map(),seen=new Set()
+  let cursor
+  do{
+    if(seen.has(cursor)||seen.size>=20)throw fail(catalogFailure)
+    seen.add(cursor)
+    const page=await request('model/list',{limit:100,includeHidden:false,cursor},catalogFailure)
+    if(!Array.isArray(page?.data))throw fail(catalogFailure)
+    for(const row of page.data){
+      if(row?.hidden)continue
+      const supported=recognitionModels.find(m=>m.id===row?.model)
+      if(!supported)continue
+      const levels=row.supportedReasoningEfforts
+      if(!Array.isArray(levels))continue
+      const efforts=supported.efforts.filter(k=>levels.some(e=>e?.reasoningEffort===k))
+      if(efforts.length)available.set(supported.id,{id:supported.id,efforts})
+    }
+    cursor=page.nextCursor
+  }while(cursor)
+  return recognitionModels.map(m=>available.get(m.id)).filter(Boolean)
+}
+export function requireAvailable(catalog,model,effort,needsReceipt=false){
+  const entry=catalog.find(m=>m.id===model)
+  if(!entry)throw modelUnavailable(model)
+  if(!entry.efforts.includes(effort)||needsReceipt&&!entry.efforts.includes('low'))
+    throw fail(modelLabel(model)+' 当前不支持所需的推理强度，请重新选择。')
+}
+function modelUnavailable(model){
+  return Object.assign(fail('当前 Codex CLI 登录无法使用 '+modelLabel(model)+'，请选择其他可用模型后重新确认。'),{reason:'modelNotFound'})
+}
+export function turnFailure(error,model,label){
+  const info=error?.codexErrorInfo
+  const code=typeof info==='string'?info:Object.keys(info||{})[0]
+  // Do not forward the provider's diagnostic: it can contain request text.
+  if(code==='modelNotFound'||/model is not supported when using Codex|model[_ ]not[_ ]found/i.test(error?.message||''))return modelUnavailable(model)
+  if(code==='unauthorized')return fail('Codex CLI 登录已失效，请重新登录后重试。')
+  if(['usageLimitExceeded','sessionBudgetExceeded','apiKeySpendLimitExceeded','projectSpendLimitExceeded','organizationSpendLimitExceeded'].includes(code))
+    return fail('当前账户或项目额度不足，请核对额度后再试。')
+  if(['rateLimitExceeded','serverOverloaded'].includes(code))return fail('模型请求过于频繁或服务繁忙，请稍后重试。')
+  if(code==='contextWindowExceeded')return fail('内容超过模型上下文长度，请拆分后重试。')
+  if(['httpConnectionFailed','responseStreamConnectionFailed','responseStreamDisconnected','responseTooManyFailedAttempts'].includes(code))
+    return fail('连接 Codex 服务失败或中断，请检查网络后重试。')
+  return fail(label+'回合未完成，请重新核对后再试。')
+}
+export async function studioModelCatalog(){
+  const cwd=await realpath(await mkdtemp(path.join(tmpdir(),'studio-models-')))
+  let rpc
+  try{
+    rpc=connect(cwd,AbortSignal.timeout(12000))
+    await rpc.request('initialize',{clientInfo:{name:'studio_recognition',title:'创作台模型',version:'1.0.0'},
+      capabilities:{experimentalApi:true}},catalogFailure)
+    rpc.write({method:'initialized'})
+    return await readModelCatalog(rpc.request)
+  }catch{throw fail(catalogFailure)}
+  finally{rpc?.close();await rpc?.exited;await rmdir(cwd).catch(()=>{})}
+}
 function connect(cwd,signal){
   const args=[...disabled.flatMap(name=>['--disable',name]),'--enable','skip_host_skill_discovery',
     ...['web_search="disabled"','mcp_servers={}','project_doc_max_bytes=0','model_provider="openai"','shell_environment_policy.inherit="none"'].flatMap(v=>['-c',v]),
@@ -173,6 +234,8 @@ async function dedicatedChat({modId,threadId,onThread,onStarted,signal,settings,
       capabilities:{experimentalApi:true}},'Codex 对话服务启动失败，请检查本机 CLI 和登录。')
     rpc.write({method:'initialized'})
     if(signal.aborted)throw aborted()
+    requireAvailable(await readModelCatalog(rpc.request),model,effort,temporary)
+    if(signal.aborted)throw aborted()
     const area=await placement?.(rpc.request)
     if(signal.aborted)throw aborted()
     const mismatch='无法确认聊天已归入「'+label+'区」，未发送材料。'
@@ -226,10 +289,11 @@ async function dedicatedChat({modId,threadId,onThread,onStarted,signal,settings,
     const outputSchema=kind===implementation?
       {...schema,properties:{summary:{type:'string'},...schema.properties},required:['summary',...schema.required]}:schema
     const text=kind===receipt?'识别结果 TXT':instructions+'\n'+prompt
-    let turnId,answer,complete,messages=0
+    let turnId,answer,complete,lastError,messages=0
     const done=new Promise(resolve=>{complete=resolve})
     rpc.listen(({method,params:p})=>{
       if(!turnId||p?.threadId!==id)return
+      if(method==='error'&&p.turnId===turnId&&!p.willRetry)lastError=p.error
       if(method==='item/completed'&&p.turnId===turnId&&p.item?.type==='agentMessage'&&p.item.text?.trim())messages++
       if(method==='item/completed'&&p.turnId===turnId&&p.item?.type==='agentMessage'&&
         (p.item.phase==null||p.item.phase==='final_answer'))answer=p.item.text
@@ -238,11 +302,11 @@ async function dedicatedChat({modId,threadId,onThread,onStarted,signal,settings,
     await beforeSend?.()
     if(signal.aborted)throw aborted()
     await rpc.request('turn/start',{threadId:id,model,effort,environments:[],outputSchema,input:[{type:'text',text}]},
-      '工程聊天未能开始本轮'+label+'，请核对模型和推理强度。',result=>{turnId=result?.turn?.id})
+      error=>turnFailure(error,model,label),result=>{turnId=result?.turn?.id})
     if(!turnId)throw fail('未收到'+label+'轮次编号。')
     await onStarted?.(id)
     const result=await Promise.race([done,rpc.lost])
-    if(result.turn.status!=='completed')throw fail(label+'聊天未完成，请检查网络或模型可用性。')
+    if(result.turn.status!=='completed')throw turnFailure(result.turn.error??lastError,model,label)
     if(kind===receipt&&messages!==1)throw fail('聊天没有仅返回本次 TXT 链接。')
     return kind===receipt?validateReceipt(link,result.answer):finalReply(result.answer,kind,schema)
   }finally{

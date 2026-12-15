@@ -90,6 +90,10 @@
  .er-blank{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:32px}
  .er-notes,.er-recovery{max-height:6em;color:var(--warn);overflow:auto}
  .er-report h4,.er-group{margin-top:18px}
+ .er-undo{flex:1;min-height:100px;padding:0 18px}
+ .er-undo>.er-row{padding:13px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+ .er-undo .er-blocked{color:var(--warn)}
+ .er-undo .er-row>span:last-child{font-size:13px;line-height:1.6}
  .er-report .er-group>.er-row{border-top:1px solid var(--line);padding:10px 0}
  @container (max-width:960px){
   .er-detail{padding:14px}

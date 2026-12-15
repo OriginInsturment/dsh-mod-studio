@@ -19,7 +19,7 @@ export async function run({frame,page,nav,shot,fixture}){
     const docIds=value.docs.map(d=>d.id)
     const {batch}=await project.call('review-inspect',{docIds,local:true,designDigest:await designDigest(value,docIds)})
     await button('刷新批次').click()
-    await button(/^查看新批次|^提取复核 · [1-9]/).last().click()
+    await button(/^查看新批次|^提取复核 · \d+ 项 · 待处理 [1-9]/).last().click()
     await frame.getByLabel('提取批次').waitFor()
     assert.equal(await frame.getByLabel('提取批次').inputValue(),batch.id)
   }

@@ -18,6 +18,7 @@ import {PoolPage} from './content-pools.mjs'
 import {beginForm,commitPreset,baselineChanged,eventFormDraft} from './content-form.mjs'
 import {currentDesign} from './design-model.mjs'
 import {PendingEntries} from './review-pending.mjs'
+import {newPresetNamer} from './class-suggestions.mjs'
 import {revisionSource,withDeckOwner} from './card-revision-id.mjs'
 import {entryRef} from './entry-actions.mjs'
 
@@ -52,6 +53,7 @@ function Editing({ctx,form,props,keywordIndex,close,copy}){
   const {tab,edits}=ctx
   const [difference,compare]=useState(''),accept=useRef()
   const [draft,display]=useState(()=>tab==='events'&&form.mode==='resume'?eventFormDraft(form.value,ctx.contentTools):form.value)
+  const [suggestName]=useState(()=>newPresetNamer(form.mode))
   const [choice,ask]=useState(false),[error,report]=useState('')
   const live=useRef(draft),rev=useRef(form.rev||0),handle=useRef(),answer=useRef(),saving=useRef(false)
   const baseline=useRef(form.baseline===undefined?'unknown':form.baseline)
@@ -91,7 +93,8 @@ function Editing({ctx,form,props,keywordIndex,close,copy}){
   },[edits,id,tab])
   const setDraft=next=>{
     if(next===null){close();return}
-    const value=typeof next==='function'?next(live.current):next
+    const updated=typeof next==='function'?next(live.current):next
+    const value=baseline.current===null?suggestName(ctx,live.current,updated):updated
     rev.current=handle.current.change(value,baseline.current)
     live.current=value;display(value);report('')
   }
@@ -259,7 +262,7 @@ function Library(ctx){
       else{open(null);notice(cards?'原卡已失效，请重新扫描并选择卡牌。':'原条目已失效，请重新扫描并选择'+title+'。')}
     }
     const source=current?.code||form.source
-    return h(EntryEditor,{key:JSON.stringify(entry),ctx,entry,mode:'source',type:title,close:back,keywordIndex,
+    return h(EntryEditor,{key:JSON.stringify(entry),ctx:{...ctx,designWorkspace:workspace},entry,mode:'source',type:title,close:back,keywordIndex,
       ...(cards?{card:withDeckOwner(source,project)}:{renderPage:page=>h(SourceLibraryEditor,{...page,source,keywordIndex})})})
   }
   if(form)return h(Editing,{key:form.value.uid,ctx,props,form,keywordIndex,close,copy:value=>edit(value,'copy')})

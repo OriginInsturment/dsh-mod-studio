@@ -2,6 +2,7 @@ import {useState,useEffect} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {ProtoPage,PI} from './prototype.mjs'
 import {FileActions,relativeFile} from './workflows.mjs'
+import {TestWorkflow} from './test-workflow.mjs'
 
 export function compileView({root,attempt,compiling,record}){
   if(compiling)return {status:'编译中',record:null}
@@ -113,12 +114,16 @@ export function VerifyPage(ctx){
       h('small',null,'只读取版本信息，不会自动改写代码；代码结构问题请用本页「编译」按钮确认。')))
   return h(ProtoPage,{page:'verify',className:'cs-verify'},
     versionCard,
-    h('section',{className:'hero'},h('h2',null,'验证'),h('p',null,'编译检查 · '+(project.modName||project.modId))),
+    h('section',{className:'hero'},h('h2',null,'验证'),h('p',null,'编译检查 · '+(project.modName||project.modId)),
+      ctx.desktopAI&&h(TestWorkflow,{ctx}),
+      ctx.desktopAI&&button('检查规则与影响范围',()=>ctx.navigate('code',{section:'rules'})),
+      ctx.desktopAI&&ctx.implementationEnabled&&button('联动预览与写入历史',()=>ctx.navigate('code',{section:'rules',batch:true}))),
     h('div',{id:'out'},h('div',{className:'big '+(compiling?'run':!record||record.error?.code==='mod-studio/compile-cancelled'?'idle':record.passed?'ok':'no'),'data-status':display},h('span',{className:'ico'},h(PI,{name:record?(record.passed?'check':'warn'):'clock'})),
       h('div',{role:'status'},h('h2',null,display),h('p',null,record?.at?new Date(record.at).toLocaleString('zh-CN'):compiling?'正在运行编译，请稍候。':'编译结果会保存在本机。')),
       !!record?.errors?.length&&button('定位错误 · '+record.errors.length,jumpError),
       compiling?button(cancelling?'正在取消…':'取消编译',cancel,cancelling):button('编译',ctx.compileProject,ctx.busy,true)),
     (error||record?.error?.message)&&h('div',{className:'cs-alert',role:'alert'},error||record.error.message),
+    ctx.desktopAI&&h('small',{className:'ms2-hint'},'游戏测试与反馈中可编排取牌、遗物、状态和遭遇的手动复现步骤。'),
     record&&h('div',{className:'cards4'},metric('错误',record.errors?.length??0,filesFor(record.errors)),metric('警告',record.warnings?.length??0,filesFor(record.warnings)),
       metric('耗时',record.durationMs==null?'—':(record.durationMs/1000).toLocaleString('zh-CN',{maximumFractionDigits:3})+' 秒','dotnet build'),
       metric('记录','已保存','供发布页和提交说明引用')),

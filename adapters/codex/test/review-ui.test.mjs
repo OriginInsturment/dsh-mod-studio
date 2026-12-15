@@ -12,12 +12,12 @@ import {reviewRows} from '../src/shell/review-model.mjs'
 const content='## 卡牌\n### 星火\n类名：Spark\n类型：攻击\n费用：\n效果：造成 5 点伤害。\n### 晨光一击\n类名：Dawn\n类型：攻击\n费用：2\n效果：造成 10 点伤害。\n## 遗物\n### 流光指环\n类名：Jade\n稀有度：普通\n效果：每回合开始抽 1 张牌'
 const w=workspace(null,[{uid:'d',title:'初稿',content}])
 const ctx={state:{root:'fixture'},drafts:{},tab:'design'}
-function fixture(id='a',damage=8){
+function fixture(id='a',damage=8,codeByUid){
   const items=fromRules(w.docs[0],parseDesignText(content).candidates).map((item,i)=>({...item,id:String(i)}))
   const batch={id,seq:1,docIds:['d'],items,designDigest:'digest'}
   const drafts={cards:[{className:'Dawn',uid:'u',title:'晨光一击',type:'Attack',cost:1,damage,hasAttack:true,upgradeDamage:4}]}
   const ledger={version:1,bindings:[{designId:'dawn',kind:'cards',uid:'u',name:'晨光一击',className:'Dawn',docId:'d',base:{cost:1,damage:6},seq:0,choices:{}}],pending:[],processed:[],history:[],links:[]}
-  const rows=reviewRows({workspace:w,batch,drafts,project:{},ledger,buffers:[],scan:{items:[]}})
+  const rows=reviewRows({workspace:w,batch,drafts,project:{},ledger,buffers:[],scan:{items:[]},codeByUid})
   return {batch,rows,token:'token-'+id}
 }
 function start(){
@@ -27,6 +27,25 @@ function start(){
   return {session,slot}
 }
 const panel=(session,options={})=>render(h(ExtractionReview,{session,ctx,...options}))
+test('重识别单列磁盘值，按字段确认且代码变化清除旧选择',()=>{
+  const session=reviewSession({},'fixture')
+  session.w=w
+  const view=cost=>fixture('a',6,new Map([['u',{file:'Scripts/Dawn.cs',values:{damage:6,cost}}]]))
+  const slot=acceptInspection(session,view(0))
+  const before=panel(session)
+  assert.match(before,/Scripts\/Dawn.cs/)
+  assert.match(before,/费用，采用磁盘代码 0/)
+  assert.match(before,/费用，保留当前 1/)
+  assert.match(before,/费用，采用新版 2/)
+  chooseReview(slot,'1',{field:'cost',choice:'code'})
+  const row=reviewSummary(slot).rows[1]
+  assert.equal(row.result.action,'update')
+  assert.deepEqual(row.decision.choices,{cost:'code'})
+  assert.equal(row.result.preset.cost,0)
+  acceptInspection(session,view(3))
+  assert.equal(slot.choices.has('1'),false)
+  assert.equal(reviewSummary(slot).rows[1].selected,false)
+})
 for(const [source,label] of [['model','AI 识别'],['local','本地识别']])test(source+' preview publishes its batch selector with the rows, even without a history refresh',()=>{
   const {session}=start()
   session.batches=[{id:'a',seq:1,source:'ai',count:1,remaining:1}]
@@ -42,6 +61,19 @@ test('design: three stable tabs and empty review actions; no saving on first rea
   const session=reviewSession({},'fixture')
   assert.match(render(h(Editor,{ctx,w,session})),/文档.*提取复核.*概念参考/s)
   assert.match(panel(session),/去写文档.*刷新批次/s)
+})
+test('design: review tab separates total and remaining for the selected page and active batch',()=>{
+  const session=reviewSession({},'fixture')
+  session.batches=[{id:'all',source:'model',docIds:['d','other'],count:9,remaining:2}]
+  session.active='all'
+  session.outlines=[{id:'all',reviewId:'page',source:'model',scope:'selected',docIds:['d']}]
+  session.pageBatches=[{id:'page',source:'model',docIds:['d'],count:6,remaining:0}]
+  const tabs=()=>render(h(Editor,{ctx,w,session})).match(/提取复核[^<]*/)?.[0]
+  assert.equal(tabs(),'提取复核 · 6 项 · 待处理 0')
+  session.pageBatches[0].remaining=3
+  assert.equal(tabs(),'提取复核 · 6 项 · 待处理 3')
+  session.tab='review'
+  assert.equal(tabs(),'提取复核 · 9 项 · 待处理 2')
 })
 test('review: filter keeps hidden decisions, unresolved conflicts cannot be checked, keep-only confirmation and clear',()=>{
   const {session,slot}=start()
@@ -88,6 +120,20 @@ test('review: history has per-item results, return and specific content targets'
   assert.match(panel(session),/星火.*缺少费用.*打开.*晨光一击.*对象已变更/s)
   assert.deepEqual(reviewDestination(result),['cards',{pendingId:'uid',section:'pending'}])
   assert.deepEqual(reviewDestination({...result,pendingId:null,uid:'abc',action:'create'}),['cards',{id:'abc'}])
+})
+test('desktop import history exposes item, batch and whole-batch withdrawal, keeping a separate confirmation',()=>{
+  const {session,slot}=start()
+  session.report={batchId:'a',results:[{id:'0',kind:'cards',name:'星火',action:'pending',pendingId:'uid',undoId:'op'}]}
+  session.history=[session.report]
+  const html=panel(session,{ctx:{...ctx,desktopAI:true}})
+  assert.match(html,/批量撤回/)
+  assert.match(html,/全部撤回/)
+  assert.match(html,/撤回此项/)
+  assert.doesNotMatch(html,/确认撤回/)
+  session.report=null
+  slot.rows[0].status='finished'
+  slot.focus='0'
+  assert.match(panel(session,{ctx:{...ctx,desktopAI:true}}),/撤回此项/)
 })
 test('model event review shows verified stages and option text before import',()=>{
   const session=reviewSession({},'fixture')

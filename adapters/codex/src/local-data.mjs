@@ -37,9 +37,25 @@ export function createLocalData(dataRoot, guardData) {
     return recent
   }
   return {
+    testIssues:{
+      get:(root,modId)=>read(recordFile(root,'test-issues',modId),null),
+      save:(root,value)=>save(recordFile(root,'test-issues',value.modId),value)
+    },
+    testDeployments:{
+      get:(root,modId)=>read(recordFile(root,'test-deployments',modId),null),
+      save:(root,value)=>save(recordFile(root,'test-deployments',value.modId),value)
+    },
+    ruleDecisions: {
+      get:(root,modId)=>read(recordFile(root,'rule-decisions',modId),null),
+      save:(root,value)=>save(recordFile(root,'rule-decisions',value.modId),value)
+    },
     implementation: {
       get:(root,modId)=>read(recordFile(root,'implementation',modId),null),
       save:(root,value)=>save(recordFile(root,'implementation',value.modId),value)
+    },
+    implementationGroups: {
+      get:(root,modId)=>read(recordFile(root,'implementation-groups',modId),null),
+      save:(root,value)=>save(recordFile(root,'implementation-groups',value.modId),value)
     },
     implementationBackups: {
       get:(root,modId)=>read(recordFile(root,'implementation-backups',modId),null),
@@ -48,6 +64,8 @@ export function createLocalData(dataRoot, guardData) {
     entry: {get:root=>read(recordFile(root,'entry-edits'),null),save:(root,value)=>save(recordFile(root,'entry-edits'),value)},
     entryAI: {get:root=>read(recordFile(root,'entry-ai'),null),save:(root,value)=>save(recordFile(root,'entry-ai'),value)},
     review: {
+      checkpoint:root=>read(recordFile(root,'recognition-progress'),null),
+      remember:(root,value)=>save(recordFile(root,'recognition-progress'),value),
       get:root=>read(recordFile(root,'review'),undefined),
       save:(root,value)=>save(recordFile(root,'review'),value),
       // Same key as the engine's rootKey. Read only: writes still go through save-drafts.
@@ -55,6 +73,14 @@ export function createLocalData(dataRoot, guardData) {
         createHash('sha1').update(root.toLowerCase()).digest('hex').slice(0,16)+'.json'),undefined),
     },
     editor: {get:root=>read(recordFile(root,'editors'),null),save:(root,id)=>save(recordFile(root,'editors'),id)},
+    cliSettings:{
+      get:(root,modId)=>read(recordFile(root,'cli-settings',modId),null),
+      save:(root,value)=>save(recordFile(root,'cli-settings',value.modId),value)
+    },
+    aiSettings: {
+      get:(root,modId)=>read(recordFile(root,'ai-settings',modId),null),
+      save:(root,value)=>save(recordFile(root,'ai-settings',value.modId),value)
+    },
     ui: {get:root=>read(recordFile(root,'ui'),null),save:(root,value)=>save(recordFile(root,'ui'),value)},
     pending: {get:root=>read(recordFile(root,'pending'),null),save:(root,value)=>save(recordFile(root,'pending'),value)},
     recent: { list, add: (root,name) => update(root,{root,name,openedAt:new Date().toISOString()}), forget: root => update(root) },

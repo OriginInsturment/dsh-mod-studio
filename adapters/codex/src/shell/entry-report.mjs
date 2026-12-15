@@ -2,6 +2,8 @@ import {Fragment,useEffect,useRef,useState} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {btn,hint,bar,check} from './content-ui.mjs'
 import {entryCall} from './entry-editor.mjs'
+import {openDesktopTask,DesktopTaskButton} from './desktop-ai.mjs'
+import {DesktopSettings,useDesktopSettings,settingsTitle} from './desktop-settings.mjs'
 
 const tabs={effects:'效果解析',comparison:'设计对照',related:'关联内容'}
 const roleNames={source:'实现',design:'设计',dependency:'依赖'}
@@ -49,9 +51,14 @@ export function updateEntryJob(jobs,key,jobId,result,error){
   else jobs.delete(key)
   return result
 }
-export function EntryReport({ctx,entry,designLink,close}){
-  const [jobs]=useState(()=>ctx.view?(ctx.view.entryJobs??=new Map()):new Map())
+export function EntryReport(props){
+  const {ctx,entry}=props
   const key=JSON.stringify([ctx.state.root,ctx.state.project.modId,entry])
+  return h(EntryReportSession,{...props,key,identity:key})
+}
+function EntryReportSession({ctx,entry,designLink,close,identity:key}){
+  const desktopSettings=useDesktopSettings(ctx)
+  const [jobs]=useState(()=>ctx.view?(ctx.view.entryJobs??=new Map()):new Map())
   const saved=jobs.get(key)
   const [plan,set]=useState(saved?.plan),[job,show]=useState(saved?{jobId:saved.jobId,status:saved.unknown?'unknown':'running'}:null)
   const [selection,select]=useState(saved?.selection||{dependencies:[],primary:entry.file})
@@ -59,21 +66,22 @@ export function EntryReport({ctx,entry,designLink,close}){
   const serial=useRef(0),live=useRef(false),starting=useRef(false)
   const call=(action,body)=>entryCall(ctx,entry,'entry-ai-'+action,body)
   const running=job?.status==='running',unresolved=running||job?.status==='unknown'
-  async function prepare(options){
-    if(unresolved||starting.current)return
+  async function prepare(options,chosen=desktopSettings.settings){
+    if(unresolved||starting.current||desktopSettings.loading)return
     const id=++serial.current
     jobs.delete(key);select(options);show(null);set(null);warn('');lock(true)
     try{
-      const result=await call('plan',options)
+      const result=await call('plan',{...options,...(ctx.desktopAI?{settings:chosen}:{})})
+      if(ctx.desktopAI&&(result.model!==chosen.model||result.effort!==chosen.effort))throw Error('分析设置已变化，请重新核对范围。')
       if(live.current&&id===serial.current)set(result)
     }catch(e){if(live.current&&id===serial.current)warn(e.message)}
     finally{if(live.current&&id===serial.current)lock(false)}
   }
   useEffect(()=>{
     live.current=true
-    if(!saved)prepare(selection)
+    if(!saved&&!desktopSettings.loading)prepare(selection,desktopSettings.settings)
     return()=>{live.current=false;serial.current++}
-  },[])
+  },[desktopSettings.loading])
   useEffect(()=>{
     if(job?.status!=='running')return
     let timer,active=true
@@ -92,13 +100,14 @@ export function EntryReport({ctx,entry,designLink,close}){
     return()=>{active=false;clearTimeout(timer)}
   },[job])
   async function start(){
-    if(starting.current||busy||job||!plan?.planId)return
+    if(starting.current||busy||job||settingsBusy||!plan?.planId)return
     starting.current=true;lock(true);warn('')
     try{
       const result=await call('start',{planId:plan.planId,confirm:true})
       if(!result.jobId)throw Error('分析任务没有返回编号。')
       jobs.set(key,{plan,selection,jobId:result.jobId})
       if(live.current)show({...result,status:'running'})
+      if(live.current&&ctx.desktopAI&&!plan.cached)try{await openDesktopTask(ctx,result.jobId)}catch(e){if(live.current)warn(e.message)}
     }catch(e){if(live.current){set(null);warn(e.message)}}
     finally{starting.current=false;if(live.current)lock(false)}
   }
@@ -120,16 +129,27 @@ export function EntryReport({ctx,entry,designLink,close}){
   const chosen=materials.find(m=>m.role==='design')
   const deps=available.filter(m=>m.role==='dependency')
   const again=()=>prepare({...selection,force:true})
+  const settingsBusy=ctx.desktopAI&&(desktopSettings.loading||!!plan&&
+    (plan.model!==desktopSettings.settings.model||plan.effort!==desktopSettings.settings.effort))
+  function changeAiSettings(next){
+    if(unresolved||busy||starting.current)return
+    desktopSettings.update(next)
+    prepare(selection,next)
+  }
   return h(ctx.Modal,{title:'AI 解析与对照 · '+entry.name,onClose:close,wide:true},
     h('div',{className:'entry-stack'},
       error&&h('p',{role:'alert'},error),
+      ctx.desktopAI&&h(Fragment,null,
+        h(DesktopSettings,{settings:unresolved&&plan?.model?plan:desktopSettings.settings,onChange:changeAiSettings,disabled:unresolved||busy||desktopSettings.loading,label:'详情分析模型设置'}),
+        desktopSettings.error&&hint(desktopSettings.error),
+        (unresolved||job?.status==='ready')&&plan?.model&&hint('本次预选 '+settingsTitle({model:plan.model,effort:plan.effort}))),
       plan&&h('details',{open:!job},
         h('summary',null,'材料范围 · '+materials.reduce((n,m)=>n+m.chars,0)+' 字'+(plan.cached?' · 复用已有分析':job?'':' · 将消耗模型额度')),
         materials.map(m=>h('p',{key:m.id},[roleNames[m.role],m.label,m.file,m.line&&m.role!=='design'&&'第 '+m.line+' 行',m.chars+' 字'].filter(Boolean).join(' · '))),
         chosen?.text&&h('details',{key:chosen.id},h('summary',null,job?'本次设计原文':'查看待发送的设计原文'),
           h('pre',{style:{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}},chosen.text)),
         !chosen&&hint('未选择设计，仅解析源码。'),
-        !job&&h('fieldset',{disabled:busy,className:'entry-stack'},
+        !job&&h('fieldset',{disabled:busy||settingsBusy,className:'entry-stack'},
           (!!designs.length||chosen)&&h('label',null,'对照设计',
             h('select',{className:'ms2-select',value:chosen?.id||'',onChange:e=>prepare({...selection,designId:e.target.value})},
               h('option',{value:''},'仅解析源码'),
@@ -137,9 +157,12 @@ export function EntryReport({ctx,entry,designLink,close}){
           !!deps.length&&h('b',null,'可选依赖和辅助文件'),
           deps.map(m=>h('div',{key:m.id},check(m.label,selection.dependencies.includes(m.id),yes=>prepare({...selection,dependencies:yes?[...selection.dependencies,m.id]:selection.dependencies.filter(id=>id!==m.id)})))))),
       busy&&hint(unresolved?'正在请求取消…':'核对材料中…'),
-      !job&&plan&&hint('仅分析以上已保存的材料，不会修改工程。'),
+      !job&&plan&&hint('仅分析以上已保存的材料，不会修改工程。'+(plan.cached?'':!ctx.desktopAI?
+        '确认后将所列材料发送给本机 Codex CLI 配置的模型服务。':
+        plan.model?'请发送「识别区」调度草稿，核对任务聊天后回此放行材料。预选 '+settingsTitle({model:plan.model,effort:plan.effort})+'。':'')),
       job?.message&&hint(job.message),
-      running&&hint('正在后台分析，可返回详情后重新打开。'),
+      running&&hint(ctx.desktopAI?'等待桌面新聊天交回分析，可返回详情后重新打开。':'正在后台分析，可返回详情后重新打开。'),
+      running&&h(DesktopTaskButton,{ctx,jobId:job.jobId,onError:warn}),
       job?.status==='unknown'&&!job.message&&hint('上次未收到有效回执，请重试读取进度或取消原任务。'),
       job?.status==='ready'&&job.report&&h(Report,{ctx,report:job.report,materials}),
       job?.status==='stale'&&!job.message&&hint('材料已变化，旧结果不作为当前结论。'),
@@ -149,5 +172,5 @@ export function EntryReport({ctx,entry,designLink,close}){
         job?.status==='unknown'&&btn('重试读取',()=>{warn('');show({jobId:job.jobId,status:'running'})},'',{disabled:busy}),
         !unresolved&&!busy&&(job||error||plan?.cached)&&btn('重新核对范围',again),
         !unresolved&&!busy&&(error||job||chosen||selection.dependencies.length>0)&&btn('仅主实现重新核对',()=>prepare(mainOnly(entry))),
-        !job&&plan&&btn('确认分析',start,'accent',{disabled:busy||!materials.some(m=>m.role==='source')}))))
+        !job&&plan&&btn('确认分析',start,'accent',{disabled:busy||settingsBusy||!materials.some(m=>m.role==='source')}))))
 }

@@ -1,6 +1,6 @@
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
-import {lstat,realpath,mkdir,open,link,rename,unlink} from 'node:fs/promises'
+import {lstat,realpath,mkdir,open,link,rename,unlink,readFile} from 'node:fs/promises'
 import {optionalText,checkedPath,fingerprint} from './entry-transaction.mjs'
 import {stale,hash} from './review-store.mjs'
 
@@ -32,27 +32,67 @@ export async function currentCode(root,file){
   return optionalText(root,file)
 }
 const changed=()=>stale('原文件已变化，未覆盖。请重新核对并生成差异。')
-async function replace(root,file,before,after){
+// The staged file keeps its filesystem identity across rename/link. Recording
+// it before publication distinguishes our file from a competing creator's.
+export async function fileIdentity(absolute,links=1n){
+  const s=await lstat(absolute,{bigint:true})
+  if(!s.isFile()||s.nlink!==links||!s.ino)invalid()
+  return [s.dev,s.ino,s.birthtimeNs].join('/')
+}
+// A crash can leave both names alive between link() and unlink(). Only
+// detach the exact scratch name from the journal, never another hard link.
+export async function clearStage(root,file,nonce,expected,text){
+  if(!nonce)return
+  if(!/^[0-9a-f-]{36}$/.test(nonce))invalid()
+  const target=await destination(root,file)
+  const temp=target+'.'+nonce+'.tmp'
+  const info=await lstat(temp,{bigint:true}).catch(e=>{if(e.code!=='ENOENT')throw e})
+  if(!info)return
+  if(info.nlink===2n){
+    if(await fileIdentity(target,2n)!==expected)changed()
+  }else if(info.nlink!==1n)invalid()
+  if(await fileIdentity(temp,info.nlink)!==expected||info.size!==BigInt(Buffer.byteLength(text))||
+     !(await readFile(temp)).equals(Buffer.from(text)))changed()
+  await unlink(temp)
+}
+export async function replace(root,file,before,after,journal){
   const absolute=await destination(root,file,before===null)
   const check=async()=>{
     if(await currentCode(root,file)!==before)changed()
     if(before!==null)await checkedPath(root,file)
+    if(journal&&before!==null&&await fileIdentity(absolute)!==journal.expected)changed()
   }
   await check()
   if(after===null){
     // Only undo of an unchanged, newly created file reaches this branch.
+    if(journal){
+      await journal.stage(null)
+      await check()
+    }
     await unlink(absolute)
+    journal?.published()
   }else{
-    const temp=absolute+'.'+randomUUID()+'.tmp'
+    const nonce=randomUUID()
+    const temp=absolute+'.'+nonce+'.tmp'
     const handle=await open(temp,'wx',before===null?0o600:(await lstat(absolute)).mode)
+    let staged
     try{
       try{await handle.writeFile(after);await handle.sync()}finally{await handle.close()}
+      if(journal){
+        staged=await fileIdentity(temp)
+        await journal.stage(staged,nonce)
+        if(await fileIdentity(temp)!==staged||!(await readFile(temp)).equals(Buffer.from(after)))changed()
+      }
       await check()
       if(before===null){
         // Atomic create-if-absent: a competing creator must never be overwritten.
         await link(temp,absolute)
       }else await rename(temp,absolute)
-    }finally{await unlink(temp).catch(e=>{if(e.code!=='ENOENT')throw e})}
+      journal?.published()
+    }finally{
+      if(staged)await clearStage(root,file,nonce,staged,after)
+      else await unlink(temp).catch(e=>{if(e.code!=='ENOENT')throw e})
+    }
   }
   if(await currentCode(root,file)!==after)stale('文件写入后读回不符，请核对备份和磁盘。')
 }

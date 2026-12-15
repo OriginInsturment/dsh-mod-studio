@@ -4,6 +4,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { AiRunnerError, createAiRunner, runAi } from '../src/ai-runner.mjs'
+import {mcpList} from './cli-profile-fixture.mjs'
 
 const schema = {type:'object', properties:{text:{type:'string'}}, required:['text'], additionalProperties:false}
 const prompt = '假想设计稿：测试中文\n--resume "a" $env:STUDIO_WORKSPACE & | ; 📘'
@@ -16,6 +17,7 @@ function fake(script, {timeoutMs, onLaunch} = {}) {
     timeoutMs,
     executable: () => process.execPath,
     launch(file, args, options) {
+      if(args.at(-1)==='list')return mcpList()
       const schemaPath = args[args.indexOf('--output-schema') + 1]
       const root = path.dirname(options.cwd)
       const call = {
@@ -51,7 +53,8 @@ test('background CLI uses a fresh empty cwd, explicit lockdown, piped UTF-8 only
     for (const key of ['STUDIO_WORKSPACE','CODEX_THREAD_ID','OPENAI_API_KEY','OPENAI_BASE_URL'])
       assert.ok(!(key in options.env))
     assert.deepEqual(args.slice(0, 3), ['--ask-for-approval', 'never', 'exec'])
-    for (const flag of ['--ephemeral','--ignore-user-config','--skip-git-repo-check','--strict-config',
+    assert.ok(!args.includes('--ignore-user-config')&&!args.some(a=>a.startsWith('model_provider=')))
+    for (const flag of ['--ephemeral','--skip-git-repo-check','--strict-config',
       'web_search="disabled"','mcp_servers={}','project_doc_max_bytes=0']) assert.ok(args.includes(flag))
     for (const name of ['shell_tool','unified_exec','apps','plugins','hooks','memories','browser_use','multi_agent'])
       assert.equal(args[args.indexOf(name)-1], '--disable')
@@ -94,5 +97,5 @@ test('invalid JSON, non-object and nonzero exit are rejected without echoing the
 
 test('missing executable does not expose local paths', async () => {
   const run = createAiRunner({executable:()=>path.join(process.execPath, 'private-path', 'missing-cli')})
-  await assert.rejects(run(request), err => err instanceof AiRunnerError && /无法启动/.test(err.message) && !err.message.includes('private-path'))
+  await assert.rejects(run(request), err => err instanceof AiRunnerError && /无法启动|无法确认.*MCP/.test(err.message) && !err.message.includes('private-path'))
 })

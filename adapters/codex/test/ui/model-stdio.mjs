@@ -7,6 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {readConfig} from '../../src/config.mjs'
 import {createHost} from '../../src/host.mjs'
 import {createServer} from '../../src/server.mjs'
+import {recognitionModels} from '../../src/shell/recognition-options.mjs'
 const config=await readConfig()
 const aiRunner=async({prompt,signal})=>{
   if(prompt.includes('不应发送'))throw Error('unexpected selection')
@@ -153,4 +154,4 @@ const receiptRunner=async args=>{
   return args.link
 }
 const studio=await createHost({...config,aiRunner,chatRunner:aiRunner,receiptRunner},()=>import('../../../../index.js'))
-await createServer({studio,html:''}).connect(new StdioServerTransport())
+await createServer({studio,html:'',modelCatalog:async()=>recognitionModels}).connect(new StdioServerTransport())

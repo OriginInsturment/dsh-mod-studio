@@ -76,7 +76,7 @@ export async function run({frame,page,nav,shot,fixture}){
   await result.getByText('穿林',{exact:true}).waitFor()
   await review.waitFor()
   assert.ok(await review.isEnabled())
-  assert.match(await result.textContent(),/可复核\s*6/)
+  assert.match(await result.textContent(),/已核验\s*6/)
   assert.match(await issues.textContent(),/未通过.*2/)
   assert.doesNotMatch(await result.innerText(),/归舟|点灯/)
   await shot('01-overview')

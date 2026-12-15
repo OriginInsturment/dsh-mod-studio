@@ -6,6 +6,7 @@ import {readEvidence} from './entity-evidence.mjs'
 import {EntryActions,entryRef} from './entry-actions.mjs'
 import {EntityEntry,entityEdits} from './entity-entry.mjs'
 import {NetworkPage} from './design-network.mjs'
+import {RuleWorkbench} from './rule-workbench.mjs'
 import {currentDesign,entityRows,names,kinds} from './design-model.mjs'
 import {renderCodeHtml} from './code-highlight.mjs'
 import {h,el,box,space,tab,clickable,row,hint,btn,input,select,source,sourceWarnings,designRequest,compareSaved,filesOf,uid} from './design-ui.mjs'
@@ -173,10 +174,10 @@ function Flow({ctx,w,save,result}){
     chosen?.file&&btn('在代码结构中查看',()=>ctx.navigate('code',{file:chosen.file}))))
 }
 
-export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
+export function Code({ctx,w,save,result,tools,history,refreshAI,notify,workspaceRevision}){
   const [editing,open]=useState(null)
   const active=currentDesign(w),mechanisms=active.items.filter(i=>i.kind==='mechanism')
-  const [network,setNetwork]=useState(()=>ctx.focus?.file?'':ctx.view?.network||'')
+  const [network,setNetwork]=useState(()=>ctx.focus?.file?'':ctx.desktopAI&&ctx.focus?.section==='rules'?'rules':ctx.view?.network||'')
   const [id,pick]=useState(ctx.view?.id||''),[flow,toggle]=useState(!ctx.focus?.file&&!!ctx.view?.flow),[legacy,scan]=useState(false),[query,search]=useState(ctx.focus?.file?'':ctx.view?.query||'')
   const [path,show]=useState(ctx.focus?.file||ctx.view?.path||''),[limit,more]=useState(ctx.view?.limit||80)
   const [panel,view]=useState(ctx.focus?.file?'正文':'文件')
@@ -228,7 +229,7 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
   }
   const manifest=ctx.state.manifest?.files||[]
   const generated=new Set((Array.isArray(manifest)?manifest.map(f=>typeof f==='string'?f:f.path):Object.keys(manifest)).map(f=>f?.replaceAll('\\','/')))
-  const TABS=[{id:'code',label:'机制与代码'},{id:'dataflow',label:'数据流网络'},{id:'hierarchy',label:'结构分层网络'},{id:'flow',label:'流程图'},...(ctx.legacy?[{id:'legacy',label:'扫描列表'}]:[])]
+  const TABS=[{id:'code',label:'机制与代码'},...(ctx.desktopAI?[{id:'rules',label:'机制复核'}]:[]),{id:'dataflow',label:'数据流网络'},{id:'hierarchy',label:'结构分层网络'},{id:'flow',label:'流程图'},...(ctx.legacy?[{id:'legacy',label:'扫描列表'}]:[])]
   const activeTab=network||(legacy?'legacy':flow?'flow':'code')
   const chooseTab=target=>{
     if(target==='code'){setNetwork('');toggle(false);scan(false);view('文件')}
@@ -238,6 +239,7 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
   }
   const tabBar=box('bar',h('h2',null,'代码结构'),box('tabs',...TABS.map(entry=>tab(entry.label,()=>chooseTab(entry.id),activeTab===entry.id))),space(),tools)
   if(editing)return h(EntityEntry,{ctx,...editing,close:()=>open(null)})
+  if(ctx.desktopAI&&network==='rules')return h(Fragment,null,tabBar,h(RuleWorkbench,{key:workspaceRevision,ctx,w,workspaceRevision}))
   if(network)return h(Fragment,null,tabBar,h(DirectoryStatus,{ctx}),h(NetworkPage,{ctx,w,kind:network,history:history||[],refreshAI,notify}))
   return h(Fragment,null,
     tabBar,
@@ -253,6 +255,7 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify}){
           i===entry&&h('section',{className:'entry-mechanism'},
             h(EntryActions,{ctx,...entityEdits(open,entryRef('mechanism',i,null,i,(i.files||[]).filter(f=>allowed.includes(f)&&/\.(cs|gd)$/i.test(f))),i)}),
             btn('查看设计',()=>ctx.navigate('design',{id:i.docId,section:i.id})),
+            ctx.desktopAI&&btn('核对规则',()=>{if(ctx.view)ctx.view.ruleItem=i.id;chooseTab('rules')}),
             h(Links,{ctx,w,save,entry:i}),
             hint(i.excerpt?.slice(0,80)),hint('来自 '+source(w,i))))),
         !entry&&hint('在「设计文档 → AI 识别」复核并写入机制条目后，可在此关联文件。'),

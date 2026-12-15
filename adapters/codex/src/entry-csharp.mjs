@@ -163,7 +163,96 @@ class Program {
     }
     return new {parts};
   }
+  // Batch paired syntax snapshots in one process. No compilation of the
+  // supplied text, symbol resolution, call-graph or gameplay inference.
+  static string Behavior(string before,string after,HashSet<string> names,out string[] hooks){
+    hooks=Array.Empty<string>();
+    ClassDeclarationSyntax Owner(string text){
+      var root=CSharpSyntaxTree.ParseText(text).GetRoot();
+      if(root.ContainsDiagnostics || root.DescendantTrivia().Any(t=>t.IsDirective && t.GetStructure() is not NullableDirectiveTriviaSyntax))return null;
+      var types=root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>().ToArray();
+      return types.Length==1 ? types[0] as ClassDeclarationSyntax : null;
+    }
+    var next=Owner(after);
+    var old=Owner(before);
+    if(next==null || old==null || old.Identifier.ValueText!=next.Identifier.ValueText || Ns(next)!=Ns(old))return "unknown";
+    bool Prose(string name)=>name.Contains("Description")||name.Contains("HoverTip")||name is "ToString" or "GetText" or "GetTitle";
+    // A private method (including default accessibility) may be an unused helper.
+    bool Visible(MethodDeclarationSyntax m)=>!m.Modifiers.Any(K.PrivateKeyword) &&
+      m.Modifiers.Any(t=>t.Kind() is K.PublicKeyword or K.ProtectedKeyword or K.InternalKeyword);
+    bool Hook(MethodDeclarationSyntax m)=>Visible(m)&&names.Contains(m.Identifier.ValueText);
+    MethodDeclarationSyntax[] Methods(ClassDeclarationSyntax c){
+      var methods=c.Members.OfType<MethodDeclarationSyntax>().Where(m=>!Prose(m.Identifier.ValueText)).ToArray();
+      var main=methods.Where(Hook).ToArray();
+      return main.Length>0?main:methods.Where(m=>m.Identifier.ValueText!="OnUpgrade").ToArray();
+    }
+    var methods=Methods(next);
+    if(methods.Length==0)return next.Members.Any(n=>n is PropertyDeclarationSyntax p&&Prose(p.Identifier.ValueText) ||
+      n is MethodDeclarationSyntax m&&Prose(m.Identifier.ValueText))?"description":"missing";
+    string Tokens(SyntaxNode n)=>string.Join(" ",n.DescendantTokens().Select(t=>t.Kind() is
+      K.StringLiteralToken or K.InterpolatedStringTextToken or K.MultiLineRawStringLiteralToken or K.SingleLineRawStringLiteralToken ? "<text>" : t.Text));
+    bool Empty(ExpressionSyntax e){
+      if(e is AwaitExpressionSyntax a)e=a.Expression;
+      return e==null || e is ThrowExpressionSyntax t && Empty(t.Expression) ||
+        e is ObjectCreationExpressionSyntax o && o.Type.ToString() is "NotImplementedException" or "System.NotImplementedException" ||
+        e is MemberAccessExpressionSyntax m && m.Name.Identifier.ValueText=="CompletedTask" &&
+          m.Expression.ToString() is "Task" or "ValueTask" or "System.Threading.Tasks.Task" or "System.Threading.Tasks.ValueTask";
+    }
+    bool Stub(StatementSyntax s)=>s switch {
+      EmptyStatementSyntax=>true,ReturnStatementSyntax r=>Empty(r.Expression),
+      ThrowStatementSyntax t=>Empty(t.Expression),ExpressionStatementSyntax e=>Empty(e.Expression),_=>false
+    };
+    // Check every named hook before aggregating the changed methods. Another
+    // timing's implementation never fills an empty hook in the same class.
+    hooks=methods.Where(Hook).Where(m=>m.Body!=null?m.Body.Statements.All(Stub):
+      m.ExpressionBody!=null && Empty(m.ExpressionBody.Expression))
+      .Select(m=>m.Identifier.ValueText).Distinct().ToArray();
+    if(hooks.Length>0)return "stub";
+    bool Executable(ExpressionSyntax e)=>e switch {
+      AwaitExpressionSyntax a=>Executable(a.Expression),
+      InvocationExpressionSyntax i=>!Prose(i.Expression.ToString()) && i.Expression.ToString()!="nameof" &&
+        i.Expression is not MemberAccessExpressionSyntax {Expression:BaseExpressionSyntax},
+      AssignmentExpressionSyntax a=>!Prose(a.Left.ToString()),
+      BinaryExpressionSyntax or ConditionalExpressionSyntax=>true,
+      PostfixUnaryExpressionSyntax or PrefixUnaryExpressionSyntax=>true,
+      _=>false
+    };
+    // Compare actual expression tokens. A new local function, an extra
+    // CompletedTask or a string edit around an old action is not a new action.
+    IEnumerable<string> Actions(MethodDeclarationSyntax m){
+      if(m.ExpressionBody?.Expression is ExpressionSyntax arrow && Executable(arrow))yield return Tokens(arrow);
+      if(m.Body==null)yield break;
+      foreach(var statement in m.Body.Statements){
+        var action=statement switch {
+          ExpressionStatementSyntax e=>e.Expression,ReturnStatementSyntax r=>r.Expression,_=>null
+        };
+        if(Executable(action))yield return Tokens(action);
+        if(statement is ReturnStatementSyntax or ThrowStatementSyntax)yield break;
+      }
+    }
+    var prior=Methods(old).ToLookup(p=>p.Identifier.ValueText);
+    var results=new HashSet<string>();
+    foreach(var group in methods.GroupBy(m=>m.Identifier.ValueText)){
+      if(group.Count()!=1||prior[group.Key].Count()>1)return "unknown";
+      var m=group.First();
+      if(m.Body==null&&m.ExpressionBody==null)return "unknown";
+      var actions=Actions(m).ToArray();
+      if(actions.Length==0 || !Visible(m))
+        results.Add("unknown");
+      else if(prior[group.Key].FirstOrDefault() is MethodDeclarationSyntax original && actions.SequenceEqual(Actions(original)))
+        results.Add("same");
+      else results.Add("changed");
+    }
+    return results.Count==1?results.First():"unknown";
+  }
   static object Inspect(Input input) {
+    if(input.kind=="behaviorBatch"){
+      var names=input.key.Split(',').ToHashSet();
+      return Enumerable.Range(0,input.bases.Length/2).Select(i=>{
+        var result=Behavior(input.bases[i*2],input.bases[i*2+1],names,out var hooks);
+        return new {result,hooks};
+      }).ToArray();
+    }
     var tree=CSharpSyntaxTree.ParseText(input.source);
     var root=tree.GetRoot();
     if(tree.GetDiagnostics().Any(x=>x.Severity==DiagnosticSeverity.Error))return new {error="C# 语法不完整，不能确认位置。"};

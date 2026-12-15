@@ -2,6 +2,18 @@
  .lh.dd-compact-title{height:49px;padding:0 16px}
  .dd-compact-title b{font-size:14px;font-weight:650}
  .dd-compact-title svg{display:block;flex:none;color:light-dark(#6150cb,#9b94ff)}
+ .dd-recognition-transport{padding:12px 12px 0;display:grid;gap:6px;font-size:12px}
+ .dd-recognition-transport [role=group]{display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:9px;background:var(--panel2);border:1px solid var(--line)}
+ .dd-recognition-transport button{font:inherit;line-height:1.5;color:var(--mu);background:transparent;border:0;border-radius:6px;cursor:pointer;padding:5px 0}
+ .dd-recognition-transport button[aria-pressed=true]{background:light-dark(#fff,#343954);color:light-dark(#4736a2,#d9d6ff);font-weight:600;box-shadow:0 1px 3px #161e381c}
+ .dd-recognition-transport button:disabled{cursor:default}
+ .dd-recognition-transport button:hover:enabled{color:var(--tx)}
+ .dd-recognition-transport button:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+ .dd-cli-usage{display:flex;gap:3px;align-items:center;justify-content:space-between;font-size:11px;color:var(--mu);font-variant-numeric:tabular-nums}
+ .dd-cli-usage[data-exhausted=true]{color:light-dark(#9b460a,#ffbc81)}
+ .dd-cli-usage button{display:grid;place-items:center;flex:none;width:22px;height:22px;padding:0}
+ .dd-cli-usage button:hover:enabled{background:var(--panel2)}
+ .dd-recognition-transport+.dd-compact-controls{padding-top:8px}
  .dd-compact-controls{padding:15px 15px 17px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;font-size:13px;line-height:1.5}
  .dd-compact-controls label{display:grid;gap:6px;color:light-dark(#373e53,#d3d9ea)}
  .dd-compact-optional{margin-left:6px;color:light-dark(#555f75,#9da7bf);font-size:12px}
@@ -22,6 +34,28 @@
  .dd-compact-actions button:hover:not(:disabled){filter:brightness(1.09)}
  .dd-compact-actions button:active:not(:disabled){transform:translateY(1px)}
  .dd-compact-actions [role=status]{margin:0 auto 0 2px;color:light-dark(#5044ae,#bebaff);font-weight:500}
+ .dd-pause-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+ .dd-pause-actions [role=status]{grid-column:1/-1;min-height:22px;flex-wrap:wrap;gap:3px 8px;justify-content:flex-start;overflow-wrap:anywhere}
+ .dd-pause-actions [role=status] small{font-size:12px;color:var(--mu)}
+ .dd-pause-actions button{padding:0 3px}
+ .dd-team-plan,.dd-team-current,.dd-ai-task .impl-note{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+ .dd-team-plan ol{margin:0;padding:5px 0 5px 1.8em;border-block:1px solid var(--line);line-height:1.7}
+ .dd-team-plan li::marker{color:var(--ac2);font-variant-numeric:tabular-nums}
+ .dd-team-plan li small{display:block}
+ .dd-team-nav{display:grid;gap:4px}
+ .dd-auto-row{display:flex;align-items:center;justify-content:space-between;gap:4px;min-height:31px;font-size:12px;color:var(--tx)}
+ .dd-auto-row+.dd-auto-row{border-top:1px solid var(--line)}
+ .dd-auto-row span{color:var(--mu)}
+ .dd-auto-row[data-status=running] span{color:light-dark(#49419c,#b5b7ff)}
+ .dd-team-nav button{display:flex;align-items:center;justify-content:space-between;background:transparent;color:var(--tx);font:inherit;font-size:12px;min-height:32px;padding:4px 6px;border:1px solid transparent;border-radius:7px;cursor:pointer}
+ .dd-team-nav button:disabled{cursor:default;opacity:1;color:var(--mu)}
+ .dd-team-nav button:hover:enabled{background:var(--panel)}
+ .dd-team-nav button[aria-pressed=true]{background:light-dark(#edf0ff,#2c3252);border-color:light-dark(#acb4ed,#505c99);color:light-dark(#343a91,#e4e8ff)}
+ .dd-team-nav button:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+ .dd-team-nav [data-status=complete] span{color:var(--ac2)}
+ .dd-ai-task .impl-note p{margin:0}
+ .dd-ai-task .impl-note .btn{padding:6px;font-size:12px}
+ .dd-ai-task .impl-note :is(input,textarea){width:100%;min-width:0}
  .dd-compact-actions i{width:14px;height:14px;border:2px solid light-dark(#c7c9e8,#444670);border-top-color:light-dark(#6c55de,#a79aff);border-right-color:light-dark(#3974da,#80acff);border-radius:50%;animation:dd-compact-spin .86s linear infinite}
  @media(prefers-reduced-motion:reduce){.dd-compact-actions i{animation:none}}
 }

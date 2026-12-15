@@ -5,6 +5,7 @@ import {currentDesign,assertCurrent,sourceRange,sourceStatus,batchLabel,workspac
 import {h,el,box,space,tab,row,hint,btn,input,select,stamp,record,compareSaved,source,sourceWarnings,uid} from './design-ui.mjs'
 import {CompactTitle} from './compact-controls.mjs'
 import {Recognition,useRecognition,useDocSelection,liveStatus} from './recognition.mjs'
+import {recognitionProgress} from './auto-recognition.mjs'
 import {ExtractionReview,reviewSession,acceptInspection,acceptReport} from './extraction-review.mjs'
 import {insertTemplate} from './design-templates.mjs'
 import {Code,Entities} from './design-code.mjs'
@@ -503,7 +504,7 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
     }
   },[ai.task?.status])
   const all=eligible.size>0&&selected.size===eligible.size
-  const statuses={new:'○ 未识别',changed:'● 已改',ready:'✓ 已识别',running:'◷ 处理中',failed:'! 失败',empty:'○ 0 项',partial:'! 部分识别'}
+  const statuses={new:'○ 未识别',changed:'● 已改',ready:'✓ 已识别',running:'◷ '+(recognitionProgress(ai.task)?.badge||'处理中'),resumable:'◷ 待续',failed:'! 失败',empty:'○ 0 项',partial:'! 部分识别'}
   function documentRow(d){
     const status=liveStatus(eligible.get(d.id),ai.task)
     return h('div',{key:d.id,className:'di'+(d.category==='设计'?'':' x')+(doc===d?' on':'')},
@@ -538,12 +539,19 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
     const wanted=w.docs.find(d=>d.id===target)
     if(!wanted){notify('原文已失效，无法定位。');return}
     pick(target)
-    if(ctx.focus?.section){
+    if(Number.isSafeInteger(ctx.focus?.line)&&ctx.focus.line>0&&ctx.focus.quote){
+      const lines=wanted.content.split(/\r?\n/),idx=ctx.focus.line-1,quote=ctx.focus.quote
+      const offset=lines[idx]?.indexOf(quote)
+      if(offset>=0&&lines[idx].lastIndexOf(quote)===offset){
+        const start=lines.slice(0,idx).reduce((n,line)=>n+line.length+1,0)+offset
+        view('正文');jump(start,start+quote.length,wanted.id)
+      }else notify('原句已变化或位置不唯一，请重新核对。')
+    }else if(ctx.focus?.section){
       const range=sourceRange(wanted,currentDesign(w).items.find(i=>i.docId===target&&i.id===ctx.focus.section)||{})
       if(range){view('正文');jump(range.start,range.end)}
       else notify('原文已变更或摘录重复，无法唯一定位，请重新提取。')
     }
-  },[ctx.focus?.id,ctx.focus?.section])
+  },[ctx.focus?.id,ctx.focus?.section,ctx.focus?.line,ctx.focus?.quote])
   const changed=changedRange(doc?.extracted,doc?.content)
   const choose=id=>{view('正文');pick(id);toggle(false);confirm(false)}
   function add(category,copy=false){
@@ -627,10 +635,10 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
   const perDoc=outline&&eligible.get(doc.id)?.status!=='changed'&&allBatches.find(b=>b.id===preferred&&!b.historyOnly)
   const batch=perDoc||allBatches.find(b=>b.id===batchId)||latestBatch
   const newBatch=latestBatch&&batchId&&latestBatch.id!==batchId&&latestBatch.remaining
-  const disabled=session.saving||ctx.busy||busy
+  const disabled=session.saving||session.refreshingReport||ctx.busy||busy
   return h(Fragment,null,
     box('tabs3',tab('文档',()=>onTab('docs'),page==='docs',disabled),
-      tab('提取复核'+(batch?' · '+batch.remaining:''),()=>onTab('review',perDoc?.id),page==='review',disabled),
+      tab('提取复核'+(batch?' · '+batch.count+' 项 · 待处理 '+batch.remaining:''),()=>onTab('review',perDoc?.id),page==='review',disabled),
       tab('概念参考',()=>onTab('concept'),page==='concept',disabled),
       session.recovery&&page!=='review'&&btn('有待恢复的导入',()=>onTab('review'),false,disabled),
       !session.recovery&&newBatch>0&&btn('查看新批次 · '+latestBatch.remaining+' 项',()=>onTab('review',latestBatch.id),false,disabled),
@@ -672,6 +680,7 @@ function DesignSession({ctx}){
     const session=reviewSession(ctx.view,root)
     session.loading=false
     session.saving=false
+    session.refreshingReport=false
     session.stale=true
     if(ctx.focus?.id&&ctx.focus!==session.opened){
       if(editor)session.tab='docs'
@@ -792,8 +801,15 @@ function DesignSession({ctx}){
       }else if(!silent)notify(options.length?'':'还没有可用的结果。')
     }catch(e){if(current()&&token===generation.current)notify(e.message)}
   }
+  async function manualRefresh(){
+    if(!current()||session.loading||session.saving||session.refreshingReport||ctx.busy)return
+    session.refreshingReport=true
+    draw()
+    try{await refresh(false,true)}
+    finally{if(current()){session.refreshingReport=false;draw()}}
+  }
   function changeTab(page,id){
-    if(session.saving||ctx.busy)return
+    if(session.saving||session.refreshingReport||ctx.busy)return
     if(page==='review'&&id&&!session.recovery){
       notify('')
       inspect({batchId:id,enter:true})
@@ -809,7 +825,7 @@ function DesignSession({ctx}){
     if(page==='review'&&batchId&&!session.recovery)inspect({batchId})
   }
   async function apply(action,payload){
-    if(!current()||session.loading||session.saving||ctx.busy||action==='review-apply'&&(session.stale||session.recovery))return
+    if(!current()||session.loading||session.saving||session.refreshingReport||ctx.busy||action==='review-apply'&&(session.stale||session.recovery))return
     if(action==='review-apply'){
       const slot=session.slots.get(session.active)
       if(!slot||payload.token!==slot.token)return
@@ -828,6 +844,12 @@ function DesignSession({ctx}){
       const result=await ctx.commitReview(action,payload)
       if(!current())return
       acceptReport(session,result)
+      if(result.report?.results.some(r=>['undo','reopen'].includes(r.action))){
+        const id=result.report.batchId
+        const slot=session.slots.get(id)
+        if(slot)Object.assign(slot,{filter:'all',query:'',kind:'',targets:{},sources:[],focus:result.report.results[0].id,folded:new Set()})
+        session.active=id
+      }
       if(result.workspace){
         session.w=workspace(result.workspace)
         set(session.w)
@@ -838,9 +860,13 @@ function DesignSession({ctx}){
     }catch(e){if(current())notify(e.message)}
     finally{
       if(current()){
+        session.refreshingReport=true
         session.saving=false
-        await refresh(true,true)
-        if(current())draw()
+        try{await refresh(true,true)}
+        finally{
+          session.refreshingReport=false
+          if(current())draw()
+        }
       }
     }
   }
@@ -856,7 +882,7 @@ function DesignSession({ctx}){
       set(session.w)
       refresh(true,true)
     }).catch(e=>{if(live&&current())notify(e.message)})
-    const check=()=>{if(current()&&!session.saving&&!session.loading)refresh(true)}
+    const check=()=>{if(current()&&!session.saving&&!session.loading&&!session.refreshingReport)refresh(true)}
     if(editor)window.addEventListener('focus',check)
     return ()=>{live=false;alive.current=false;session.composing=false;generation.current++;inspection.current++;window.removeEventListener('focus',check)}
   },[root])
@@ -864,7 +890,7 @@ function DesignSession({ctx}){
   const subtitle=analysis?'记录实测问题，选择交给 AI 的资料；在控制台排查当前工程的操作和编译错误。':editor?'AI 识别设计文档，复核后写入内容页。':kindsText(ctx.tab)
   const tools=h('fieldset',{className:'dd-tools',disabled:!!(session.saving||ctx.busy)},hint(status),status==='保存失败'&&btn('重试保存',()=>save(pending.current)),
     history.length>1&&select('AI 结果批次',result?.id||'',history.map(r=>r.id),id=>{offer(history.find(r=>r.id===id));showLinks(null)},(_,index)=>batchLabel(history[index],index)),
-    btn(editor?'刷新批次':'刷新 AI 结果',()=>refresh(false,true),false,session.loading||session.saving))
+    btn(editor?'刷新批次':'刷新 AI 结果',manualRefresh,false,session.loading||session.saving||session.refreshingReport))
   async function reloadEntryDesign(){
     await flushDesign()
     const d=await api('project-record-read',{kind:'design',name:'workspace'})
@@ -873,8 +899,8 @@ function DesignSession({ctx}){
     session.w=workspace(d.value)
     set(session.w)
   }
-  const props={ctx:{...ctx,reloadEntryDesign},w,save,notify,session,result,history,tools,refreshAI:()=>refresh(true),onApply:apply,onTab:changeTab,api,prepare,
-    onRefresh:payload=>payload?inspect(payload):refresh(false,true)}
+  const props={ctx:{...ctx,reloadEntryDesign},w,workspaceRevision:revision.current,save,notify,session,result,history,tools,refreshAI:()=>refresh(true),onApply:apply,onTab:changeTab,api,prepare,
+    onRefresh:payload=>session.refreshingReport?undefined:payload?inspect(payload):manualRefresh()}
   return h(ProtoPage,{page:editor||association?'doc':code?'code':analysis?'ai':'list',wrap:!code||!!association,className:'dd-page dd-work'},
     !code&&!editor&&h('section',{className:'hero studio-heading'},h('h2',null,title),h('p',null,subtitle)),
     !analysis&&!code&&!editor&&tools,

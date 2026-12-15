@@ -1,4 +1,5 @@
 import {Fragment} from 'react'
+import {FieldSync} from './field-sync.mjs'
 import { useState, useEffect, useRef } from 'react'
 import {ProtoPage,PI} from './prototype.mjs'
 import { studioElement as h } from '../client-bridge.mjs'
@@ -116,7 +117,8 @@ function Workshop({ctx,root}){
     if(!armed){transition({type:'armed',value:true});inform('再次点击「确认发布到创意工坊」才会调用 steamcmd 上传。');return}
     transition({type:'armed',value:false});setPublishing(true);fail('');inform('')
     try{
-      const data=await ctx.api('studio-workshop-publish',{projectRoot:root,confirm:true,account:form.account.trim(),vdf:prepared.vdf})
+      const data=await ctx.api('studio-workshop-publish',{projectRoot:root,confirm:true,account:form.account.trim(),vdf:prepared.vdf,
+        ...(ctx.desktopAI?{preparationId:prepared.preparationId}:{})})
       if(!ctx.isCurrentProject())return
       transition({type:'result',value:{root,...data}})
       inform(data.status==='published'?'发布完成。':data.notice||(data.status==='prepared'?'已生成上传文件，但本机条件不足，未上传。':'发布未完成，请查看输出尾部。'))
@@ -156,6 +158,10 @@ function Workshop({ctx,root}){
         armed&&!publishing&&button('取消',()=>{transition({type:'armed',value:false});inform('')})),
       publishBlocked&&!result&&hint(publishBlocked),
       prepared&&h('div',{className:'cs-row workshop-files'},hint('上传文件：'),h('code',null,prepared.vdf)),
+      prepared?.releaseCheck&&h('details',{className:'release-check'},
+        h('summary',null,'已核对 '+prepared.releaseCheck.files.length+' 个文件 · 查看上传副本'),
+        hint(prepared.uploadFolder),hint('改动内容、副本、预览图或上传配置后请重新生成。'),
+        h(FileList,{files:prepared.releaseCheck.files})),
       command&&h('div',{className:'cs-row'},h('pre',{className:'workshop-pre','aria-label':'steamcmd 命令'},command)),
       tail&&h('div',{className:'cs-row'},h('details',{className:'workshop-details',open:true},h('summary',null,'最近一次发布输出 · 末尾 40 行'),h('pre',{className:'workshop-pre'},tail))),
       info?.lastResult&&hint('最近发布：'+(info.lastResult.ok?'成功':'未完成')+' · '+when(info.lastResult.at)+(info.lastResult.durationMs!=null?' · '+(info.lastResult.durationMs/1000).toFixed(1)+' 秒':'')),
@@ -186,7 +192,7 @@ function Page(ctx) {
     finally{if(seq.current===ticket)wait(false)}
   }
   useEffect(()=>{refresh();return()=>{seq.current++}},[])
-  async function execute() {
+  async function execute(approval) {
     const order=pending
     if(!order||ctx.busy||loading||ctx.projectRoot.current!==root) return
     ask(null)
@@ -195,7 +201,7 @@ function Page(ctx) {
     const scope=git?'git':'release'
     ctx.publishSave?.(scope,'saving')
     try {
-      const result=await call(order.action,{...order.args,confirm:true,revision:state.revision})
+      const result=await call(order.action,{...order.args,...(order.audit?approval:{}),confirm:true,revision:state.revision})
       if(!ctx.isCurrentProject())return
       if(order.action==='release-save')ctx.view.releaseDrafts.delete(releaseKey(state))
       if(git)ctx.publishSave?.(scope,'saved')
@@ -216,14 +222,17 @@ function Page(ctx) {
   return h(ProtoPage,{page:git?'git':'rel',className:'rel-page'},
     h('section',{className:'hero'},h('h2',null,git?'Git 仓库':'发布'),
       h('p',null,git?(state&&!state.repo?'此工程还没有 Git 仓库':root):[ctx.state.project.modName,state?.version&&'当前版本 '+state.version,state?.entries?.find(e=>e.version===state.version&&e.library===state.library&&(e.batch??'')===state.batch)?.status||'开发中'].filter(Boolean).join(' · ')),
-      button(loading?'正在读取…':'刷新',()=>{inform('');refresh()},locked)),
+      h('div',{className:'release-tools'},
+        !git&&ctx.implementationEnabled&&h(FieldSync,{ctx,initial:'history'}),
+        button(loading?'正在读取…':'刷新',()=>{inform('');refresh()},locked))),
     error&&h('div',{role:'alert',className:'cs-alert'},error),
     notice&&h('div',{role:'status',className:'rel-success'},notice),
     state&&h('fieldset',{disabled:locked},h(git?Repository:Records,{key:state.revision,s:state,ctx,ask,refs,parent})),
     !git&&state&&h(Workshop,{key:'workshop-'+root,ctx,root}),
     pending&&h(ctx.Modal,{title:pending.title,onClose:()=>ask(null)},
-      h('div',{className:'cs-dialog rel-confirm'},hint(root),h('pre',null,pending.detail),
-        row(button('取消',()=>ask(null)),button('确认执行',execute,locked,true)))))
+      pending.audit?h(PackageConfirmation,{ctx,order:pending,revision:state.revision,cancel:()=>ask(null),execute,locked}):
+        h('div',{className:'cs-dialog rel-confirm'},hint(root),h('pre',null,pending.detail),
+          row(button('取消',()=>ask(null)),button('确认执行',execute,locked,true)))))
 }
 const pushOrder=s=>({title:'确认推送并读回',action:'git-push',args:{remote:s.remote,branch:s.branch,head:s.head},
   detail:s.remote+'\n分支 '+s.branch+'\n提交 '+s.head+'\n将推送该分支尚未上传的全部历史。'})
@@ -313,6 +322,39 @@ export function compatibility(reference,build,saves){
     {tone:unsupported?'fail':complete?'pass':'pending',label:unsupported?'存在不支持项':complete?'已验证':saves.some(x=>x.status==='未验证')?'未验证':'含无此数据项',detail:verified+' / 3 已验证'}
   ]
 }
+function FileList({files}){
+  return h('pre',{className:'workshop-pre'},files.map(f=>f.path+' · '+f.size+' B\n'+f.hash).join('\n'))
+}
+function PackageConfirmation({ctx,order,revision,cancel,execute,locked}){
+  const [folder,point]=useState(order.folder||'dist')
+  const [report,show]=useState(null),[busy,wait]=useState(false),seq=useRef(0)
+  async function inspect(){
+    const ticket=++seq.current
+    wait(true);show(null)
+    try{
+      const data=await ctx.api('studio-release-check',{projectRoot:ctx.state.root,folder,revision,confirm:true})
+      if(ticket===seq.current&&ctx.isCurrentProject())show(data.releaseCheck)
+    }catch(error){if(ticket===seq.current)show({allowed:false,reason:error.message})}
+    finally{if(ticket===seq.current)wait(false)}
+  }
+  useEffect(()=>{inspect();return ()=>{seq.current++}},[revision])
+  const valid=report?.allowed===true&&!!report.digest&&!busy
+  const entry=order.args.entry
+  const action=(title,fn,disabled=false,primary=false)=>h('button',{type:'button',className:'ms2-btn'+(primary?' accent':''),onClick:fn,disabled},title)
+  return h('div',{className:'cs-dialog rel-confirm rel-package'},
+    h('div',{className:'rel-package-title'},h('b',null,ctx.state.project.modId+' · '+entry.version),hint(ctx.state.root)),
+    h('div',{className:'release-check'},
+      busy&&h('small',{role:'status'},'正在核对正式包…'),
+      valid&&h('details',null,h('summary',null,'已核对 '+report.files.length+' 个文件 · '+folder),
+        h(FileList,{files:report.files})),
+      report?.reason&&h('div',{role:'alert',className:'cs-alert'},report.reason),
+      !valid&&!busy&&row(input('包目录（工程内）',folder,v=>{point(v);show(null)},'dist',500),
+        action('重新核对',inspect,locked||!folder.trim())),
+      valid&&action('更换目录',()=>show(null),locked)),
+    h('dl',null,...order.summary.map(([label,value])=>h(Fragment,{key:label},h('dt',null,label),h('dd',null,value)))),
+    hint('只保存本地发布记录，不会上传文件。'),
+    row(action('取消',cancel),action('确认执行',()=>execute({folder,releaseDigest:report.digest}),locked||!valid,true)))
+}
 function Records({s,ctx,ask}) {
   const drafts=ctx.view.releaseDrafts??=new Map()
   const key=releaseKey(s)
@@ -325,6 +367,7 @@ function Records({s,ctx,ask}) {
     saves:Object.keys(saveLabels).map(key=>saved?.saves?.find(x=>x.key===key)||{key,status:'未验证',note:''}),
     migrationItems:s.migrations.map(m=>saved?.migrationItems?.find(x=>x.at===m.at)||s.entries.flatMap(x=>x.migrationItems||[]).find(x=>x.at===m.at)||{at:m.at,items:{}})}))
   const [e,set]=useState(()=>drafts.get(key)?.value||initial)
+  const required=ctx.desktopAI&&e.status==='已发布'
   const stale=drafts.has(key)&&drafts.get(key).base!==JSON.stringify(initial)
   useEffect(()=>{publishRecords(ctx,key)},[key])
   function changeVersion(v){
@@ -362,7 +405,13 @@ function Records({s,ctx,ask}) {
       row(h('b',null,'待核对：'+([!s.compile?.passed&&'编译',!e.installed&&'安装',!e.tested&&'游戏实测',e.saves.some(x=>x.status==='未验证')&&'旧档回读'].filter(Boolean).join('、')||'无')),
         e.saves.some(x=>x.status==='不支持')&&h('span',{className:'rel-status','data-tone':'fail'},'旧档存在不支持项，请核对兼容风险'),
         drafts.has(key)&&hint('发布记录未保存 · 本次会话保留'),
-        button('保存核对与发布记录',()=>ask({title:'保存到 .modstudio/records/releases.json',action:'release-save',args:{entry:e},detail:confirmation+'\n只登记记录，不会上传或发布。'}),!s.version||stale,true)),
+        button('保存核对与发布记录',()=>ask({title:required?'确认发布记录':'保存到 .modstudio/records/releases.json',
+          action:'release-save',audit:required,folder:saved?.releaseCheck?.folder,args:{entry:e},
+          summary:[['发布状态',e.status],['兼容目标',target(e)],['对应标签',e.tag],['发布位置',e.location],
+            ['安装与实测',[e.installed?'已安装':'未确认安装',e.tested?'已实测':'未实测',e.testNote].filter(Boolean).join(' · ')],
+            ...e.saves.map(x=>[saveLabels[x.key],[x.status,x.note].filter(Boolean).join(' · ')]),
+            ...e.migrationItems.map(m=>['迁移 '+when(m.at),Object.entries(m.items).map(([k,v])=>migrationLabels[k]+' '+v).join('、')])].filter(([,v])=>v),
+          detail:confirmation+'\n只登记记录，不会上传或发布。'}),!s.version||stale,true)),
       stale&&row(h('span',{role:'alert'},'核对记录已在其他地方修改。请先复制需要保留的输入。'),button('放弃草稿并载入最新记录',()=>{drafts.delete(key);set(initial);publishRecords(ctx,key)})),
       row(input('新版本号',version,changeVersion,'0.2.0',64),button('修改版本号',()=>ask({title:'修改清单版本号',action:'release-version',args:{version},
         detail:s.file+'\n'+s.version+' → '+version+'\n只更新清单。请先保存本页尚未记录的内容。'}),!s.file||!version||version===s.version),

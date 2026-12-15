@@ -2,21 +2,28 @@
 
 在 DeepSeek Harness（DSH）或 Codex 里制作《杀戮尖塔 2》Mod：打开 Godot 4.5.1 Mono 工程，用可视化预设编辑卡牌、遗物、能力、药水、事件、附魔与角色，把设计文档解析成可复核的内容，**预览后才写入** C# 与本地化文件。
 
-**[下载 Codex 1.1.11](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/codex-v1.1.11)** · **[下载 DSH 1.1.10](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.1.10)**。按宿主选择安装包：
+**[下载创作台 1.2.0](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.2.0)** · [仓库内安装包](docs/installers/1.2.0/) · [双端更新记录](CHANGELOG-DUAL.md)
 
-| 用途 | 文件 |
-| --- | --- |
-| Codex 插件 | [dsh-mod-studio-codex-1.1.11.zip](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/codex-v1.1.11/dsh-mod-studio-codex-1.1.11.zip) |
-| DSH 原生版（未变动） | [dsh-mod-studio-1.1.10.tgz](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/v1.1.10/dsh-mod-studio-1.1.10.tgz) |
-| Codex 开发源码 | [creation-studio-codex-1.1.11-17e5de6e449c-source.zip](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/codex-v1.1.11/creation-studio-codex-1.1.11-17e5de6e449c-source.zip) |
+选择与宿主对应的一份安装包。升级前请保存表单，并备份工程和草稿。GitHub 自动生成的 Source code 压缩包用于查阅源码。
 
-GitHub 自动生成的 Source code 不是插件安装包。升级前请保存未完成的表单并备份工程与草稿。
+| 宿主 | 安装包 | 说明 |
+| --- | --- | --- |
+| DeepSeek Harness（DSH） | [dsh-mod-studio-1.2.0.tgz](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/v1.2.0/dsh-mod-studio-1.2.0.tgz) | [原生版使用说明](adapters/dsh-native/docs/DETAIL.md) |
+| Codex Desktop | [dsh-mod-studio-codex-1.2.0.zip](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/v1.2.0/dsh-mod-studio-codex-1.2.0.zip) | [配置与安装](adapters/codex/release/README-zh.md) |
 
-## Codex 1.1.11 · 2026-12-13
+## 分支
 
-- 设计识别改为后台提取，每篇文档独立生成 TXT，识别区聊天仅回传文件链接。加强器具、混合关键词、起始牌份数、条件和跨阶段事件的原文核对。遗物复核分段展示触发时机和效果，不把条件值当成固定效果。
-- 新增「AI 辅助写入」：复杂效果、机制和 C# 冲突可在实现区按 Mod 单独提案。先核对材料再发送，逐行检查差异后由作者确认写入。支持在结果页撤销，源文件变动后须重新核对。普通数值保留本地写入。
-- 只发布 Codex。DSH 仍为 v1.1.10，不更新其安装包、标签或发布页。升级前请保存表单，备份工程和草稿。
+- [main](https://github.com/OriginInsturment/dsh-mod-studio/tree/main) 保存创作台双端源码和正式安装包。维护分支 [codex](https://github.com/OriginInsturment/dsh-mod-studio/tree/codex) 和 [dsh](https://github.com/OriginInsturment/dsh-mod-studio/tree/dsh) 从同一版本开始，保留共用代码，适配入口分别在 [adapters/codex](adapters/codex/) 与 [adapters/dsh-native](adapters/dsh-native/)。
+- [ai-bridge](https://github.com/OriginInsturment/dsh-mod-studio/tree/ai-bridge) 是独立的双向协作插件。创作台不依赖它。
+
+## 1.2.0 · 双端设计识别与复核 · 2026-12-15
+
+- DSH 在「设计文档 → 识别栏」默认使用 DSH 会话，也可切换到 Codex CLI。确认发送后按步骤创建独立会话、发送所选材料并回收结果。深度识别和多 AI 分工会使用多次模型请求。普通「交给 AI」仍只生成草稿。
+- Codex 可使用后台 CLI 或聊天识别。按工程与 Mod ID 记住选择。聊天模式可复用此前完成的专用聊天，每轮仍需在面板放行。结果直接回到「提取复核」。
+- 两端可选择快速、深度或多 AI 分工。复核时查看原文依据与终审差异，确认后才导入。支持单项、批量或按批次撤回导入。导入预设与写入工程代码分开确认。
+- 后台 CLI 使用本机 Codex 配置的模型服务。确认前请核对服务和材料范围。更改本机配置可能使旧计划和断点失效，已完成的复核记录仍可查看。
+
+后台 CLI 需要本机已登录的 Codex CLI 和可用的 gpt-* 模型。仅靠环境变量传入 API 密钥的配置可能无法使用。请在确认发送前核对模型服务，服务商可能保留材料或按量计费。
 
 ## 1.1.10 更新
 
@@ -70,13 +77,15 @@ GitHub 自动生成的 Source code 不是插件安装包。升级前请保存未
 | 工程与发布 | 工程设置（基础库、依赖、编辑器）；本地 Git 状态、提交草稿、提交/标签；Steam 创意工坊 `item.vdf` 与 `steamcmd` 发布 |
 | Agent | `mod_studio`（只读/预览）与 `mod_studio_write`（显式写入）两个工具，复用同一套宿主操作 |
 
-面板里的「交给 AI」只把上下文放进新的对话草稿，由你在对话中确认发送；创作台不会替你发送。
+面板里的「交给 AI」只把上下文放进新的对话草稿，由你在对话中确认发送；设计识别另有发送确认，确认后可自动执行多个阶段。
 
 ## 安装
 
+Codex 用户请解压版本化 ZIP，按 [安装说明](adapters/codex/release/README-zh.md) 配置工作区和本地插件市场。以下步骤适用于 DSH。设计识别的 DSH 会话通道以普通版 DeepSeek Harness 0.3.0-rc.2 验证，旧版缺少接口时会提示不可用。
+
 要求：DSH `>= 0.2.1`、Node `>= 22`。
 
-1. 从 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.1.10) 下载 `dsh-mod-studio.tgz`；
+1. 从 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.2.0) 下载 `dsh-mod-studio-1.2.0.tgz`；
 2. 在 DSH 里安装本地 bundle：
 
 ```text
@@ -161,8 +170,8 @@ npm run build:all
 
 ## 版本
 
-- DSH 原生版：`1.1.10`（`v1.1.10`）
-- Codex 适配器：`1.1.11`（`codex-v1.1.11`）
+- DSH 原生版：`1.2.0`（`v1.2.0`）
+- Codex 适配器：`1.2.0`（`v1.2.0`）
 - 旧版独立插件：`1.0.x`（仓库根目录）
 
 历史改动见 [CHANGELOG.md](CHANGELOG.md)，发布包见 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases)。

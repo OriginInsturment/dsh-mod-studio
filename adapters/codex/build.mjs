@@ -13,12 +13,12 @@ export async function buildCodex({outputRoot, shared, workspace}) {
   const json = value => JSON.stringify(value, null, 2) + '\n'
   await mkdir(output, { recursive: true })
   const panel = await build({ entryPoints: [path.join(here, 'src/panel.mjs')], plugins:[panelPlugin],
-    bundle: true, write: false, platform: 'browser', format: 'iife', target: 'es2022', define: { 'process.env.NODE_ENV': '"production"',__STUDIO_CODEX_IMPL__:'true' } })
+    bundle: true, write: false, platform: 'browser', format: 'iife', target: 'es2022', define: { 'process.env.NODE_ENV': '"production"',__STUDIO_CLI_RECOGNITION__:'true',__STUDIO_CODEX_IMPL__:'true',__STUDIO_DESKTOP_AI__:'true' } })
   const javascript = panel.outputFiles[0].text.replace(/<\/script/gi, '<\\/script')
   const themeCss=shared.themeCss()
   await writeFile(path.join(output, 'panel.html'),
     '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + studioName + '</title><style>' + themeCss + '</style></head><body><main id="studio"></main><script>' + javascript + '</script></body></html>')
-  const server = await build({ entryPoints: [path.join(here, 'src/main.mjs')], write:false, bundle: true, platform: 'node', format: 'esm', target: 'node22', external: ['./vendor/*'], banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } })
+  const server = await build({ entryPoints: [path.join(here, 'src/main.mjs')], write:false, bundle: true, platform: 'node', format: 'esm', target: 'node22', external: ['./vendor/*'], define:{__STUDIO_DESKTOP_AI__:'true'}, banner: { js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" } })
   await writeFile(path.join(output,'server.mjs'),server.outputFiles[0].contents)
   await cp(vendor,path.join(output,'vendor'),{recursive:true})
   for (const entry of ['plugin.json', 'LICENSE', 'NOTICE.md', 'upstream.json']) {

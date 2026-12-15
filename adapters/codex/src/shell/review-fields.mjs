@@ -30,11 +30,14 @@ const fields={
   events:[text('description','事件文本'),text('act','幕'),json('stages','页面与选项')],
   enchantments:[description,text('extraText','附魔文本'),select('showAmount','显示数值',['是','否'])]
 }
-export function pendingFields({kind}){
+export function pendingFields(entry){
+  const {kind}=entry
   if(!Object.hasOwn(fields,kind))throw Error('未知待补全类型。')
   const required=new Set(['className',...KIND_REQUIREMENTS[kind].map(f=>f.key)])
   if(kind==='relics')required.add('timing')
-  return [text('className','类名'),...fields[kind]].map(f=>({...f,required:required.has(f.key)}))
+  const item=entry.item||entry
+  const counts=kind==='cards'&&item.modelEvidence?.version===2
+  return [text('className','类名'),...(counts?[number('starterCount','起始牌数量')]:[]),...fields[kind]].map(f=>({...f,required:required.has(f.key)}))
 }
 const present=x=>x!==null&&x!==undefined&&x!==''
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)
@@ -97,6 +100,7 @@ function read(f,input,allowDraft=false){
   if(type==='cost'&&typeof input==='string'&&/^x$/i.test(input.trim()))return 'X'
   if(type==='cost'||type==='number'){
     const n=typeof input==='string'&&/^\d+$/.test(input.trim())?Number(input):input
+    if(key==='starterCount')return integer(n,1)&&n<=999?n:undefined
     if(integer(n,['maxHp','hits','value'].includes(key)?1:0))return n
   }
   if(type==='json'){
@@ -187,6 +191,11 @@ function checkedEffect(text){
     if(!e.target)return
   }
   return {effect:e,target:target&&e.target}
+}
+export function relicProseAction(clause,value){
+  const effect=checkedEffect(clause)?.effect
+  if(effect?.target==='Self'&&effect.amount===value&&relicEffects.includes(effect.action)&&effect.action!=='power')
+    return effect.action
 }
 function checkedEffects(kind,raw,out){
   let text=raw.effect||(kind==='cards'&&raw.description)
@@ -372,6 +381,7 @@ export function currentValues(kind,preset){
   const values={}
   for(const {key} of pendingFields({kind}))values[key]=preset[key]??''
   if(kind==='cards'){
+    if(integer(preset.starterCount,1))values.starterCount=preset.starterCount
     values.cost=preset.costX?'X':preset.cost??''
     values.costUpgrade=!preset.costX&&integer(preset.cost)&&preset.costUpgrade?preset.cost+preset.costUpgrade:''
     for(const [key,[,upgrade,flag]] of Object.entries(actions)){
@@ -453,7 +463,7 @@ function eventPreset(p,values,previous,missing,allowDraft){
 export function materialize({kind,name,item},values,previous){
   const missing=[]
   const p=previous?structuredClone(previous):{title:name,description:'',enabled:true,...structuredClone(defaults[kind])}
-  for(const f of pendingFields({kind})){
+  for(const f of pendingFields({kind,item})){
     const value=values[f.key]
     if(!present(value)){
       if(f.required)missing.push(f.label)
@@ -465,6 +475,8 @@ export function materialize({kind,name,item},values,previous){
     p[f.key]=f.key==='showAmount'?value==='是':value
   }
   if(kind==='cards')cardPreset(p,values,missing)
+  if(item?.modelEvidence?.version===2&&['cards','relics','potions'].includes(kind)&&
+     present(values.description)&&values.description!==previous?.description)p.descriptionManual=true
   if(kind==='events')eventPreset(p,values,previous,missing,!!item?.eventParts)
   if(kind==='relics'){
     if(p.effect&&p.effect!=='none'&&!integer(p.value,1))missing.push('效果数值')

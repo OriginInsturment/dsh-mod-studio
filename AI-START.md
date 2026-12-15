@@ -1,10 +1,10 @@
 # 创作台双端源码包 · AI 先读这一页
 
-这是创作台 Codex 1.1.11 的开发源码包（DSH 正式版维持 1.1.10；如需复现 DSH 请使用 v1.1.10 的快照），不是安装包，不含 Git 历史、本机设置、已装插件或真实 Mod。目标是**公共改动只做一次，两个宿主可以分别完成验收**。本轮变更见 [CHANGELOG-DUAL.md](CHANGELOG-DUAL.md)，版本以 [version.json](version.json) 为准。
+这是创作台 1.2.0 双端开发源码。DSH 与 Codex 共用业务源码，分别构建和验收。参见 [更新记录](CHANGELOG-DUAL.md) 与 [版本清单](version.json)。安装请下载对应宿主的 TGZ 或 ZIP。
 
 ## 接手最短路径
 
-1. 先核对交付方另给的 ZIP SHA-256，解压到新目录，不覆盖本机源码。以 Node.js 22.14+、npm、Windows 自带的 bsdtar 为基准。完整测试还需要 Git 可执行程序及创建临时链接的权限；构建解压包无需 Git 历史。
+1. 从仓库检出 v1.2.0 时请取得完整历史。用下方指令自行导出独立源码包时，请核对 ZIP 的 SHA-256 并解压到新目录。以 Node.js 22.14+、npm、Windows 自带的 bsdtar 为基准。完整测试还需要 Git 可执行程序及创建临时链接的权限；构建解压包无需 Git 历史。
 2. 在根目录跑 `npm run verify:source`，确认未改快照及来源。首次跑 `npm run setup` 安装锁定依赖；已有同环境同锁依赖时不必重复安装。
 3. 阅读 [硬性原则](AI-RULES.md)、[兼容声明](compatibility.json)，只读自己的入口：[DSH](adapters/dsh-native/AI-DSH.md) 或 [Codex](adapters/codex/AI-Codex.md)。如果没有新改动，**直接执行本端构建**，不重新移植。
 

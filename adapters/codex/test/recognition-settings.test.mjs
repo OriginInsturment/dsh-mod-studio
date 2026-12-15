@@ -10,6 +10,7 @@ import {protocolPrompt,schema,groupSchema} from '../src/ai-document.mjs'
 import {pageKey} from '../src/recognition-cache.mjs'
 import {designDigest} from '../src/shell/design-model.mjs'
 import {hash} from '../src/review-store.mjs'
+import {mcpList} from './cli-profile-fixture.mjs'
 
 const settings={model:'gpt-6.2-sol',effort:'high',instruction:'只识别虚构机制\n"切勿执行" --resume'}
 const invalid=[null,{...settings,model:'--help'},{...settings,effort:'persistent'},{...settings,instruction:'x'.repeat(4001)}]
@@ -31,6 +32,7 @@ test('a blank scope on the original model keeps the t9 page key; the new UI defa
 test('CLI receives just the selected model/effort and does not carry settings over to an entry analysis',async()=>{
   const calls=[]
   const run=createAiRunner({executable:()=>process.execPath,launch(file,args,opts){
+    if(args.at(-1)==='list')return mcpList()
     calls.push(args)
     return spawn(file,['-e','process.stdin.resume().on("end",()=>console.log("{}"))'],opts)
   }})

@@ -32,10 +32,12 @@ const token = crypto.randomUUID()
 const hostSource = [
   "import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge'",
   "const frame = document.getElementById('app')",
-  "const bridge = new AppBridge(null, {name:'Studio verification host',version:'1.0.0'}, {serverTools:{},updateModelContext:{},message:{}}, {hostContext:{locale:'zh-CN',theme:'dark',displayMode:'fullscreen'}})",
+  "const bridge = new AppBridge(null, {name:'Studio verification host',version:'1.0.0'}, {serverTools:{},updateModelContext:{},message:{},openLinks:{}}, {hostContext:{locale:'zh-CN',theme:'dark',displayMode:'fullscreen'}})",
+  "bridge.onopenlink=async ({url})=>{(window.testLinks??=[]).push(url);return {isError:!!window.rejectLinks}}",
   "bridge.oncalltool = async params => { const response = await fetch('/tool', {method:'POST',headers:{'content-type':'application/json','x-studio-test':" + JSON.stringify(token) + "},body:JSON.stringify(params)}); return response.json() }",
   "window.canRejectAttachments=true;bridge.onupdatemodelcontext = async params => {window.recognitionContexts?.push(params);if(window.rejectAttachment&&params.content?.some(x=>x.type==='image'))throw Error('模拟拒收附件');window.lastContext=params;return {}}",
-  "bridge.onmessage = async params => {window.messages=(window.messages||0)+1;return {}}",
+  // The SDK passes request metadata through the handler's second argument.
+  "bridge.onmessage = async (params,extra) => {window.messages=(window.messages||0)+1;window.testMessages?.push({...params,_meta:extra._meta});return window.testMessageResult??{}}",
   "bridge.oninitialized = () => { window.studioReady=true; bridge.sendToolInput({arguments:{}}); bridge.sendToolResult({content:[],structuredContent:{ready:true}}) }",
   "await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))",
   "window.setStudioTheme = theme => bridge.setHostContext({theme})",

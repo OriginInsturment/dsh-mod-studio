@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstat, realpath, readFile, writeFile, rename, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { readRecord, writeRecord } from './project-data.mjs'
+import {inspectRelease,requireRelease} from './debug-capabilities.mjs'
 
 const exec = promisify(execFile)
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -67,6 +68,20 @@ async function releases(root,action,args,current) {
     library:libraryName(current.project.library),game:text(m.value?.min_game_version),file:current.project.modJsonFile}
   ensure(args,revision)
   if(!m.file) throw Error('未找到 Mod 清单。')
+  let releaseCheck
+  if(!current.nativeDsh&&(action==='studio-release-check'||action==='studio-release-save'&&args.entry?.status==='已发布')){
+    const relative=text(args.folder,500).replaceAll('\\','/')
+    if(!relative||relative.split('/').some(p=>!p||p==='.'||p==='..'||p.startsWith('.')||/[:\0-\x1f]|[ .]$/.test(p)))
+      throw Error('请填写工程内正式包的相对目录。')
+    const folder=path.join(root,relative)
+    if(current.contentPath&&await optional(folder))await current.contentPath(folder,root)
+    releaseCheck=await inspectRelease({root,project:{...current.project,version:m.version},folder,
+      activeTargets:current.activeTargets,debugHashes:current.debugHashes})
+    if(action==='studio-release-check')return {releaseCheck}
+    requireRelease(releaseCheck)
+    if(!args.releaseDigest||args.releaseDigest!==releaseCheck.digest)throw Error('正式包已变化，请重新核对文件清单。')
+    releaseCheck={folder:relative,digest:releaseCheck.digest,count:releaseCheck.files.length}
+  }
   if(action==='studio-release-version') {
     const version=text(args.version,64)
     if(!versionPattern.test(version)||version===m.version) throw Error('请填写新的三段版本号，例如 0.2.0。')
@@ -97,7 +112,7 @@ async function releases(root,action,args,current) {
   const entry={version:m.version,status:e.status,at,game:text(e.game,50),library,batch,migratedAt:latest?.at||null,
     libraryVersion:text(e.libraryVersion,50),location:text(e.location),tag:text(e.tag,100),installed:e.installed===true,
     tested:!!testedAt,testedAt,testNote:text(e.testNote,500),saves,migrationItems,
-    publishedAt:e.status==='已发布'?(old?.publishedAt||date()):null}
+    publishedAt:e.status==='已发布'?(old?.publishedAt||date()):null,...(releaseCheck?{releaseCheck}:{})}
   await writeRecord(root,'records','releases',{...data,entries:[entry,...data.entries.filter(x=>x!==old)]})
   return {notice:'已保存 '+m.version+' 的核对与发布记录。'}
 }
@@ -223,6 +238,10 @@ async function state(root,current,args) {
   const rows=refs.split('\n').filter(Boolean).map(line=>line.split('\t'))
   const head=branch?(rows.find(x=>x[0]==='refs/heads/'+branch)?.[1]||''):await git(root,'rev-parse','HEAD')
   const files=await changed(root,repoRoot)
+  if(!current.nativeDsh)for(const file of files)if(/^test-export\//i.test(file.path)){
+    file.selected=false
+    file.group='默认不提交'
+  }
   // Git status may launch commands inside untrusted submodules. Inspect only the
   // parent index and tree, and fail closed when nested cleanliness is unknown.
   const gitlink=/(?:^|\0)160000 /

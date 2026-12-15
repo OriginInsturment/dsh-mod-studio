@@ -2,8 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createElement as h} from 'react'
 import {renderToStaticMarkup as render} from 'react-dom/server'
+import {app} from '../src/client-bridge.mjs'
+import {readCliUsage} from '../src/shell/compact-controls.mjs'
+import {dispatchRecognition,missedDispatch,recognitionProgress} from '../src/shell/auto-recognition.mjs'
 import {assertCurrent,designDigest} from '../src/shell/design-model.mjs'
-import {Recognition,outlineRows,TaskPanel,readRecognition,currentReady,selectionRows,selectDocs,selectionKey,confirmedPlan} from '../src/shell/recognition.mjs'
+import {availableModels,catalogIssue,cliRecognitionCatalog,modelChoices} from '../src/shell/model-catalog.mjs'
+import {Recognition,outlineRows,TaskPanel,readRecognition,currentReady,selectionRows,selectDocs,selectionKey,
+  recognitionOptions,confirmedPlan,changeRecognitionPause,liveStatus} from '../src/shell/recognition.mjs'
 
 const doc={category:'设计',id:'a',title:'火焰',content:'## 卡牌\n### 星火\n造成 3 点伤害\n### 玉环\n第一阶段\n第二阶段'}
 const w={docs:[doc,{category:'设计',id:'b',title:'不发送的标题',content:'未勾选的文字'},{category:'参考',id:'c',content:'参考底稿'}]}
@@ -132,6 +137,12 @@ test('confirmation lists only selected titles and host Unicode length, without t
   assert.match(html,/逐篇发送.*消耗账户额度.*一次简短回合.*工程专用 Codex 聊天.*被占用时新建并复用替代聊天.*确认发送.*取消/s)
   assert.doesNotMatch(html,/不发送的标题|未勾选的文字|星火|参考底稿|requestId|docId/)
 })
+test('desktop confirmation shows the chosen model and reasoning effort',()=>{
+  const docs=[doc],options={docIds:['a'],force:false,combine:false,
+    desktop:true,settings:{model:'gpt-6.2-astra',effort:'ultra',instruction:''}}
+  const html=task({...confirmedPlan(docs,options,{planId:'x',sendIds:['a'],reuseIds:[],sendChars:17,groupCount:1,force:false,combine:false}),desktop:true})
+  assert.match(html,/GPT-6\.2 Astra.*Ultra/)
+})
 test('empty and partial rows stay pending and require manual retry; a valid completion opens review',()=>{
   const rows=selectionRows(w,new Map([['a','empty'],['b','partial']]))
   assert.deepEqual(selectDocs(rows,[],{action:'pending'}),['a','b'])
@@ -173,4 +184,449 @@ test('restoration locks all options; failed and unconfirmed tasks can be left wi
   assert.doesNotMatch(uncertain,/确认发送/)
   const partial=renderState({task:{status:'error',failedIds:['b']}})
   assert.match(partial,/重试此篇.*重新选择/s)
+})
+test('desktop confirmation asks for manual verification and keeps selectors editable after a preference error',()=>{
+  const settings={model:'gpt-6.2-astra',effort:'ultra',instruction:''}
+  const options={settings,docIds:['a'],force:false,combine:false,desktop:true,mode:'deep'}
+  const task=confirmedPlan([doc],options,{...options,stages:['understand','extract','audit'],planId:'x',sendIds:['a'],reuseIds:[],sendChars:17,groupCount:1,force:false,combine:false})
+  const ai={ctx:{desktopAI:true},catalog:{desktop:true,models:[{id:settings.model,label:'Astra',efforts:['ultra']}]},settings,task,hasDocs:true,locked:true,settingsError:'无法记住偏好'}
+  const html=render(h(Recognition,{doc,w,ai}))
+  assert.match(html,/深度识别.*1 个任务聊天.*3 个阶段.*理解.*提取.*核验/s)
+  assert.doesNotMatch(html,/深度识别（未启用）/)
+  assert.match(html,/手动模式.*留在创作台.*一个新聊天.*手动选择模型和推理强度.*发送一次.*核对.*放行材料/s)
+  assert.doesNotMatch(html,/调度聊天|调度草稿/)
+  assert.match(html,/识别模式.*快速识别.*深度识别.*多 AI 分工/s)
+  assert.match(html,/无法记住偏好/)
+  assert.doesNotMatch(html,/<select [^>]*disabled=/)
+})
+test('desktop plans reject stale mode and model echoes',()=>{
+  const settings={model:'gpt-6.2-astra',effort:'high',instruction:''}
+  const o={desktop:true,mode:'quick',settings,docIds:['a'],force:false,combine:false}
+  const p={...o,stages:['extract'],planId:'p',sendIds:['a'],reuseIds:[],sendChars:1,groupCount:1}
+  assert.ok(confirmedPlan([doc],o,p))
+  for(const patch of [{mode:'deep'},{stages:['audit']},{settings:null},{settings:{...settings,effort:'low'}}])
+    assert.throws(()=>confirmedPlan([doc],o,{...p,...patch}))
+})
+
+const teamSettings={model:'gpt-6.2-astra',effort:'high',instruction:''}
+const teamOptions={desktop:true,mode:'team',settings:teamSettings,docIds:['a'],force:false,combine:false}
+const teamRoles=['mechanics','cards','other','audit']
+const teamPlan={...teamOptions,stages:teamRoles,planId:'p',sendIds:['a'],reuseIds:[],sendChars:17,groupCount:1}
+const teamJob={...teamPlan,jobId:'parent',designDigest:batch.designDigest,transport:'chat',status:'running',paused:false,recoverable:false,
+  tasks:teamRoles.map(role=>({role,jobId:'child-'+role,status:role==='audit'?'pending':'running'}))}
+const teamUI=task=>render(h(Recognition,{doc,w,ai:{ctx:{desktopAI:true,state:{root:'P',project:{modId:'M'}}},
+  mode:'team',catalog:{desktop:true,models:[{id:teamSettings.model,label:'Astra',efforts:['high']}]},settings:teamSettings,task,locked:true}}))
+
+const cliCtx={desktopAI:true,cliRecognition:true,state:{root:'P',project:{modId:'M'}}}
+const cliOptions=recognitionOptions(cliCtx,'team',teamSettings,['a'],batch.designDigest)
+const cliPlan={...cliOptions,cli:true,stages:teamRoles,settings:{model:teamSettings.model,effort:'high',instructionHash:''},
+  sendIds:['a'],reuseIds:[],sendChars:17,groupCount:1,planId:'cli-plan'}
+const cliJob={...cliPlan,jobId:'cli-job',status:'running',paused:false,recoverable:false,progress:{label:'统一复核',completedSteps:3}}
+const cliUI=task=>render(h(Recognition,{doc,w,ai:{ctx:cliCtx,mode:task.mode||task.options?.mode,
+  catalog:{desktop:true,...cliRecognitionCatalog([{id:teamSettings.model,efforts:['high']}])},settings:teamSettings,task}}))
+
+test('dual-channel desktop limits new chats to manual release, without changing legacy desktop plans',async()=>{
+  for(const [mode,stages] of [['quick',['extract']],['deep',['understand','extract','audit']],['team',teamRoles]]){
+    const options=recognitionOptions(cliCtx,mode,teamSettings,['a'],batch.designDigest,false,false,'chat')
+    assert.deepEqual(options,{modId:'M',docIds:['a'],designDigest:batch.designDigest,settings:teamSettings,mode,
+      transport:'chat',desktop:true,replaceBusy:true,textReceipt:true,force:false,combine:false})
+    const plan={...teamPlan,...options,stages,panelOnly:true,automaticAvailable:false}
+    for(const patch of [{panelOnly:false},{automaticAvailable:true},{transport:'cli'}])
+      assert.throws(()=>confirmedPlan([doc],options,{...plan,...patch},true,true))
+    const task=confirmedPlan([doc],options,plan,true,true)
+    assert.equal(task.automatic,false)
+    const view=task=>render(h(Recognition,{doc,w,ai:{ctx:cliCtx,transport:'chat',task,usage:{loading:true}}}))
+    const html=view(task)
+    assert.match(html,/data-transport="chat" aria-pressed="true"/)
+    assert.match(html,/手动模式.*手动选择模型.*放行材料|手动模式.*手动选择模型.*放行标题/s)
+    assert.match(html,mode==='team'?/4 个任务聊天/:/1 个任务聊天/)
+    assert.doesNotMatch(html,/TXT|自动调度|CLI 额度|dd-cli-usage/)
+    const job={...plan,jobId:'manual',status:'running',receipt:{status:'error',message:'TXT',files:[{docId:'a',path:'private-path'}]}}
+    assert.doesNotMatch(view(job),/TXT|private-path/)
+    assert.equal((await readRecognition(async()=>job,job.jobId,job)).status,'running')
+    for(const patch of [{desktop:false},{transport:'cli'},{automatic:true},{panelOnly:false}])
+      assert.equal((await readRecognition(async()=>({...job,...patch}),job.jobId,job)).status,'unconfirmed')
+  }
+  assert.doesNotMatch(teamUI(teamJob),/dd-recognition-transport|dd-cli-usage/)
+})
+
+test('CLI usage stays local to CLI and only a confirmed exhausted budget blocks sends, not cache or channel selection',async()=>{
+  const used={available:true,exhausted:true,windows:[{minutes:300,usedPercent:100,resetsAt:Date.UTC(2026,11,15,8)/1000}]}
+  const calls=[]
+  const usage=await readCliUsage({api:async(...args)=>{calls.push(args);return {ok:true,usage:used}}})
+  assert.deepEqual(calls,[['recognition-usage',{}]])
+  assert.deepEqual(usage,used)
+  const catalog={desktop:true,...cliRecognitionCatalog([{id:teamSettings.model,efforts:['high']}])}
+  const view=(task,quota=usage)=>render(h(Recognition,{doc,w,ai:{ctx:cliCtx,transport:'cli',usage:quota,
+    task,catalog,hasDocs:true,settings:teamSettings}}))
+  const initial=view()
+  assert.match(initial,/CLI 已达上限 12\/15 16:00 重置/)
+  assert.match(initial,/上海时间.*刷新 CLI 额度.*核对缓存/s)
+  assert.doesNotMatch(initial,/disabled="">核对缓存/)
+  const sending=confirmedPlan([doc],cliOptions,cliPlan)
+  assert.match(view(sending),/disabled="">确认发送/)
+  assert.match(view(sending,{loading:true}),/disabled="">确认发送/)
+  const cached=confirmedPlan([doc],cliOptions,{...cliPlan,reuseIds:['a'],sendIds:[],sendChars:0,groupCount:0})
+  assert.match(view(cached),/查看已有结果/)
+  assert.doesNotMatch(view(cached),/确认发送|disabled="">查看已有结果/)
+  const stopped={...cliJob,status:'error',resumable:true}
+  assert.match(view(stopped),/disabled="">从断点继续/)
+  assert.doesNotMatch(view(stopped),/disabled="">聊天识别/)
+  for(const job of [cliJob,{...cliJob,paused:true},{...stopped,transition:'resume'}])
+    assert.match(view(job),/disabled="">聊天识别/)
+  assert.match(view({...cliJob,paused:true}),/disabled="">继续识别/)
+  assert.doesNotMatch(view(cliJob),/disabled="">暂停|disabled="">取消/)
+  const remaining=view(sending,{available:true,exhausted:false,windows:[{minutes:300,usedPercent:35},{minutes:10080,usedPercent:23}]})
+  assert.match(remaining,/CLI 剩余 5小时 65% · 周 77%/)
+  assert.match(view(sending,{...usage,windows:[{minutes:300,usedPercent:105,resetsAt:used.windows[0].resetsAt}]}),/已达上限.*重置/s)
+  assert.doesNotMatch(remaining,/disabled="">确认发送/)
+  for(const api of [()=>{throw Error('private error')},()=>new Promise(()=>{}),
+    ()=>({ok:false,usage:used}),()=>({ok:true,usage:{...used,available:false}})]){
+    const html=view(sending,await readCliUsage({api},5))
+    assert.match(html,/CLI 额度暂不可用/)
+    assert.doesNotMatch(html,/已达上限|private error|disabled="">确认发送/)
+  }
+})
+
+test('CLI uses all visible models and valid efforts independently of the desktop chat and receipt catalogs',()=>{
+  const settings={model:'gpt-5.4',effort:'high',instruction:' 本次要求 '}
+  const rows=[null,{id:'invalid id',efforts:['low']},{id:'gpt-invalid',efforts:['persistent']},
+    {id:settings.model,label:'GPT-5.4 (CLI)',efforts:['high','persistent','high','ultra']},
+    {id:teamSettings.model,efforts:['medium','high']}]
+  const catalog=cliRecognitionCatalog(rows)
+  assert.deepEqual(catalog.models,[{id:settings.model,label:'GPT-5.4 (CLI)',efforts:['high','ultra']},
+    {id:teamSettings.model,label:'GPT-6.2 Astra',efforts:['medium','high']}])
+  assert.equal(catalogIssue(catalog,settings),'')
+  assert.deepEqual(availableModels(rows,true),[])
+  const options=recognitionOptions(cliCtx,'team',settings,['a'],batch.designDigest)
+  assert.deepEqual(options.settings,{...settings,instruction:'本次要求'})
+  assert.throws(()=>recognitionOptions({...cliCtx,cliRecognition:false},'team',settings,['a'],batch.designDigest))
+  const task=confirmedPlan([doc],options,{...cliPlan,settings:{model:settings.model,effort:'high',instructionHash:'known'}})
+  assert.match(render(h(TaskPanel,{ai:{task,catalog}})),/GPT-5.4 \(CLI\) · High/)
+  for(const rows of [null,[],{}]){
+    const manual=cliRecognitionCatalog(rows)
+    assert.match(manual.notice,/手动选择/)
+    assert.equal(catalogIssue(manual,settings),'')
+    assert.equal(modelChoices(manual,settings).models[0].disabled,false)
+    assert.deepEqual(cliRecognitionCatalog(rows,catalog.models).models,catalog.models)
+  }
+})
+
+test('an unavailable saved CLI model stays selected and does not prevent reuse of cached pages',()=>{
+  const catalog={desktop:true,...cliRecognitionCatalog([{id:'gpt-5.4',efforts:['high']}]),refresh(){}}
+  const ai={ctx:cliCtx,catalog,settings:teamSettings,hasDocs:true}
+  const html=render(h(Recognition,{doc,w,ai}))
+  assert.match(html,/value="gpt-6\.2-astra" disabled="" selected=""[^>]*>GPT-6\.2 Astra（不可用）/)
+  assert.match(html,/刷新模型/)
+  assert.match(html,/核对缓存/)
+  assert.doesNotMatch(html,/<button[^>]*disabled=""[^>]*>核对缓存/)
+  const send=confirmedPlan([doc],cliOptions,cliPlan)
+  assert.match(render(h(TaskPanel,{ai:{...ai,task:send}})),/不可用.*disabled="">确认发送/s)
+  const cache=confirmedPlan([doc],cliOptions,{...cliPlan,sendIds:[],reuseIds:['a'],sendChars:0,groupCount:0})
+  const cached=render(h(TaskPanel,{ai:{...ai,task:cache}}))
+  assert.match(cached,/查看已有结果/)
+  assert.doesNotMatch(cached,/不可用|disabled="">查看已有结果/)
+})
+
+test('unsupported CLI settings preserve the failed scope for explicit reconfirmation after a manual change',()=>{
+  const catalog={desktop:true,...cliRecognitionCatalog([{id:teamSettings.model,efforts:['high','medium']},{id:'gpt-5.4',efforts:['medium']}]),refresh(){}}
+  for(const reason of ['modelNotFound','unsupportedEffort']){
+    const task={...cliJob,status:'error',docIds:['a','b'],batchId:'partial',completedIds:['b'],failedIds:['a'],failures:[{docId:'a',reason}]}
+    const view=settings=>render(h(Recognition,{doc,w,ai:{task,ctx:cliCtx,catalog,settings,canRetry:id=>id==='a'}}))
+    const initial=view(teamSettings)
+    assert.match(initial,reason==='modelNotFound'?/请在下方切换模型/:/请调整下方推理强度/)
+    assert.match(initial,/disabled="">重新核对 1 份/)
+    assert.match(initial,/查看成功结果/)
+    assert.doesNotMatch(initial,/从断点继续|确认发送|<select [^>]*disabled=/)
+    const updated=view({...teamSettings,effort:'medium',model:reason==='modelNotFound'?'gpt-5.4':teamSettings.model})
+    assert.match(updated,/重新核对 1 份/)
+    assert.doesNotMatch(updated,/disabled="">重新核对 1 份|确认发送/)
+  }
+})
+
+test('only the CLI-enabled desktop requests a chat-free plan for all three modes',()=>{
+  for(const [mode,stages,label] of [['quick',['extract'],'快速识别'],['deep',['understand','extract','audit'],'深度识别'],['team',teamRoles,'多 AI 分工']]){
+    const options=recognitionOptions(cliCtx,mode,teamSettings,['a'],batch.designDigest,false,true)
+    assert.deepEqual(options,{modId:'M',mode,transport:'cli',docIds:['a'],designDigest:batch.designDigest,settings:teamSettings,
+      force:false,combine:false})
+    const plan=confirmedPlan([doc],options,{...cliPlan,mode,stages,automaticAvailable:true},true)
+    assert.equal(plan.automatic,false)
+    const html=cliUI(plan)
+    assert.ok(html.includes(label+' · GPT-6.2 Astra · High'))
+    assert.match(html,/已选 1 份.*火焰.*后台 CLI.*确认发送.*取消/s)
+    assert.doesNotMatch(html.replace('>聊天识别</button>',''),/TXT|聊天|调度|放行|合并短稿|星火|不发送的标题/)
+  }
+  for(const patch of [{desktopAI:false},{cliRecognition:undefined},{cliRecognition:'true'}]){
+    const options=recognitionOptions({...cliCtx,...patch},'deep',teamSettings,['a'],batch.designDigest)
+    assert.equal(options.transport,'chat')
+    assert.equal(options.replaceBusy,true)
+    assert.equal(options.textReceipt,true)
+  }
+  const old=cliUI(teamJob)
+  assert.match(old,/停止等待.*核对放行/s)
+})
+
+test('CLI rejects stale plans and presents all cache hits without asking for a model call',()=>{
+  for(const patch of [{cli:false},{transport:'chat'},{mode:'quick'},{stages:[]},{settings:null},
+    {settings:{...cliPlan.settings,effort:'low'}},{settings:{...cliPlan.settings,instructionHash:'stale'}}])
+    assert.throws(()=>confirmedPlan([doc],cliOptions,{...cliPlan,...patch}))
+  const cached=cliUI(confirmedPlan([doc],cliOptions,{...cliPlan,reuseIds:['a'],sendIds:[],sendChars:0,groupCount:0}))
+  assert.match(cached,/复用 1 份.*不调用模型.*查看已有结果/s)
+  assert.doesNotMatch(cached.replace('>聊天识别</button>',''),/确认发送|聊天|调度|放行|消耗账户额度/)
+})
+
+test('CLI reports actual steps, pause and recovery without any desktop handoff',async()=>{
+  const paused={...cliJob,paused:true},recovered={...cliJob,recoverable:true}
+  const failed={...cliJob,status:'error',resumable:true,progress:{...cliJob.progress,draftCount:2}}
+  assert.match(cliUI(cliJob),/统一复核.*已完成 3 步.*暂停.*取消/s)
+  assert.match(cliUI(paused),/已暂停.*继续识别.*取消/s)
+  assert.match(cliUI(recovered),/待接续.*从断点继续.*取消/s)
+  assert.match(cliUI(failed),/识别中断 · 统一复核.*已保留 3 步.*已提取 2 项.*从断点继续.*重新选择/s)
+  const ready={...cliJob,status:'ready',batchId:batch.id}
+  assert.match(cliUI(ready),/识别完成.*查看复核结果/s)
+  for(const job of [cliJob,paused,recovered,failed,ready])assert.doesNotMatch(cliUI(job).replace('>聊天识别</button>',''),/TXT|下载|本地路径|聊天|放行|调度|停止等待|打开桌面|重试此篇/)
+  const calls=[]
+  for(const job of [cliJob,paused,recovered,failed]){
+    const next=job===cliJob?paused:cliJob
+    assert.equal(await changeRecognitionPause(async(...args)=>{calls.push(args);return next},job),next)
+  }
+  const args={jobId:cliJob.jobId,planId:cliJob.planId,confirm:true}
+  assert.deepEqual(calls,[['review-ai-pause',args],...Array(3).fill(['review-ai-resume',args])])
+  await assert.rejects(changeRecognitionPause(async()=>cliJob,{...failed,resumable:false}))
+  for(const patch of [{transport:'chat'},{cli:false},{stages:[]},{settings:{...cliPlan.settings,instructionHash:'old'}}]){
+    const wrong={...cliJob,...patch}
+    await assert.rejects(changeRecognitionPause(async()=>wrong,failed))
+    assert.equal((await readRecognition(async()=>wrong,cliJob.jobId,cliJob)).status,'unconfirmed')
+  }
+})
+
+
+test('interrupted CLI marks only the unfinished, unchanged manuscript as resumable in both document panes',()=>{
+  const task={...cliJob,status:'error',resumable:true,sendIds:['a','b'],completedIds:['b'],
+    confirmedInputs:new Map(w.docs.map(d=>[d.id,d]))}
+  const rows=selectionRows(w,new Map([['a','failed'],['b','failed']]))
+  assert.deepEqual(rows.map(r=>liveStatus(r,task)),['resumable','ready'])
+  assert.equal(liveStatus({...rows[0],doc:{...doc,title:'已改'}},task),'changed')
+  const session={recognitionInputs:task.confirmedInputs,recognitionStates:[{docId:'a',status:'failed'}]}
+  const html=render(h(Recognition,{doc,w,session,ai:{ctx:cliCtx,task}}))
+  assert.match(html,/本篇识别已中断，可从断点继续/)
+  assert.doesNotMatch(html,/本篇识别失败|重试此篇/)
+})
+
+test('team confirmation states the scope of each independent chat, extra audit inputs and final delivery',()=>{
+  const html=teamUI(confirmedPlan([doc],teamOptions,teamPlan))
+  assert.match(html,/<option value="team" selected="">多 AI 分工/)
+  assert.match(html,/4 个任务聊天.*三组.*复核.*各开一个新聊天.*逐组完成/s)
+  assert.doesNotMatch(html,/调度/)
+  assert.match(html,/机制与状态.*卡牌与遗物.*事件与其他.*统一复核/s)
+  assert.match(html,/全文.*要求.*三组结果.*核对.*放行.*每篇.*TXT.*复核聊天.*链接/s)
+  assert.doesNotMatch(html,/未启用|星火|不发送的标题|1 个任务聊天|打开桌面新聊天/)
+  const cached=teamUI(confirmedPlan([doc],teamOptions,{...teamPlan,sendIds:[],reuseIds:['a'],sendChars:0,groupCount:0}))
+  assert.match(cached,/查看已有结果/)
+  assert.doesNotMatch(cached,/4 个任务聊天|确认发送|放行/)
+  for(const patch of [{stages:['extract']},{stages:teamRoles.toReversed()},{mode:'deep'},{desktop:false}])
+    assert.throws(()=>confirmedPlan([doc],teamOptions,{...teamPlan,...patch}))
+})
+
+test('team navigation shows one live handoff, advances to audit, and never falls back to the parent job',()=>{
+  const html=teamUI(teamJob)
+  assert.match(html,/暂停.*停止等待/s)
+  assert.equal(html.match(/正在核对桌面任务/g)?.length,1)
+  assert.match(html,/dd-team-current" data-role="mechanics"/)
+  const audit=teamUI({...teamJob,tasks:teamJob.tasks.map(t=>({...t,status:t.role==='audit'?'running':'complete'}))})
+  assert.equal(audit.match(/已交回/g)?.length,3)
+  assert.match(audit,/dd-team-current" data-role="audit"/)
+  assert.doesNotMatch(teamUI({...teamJob,tasks:undefined}),/正在核对桌面任务/)
+  for(const tasks of [[{...teamJob.tasks[0],jobId:'parent'}],[teamJob.tasks[0],teamJob.tasks[0]],[{...teamJob.tasks[0],role:'quick'}]])
+    assert.doesNotMatch(teamUI({...teamJob,tasks}),/正在核对桌面任务/)
+})
+
+const automaticPlan=confirmedPlan([doc],{...teamOptions,designDigest:batch.designDigest},
+  {...teamPlan,automaticAvailable:true},true)
+const automaticJob={...teamJob,automatic:true,dispatchPrompt:'private dispatch text'}
+
+test('the document badge, outline and controls follow the handoff phase, not the background running flag',()=>{
+  const states=[
+    ['waiting','待绑定','等待聊天绑定'],
+    ['bound','待请求','等待材料请求'],
+    ['requested','待放行','等待放行材料'],
+    ['released','待交回','等待识别结果'],
+    ['complete','生成中','正在生成结果']
+  ]
+  for(const automatic of [false,true])for(const mode of ['quick','deep','team'])for(const [phase,badge,label] of states){
+    const job={...teamJob,mode,automatic,phase}
+    const html=teamUI(job)
+    assert.equal(recognitionProgress(job).badge,badge)
+    assert.ok(html.includes('role="status">'+label+'</span>'))
+    assert.doesNotMatch(html,/处理中|正在识别|识别中|未发送|未放行/)
+    assert.match(html,/停止等待/)
+    if(phase==='complete')assert.doesNotMatch(html,/正在核对桌面任务|核对放行|等待分组进度更新/)
+    if(phase==='waiting'&&automatic)assert.match(html,/切换.*只读.*拒绝.*打开聊天.*识别/s)
+    else assert.doesNotMatch(html,/打开聊天.*识别/s)
+  }
+  assert.equal(recognitionProgress(teamJob),null)
+  assert.match(teamUI(teamJob),/识别中…/)
+  assert.equal(recognitionProgress({...teamJob,status:'ready',phase:'waiting'}),null)
+})
+
+test('stale dispatcher notices disappear once a chat responds, including when a team has released only some materials',()=>{
+  const notice='未确认桌面是否发送了调度请求。'
+  const view=job=>render(h(Recognition,{doc,w,ai:{ctx:{desktopAI:true},task:{...automaticJob,mode:'deep',tasks:[],...job},dispatchNotice:notice}}))
+  assert.ok(view({phase:'waiting'}).includes(notice))
+  for(const phase of ['bound','requested','released','complete'])assert.ok(!view({phase}).includes(notice))
+  const mixed=view({mode:'team',phase:'waiting',tasks:teamJob.tasks.map((t,i)=>({...t,phase:i?'waiting':'released'}))})
+  assert.match(mixed,/材料已放行/)
+  assert.ok(!mixed.includes(notice))
+  assert.doesNotMatch(mixed,/未发送|未放行|打开聊天.*识别/)
+  const paused=view({phase:'waiting',paused:true,message:'未收到任务聊天的材料请求，已暂停等待。请检查聊天是否已启动。'})
+  assert.match(paused,/继续识别.*停止等待.*已暂停等待/s)
+  assert.doesNotMatch(paused,/等待聊天绑定|已暂停后续派发|识别中|正在识别/)
+  assert.ok(!paused.includes(notice))
+})
+
+test('automatic dispatch is experimental, default off, and requires explicit opt-in on a bound plan',()=>{
+  const initial=confirmedPlan([doc],teamOptions,{...teamPlan,automaticAvailable:true})
+  assert.equal(initial.automatic,false)
+  assert.match(teamUI(initial),/实验/)
+  assert.doesNotMatch(teamUI(initial),/checked=""/)
+  const html=teamUI(automaticPlan)
+  assert.match(html,/checked="".*自动调度并放行材料/s)
+  assert.match(html,/仅本次.*新聊天.*调度和任务聊天回报.*识别区.*模型.*强度.*标题.*全文.*识别要求.*三组结果.*TXT/s)
+  assert.doesNotMatch(html,/逐组调度|放行材料后|星火|private dispatch text/)
+  const manual=teamUI({...automaticPlan,automatic:false})
+  assert.match(manual,/各开一个新聊天.*分别核对.*放行/s)
+  assert.doesNotMatch(manual,/checked=""|自动放行待发稿|调度聊天|逐组调度/)
+  for(const automaticAvailable of [undefined,false,'true']){
+    const fallback=teamUI(confirmedPlan([doc],teamOptions,{...teamPlan,automaticAvailable}))
+    assert.doesNotMatch(fallback,/自动调度并放行材料/)
+    assert.match(fallback,/各开一个新聊天/)
+  }
+  const cached=teamUI(confirmedPlan([doc],teamOptions,
+    {...teamPlan,automaticAvailable:true,sendIds:[],reuseIds:['a'],sendChars:0,groupCount:0}))
+  assert.doesNotMatch(cached,/调度|放行|确认发送/)
+  assert.match(cached,/查看已有结果/)
+})
+
+test('manual opt-out survives a fully cached replan but ends with the confirmation',()=>{
+  const replan=(force,choice)=>confirmedPlan([doc],{...teamOptions,force},{
+    ...teamPlan,force,automaticAvailable:true,
+    ...(force?{}:{sendIds:[],reuseIds:['a'],sendChars:0,groupCount:0})
+  },choice)
+  const cached=replan(false)
+  assert.equal(cached.automatic,false)
+  const forced=replan(true,cached.automaticChoice)
+  assert.equal(forced.automatic,false)
+  assert.equal(replan(true,true).automatic,true)
+  const manual={...forced,automatic:false,automaticChoice:false}
+  const reused=replan(false,manual.automaticChoice)
+  assert.doesNotMatch(teamUI(reused),/自动调度并放行材料|确认发送/)
+  const again=replan(true,reused.automaticChoice)
+  assert.equal(again.automaticAvailable,true)
+  assert.equal(again.automatic,false)
+  assert.match(teamUI(again),/各开一个新聊天/)
+  assert.equal(replan(true).automatic,false)
+})
+
+test('automatic progress is read-only for all modes, with no legacy handoff or prompt',()=>{
+  const phases=['bound','requested','released','waiting']
+  const tasks=teamJob.tasks.map((t,i)=>({...t,phase:phases[i]}))
+  const html=teamUI({...automaticJob,tasks})
+  assert.match(html,/暂停.*停止等待.*已绑定聊天.*已请求材料.*材料已放行.*等待三组交回/s)
+  assert.doesNotMatch(html,/dd-team-current|核对放行|正在核对桌面任务|private dispatch text/)
+  for(const mode of ['quick','deep']){
+    const running={...automaticJob,mode,tasks:[{role:mode,status:'running',phase:'released'}]}
+    assert.match(teamUI(running),/材料已放行/)
+    assert.match(teamUI({...running,recoverable:true}),/确认接续/)
+    for(const paused of [true,false])assert.doesNotMatch(teamUI({...running,paused}),
+      /正在核对桌面任务|打开桌面新聊天|private dispatch text|分组进度/)
+  }
+})
+
+test('a verified automatic start sends one new-chat message and exposes only a fixed receipt',async t=>{
+  let reply={}
+  const send=t.mock.method(app,'sendMessage',async()=>{if(reply instanceof Error)throw reply;return reply})
+  assert.equal(await dispatchRecognition(automaticPlan,automaticJob),'已请求调度。')
+  assert.equal(send.mock.callCount(),1)
+  assert.deepEqual(send.mock.calls[0].arguments,[{role:'user',content:[{type:'text',text:automaticJob.dispatchPrompt}],
+    _meta:{'openai/message':{target:'new',send:true}}}])
+  for(const [result,pattern] of [[{isError:true},/拒绝/],[{draft:true},/草稿/],
+    [{sent:false},/未确认/],[undefined,/未确认/],[new Error(automaticJob.dispatchPrompt),/未确认/]]){
+    reply=result
+    const calls=send.mock.callCount()
+    const notice=await dispatchRecognition(automaticPlan,automaticJob)
+    assert.equal(send.mock.callCount(),calls+1)
+    assert.match(notice,pattern)
+    assert.doesNotMatch(notice,/private dispatch text/)
+    const html=render(h(TaskPanel,{ai:{task:automaticJob,ctx:{desktopAI:true},dispatchNotice:notice}}))
+    assert.ok(html.includes(notice))
+    assert.doesNotMatch(html,/正在核对桌面任务|private dispatch text/)
+  }
+})
+
+test('a stale start, lost acknowledgement, progress read or resume cannot send a dispatch prompt',async t=>{
+  const send=t.mock.method(app,'sendMessage',async()=>({}))
+  for(const patch of [{automatic:false},{automaticAvailable:false},{sendIds:[]}]){
+    assert.equal(await dispatchRecognition({...automaticPlan,...patch},automaticJob),missedDispatch)
+  }
+  for(const patch of [{jobId:''},{automatic:false},{status:'ready'},{paused:true},{recoverable:true},
+    {planId:'stale'},{mode:'quick'},{docIds:['b']},{designDigest:'old'},{sendIds:[]},{reuseIds:['b']},
+    {settings:null},{settings:{...teamSettings,effort:'low'}},{settings:{...teamSettings,instructionHash:'changed'}},
+    {stages:teamRoles.toReversed()},{transport:'other'},{desktop:false},{dispatchPrompt:' '},{dispatchPrompt:{}}]){
+    assert.equal(await dispatchRecognition(automaticPlan,{...automaticJob,...patch}),missedDispatch)
+  }
+  const api=async()=>automaticJob
+  assert.equal((await readRecognition(api,undefined,automaticJob)).status,'running')
+  assert.equal((await changeRecognitionPause(api,{...automaticJob,paused:true})).status,'running')
+  assert.equal((await readRecognition(async()=>teamJob,undefined,automaticJob)).status,'unconfirmed')
+  assert.equal(send.mock.callCount(),0)
+})
+
+test('an offline poll preserves the dispatch warning and can stop known automatic or phase-aware jobs',async()=>{
+  const attempt={planId:'p',docIds:['a'],designDigest:batch.designDigest,automatic:true,mode:'team'}
+  const offline=await readRecognition(async()=>{throw Error('中断')},'parent',attempt)
+  const view=task=>render(h(TaskPanel,{ai:{task,dispatchNotice:'调度被拒绝'}}))
+  assert.match(view(offline),/中断.*调度被拒绝.*核对进度.*停止等待/s)
+  assert.doesNotMatch(view({...offline,jobId:undefined}),/停止等待/)
+  assert.doesNotMatch(view({...offline,attempt:{...attempt,automatic:false}}),/停止等待/)
+  assert.match(view({...offline,attempt:{...attempt,automatic:false,phase:'bound'}}),/停止等待/)
+  assert.doesNotMatch(view({...offline,attempt:{...attempt,automatic:false,phase:'bound',planId:undefined}}),/停止等待/)
+  assert.doesNotMatch(view({...offline,status:'unconfirmed'}),/停止等待/)
+})
+
+test('paused and recoverable jobs hide handoffs and allow explicit resumption or cancellation',()=>{
+  assert.match(teamUI({...teamJob,recoverable:true,settings:{...teamSettings,instructionHash:'known'}}),/沿用原任务的识别要求/)
+  for(const mode of ['quick','deep','team'])for(const recoverable of [true,false]){
+    const html=teamUI({...teamJob,mode,paused:!recoverable,recoverable})
+    assert.match(html,recoverable?/确认接续/:/继续识别/)
+    assert.match(html,/停止等待.*原.*聊天.*30 分钟/s)
+    assert.doesNotMatch(html,/识别中…|正在识别本篇|正在核对桌面任务|打开桌面新聊天|确认发送/)
+  }
+})
+
+test('pause and recovery bind the parent job, never launch another task or retry a failed command',async()=>{
+  const calls=[]
+  let result
+  const api=async(...args)=>{calls.push(args);return result}
+  const args={jobId:'parent',planId:'p',confirm:true}
+  result={...teamJob,paused:true}
+  assert.equal(await changeRecognitionPause(api,teamJob),result)
+  const paused=result
+  result=teamJob
+  assert.equal(await changeRecognitionPause(api,paused),teamJob)
+  assert.equal(await changeRecognitionPause(api,{...teamJob,recoverable:true}),teamJob)
+  assert.deepEqual(calls,[['review-ai-pause',args],['review-ai-resume',args],['review-ai-resume',args]])
+  for(const patch of [{jobId:'child-cards'},{planId:'old'},{docIds:['b']},{mode:'deep'},{designDigest:'old'},{recoverable:true},{paused:true}]){
+    result={...teamJob,...patch}
+    calls.length=0
+    await assert.rejects(changeRecognitionPause(api,paused))
+    assert.deepEqual(calls,[['review-ai-resume',args]])
+  }
+  result={...teamJob,mode:'deep'}
+  const stale=await readRecognition(api,teamJob.jobId,teamJob)
+  assert.equal(stale.status,'unconfirmed')
+  for(const transition of ['pause','resume']){
+    const html=teamUI({...teamJob,transition})
+    assert.match(html,/停止等待/)
+    assert.doesNotMatch(html,/正在核对桌面任务|打开桌面新聊天/)
+  }
 })

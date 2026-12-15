@@ -1,5 +1,10 @@
 import {DESIGN_KINDS,KIND_LABELS,parseDesignText} from '../../../../design.js'
 import {modelSource} from '../ai-document.mjs'
+import {capabilities} from './content-fields.mjs'
+import {englishClassName} from './english-name.mjs'
+import {deriveRelations,upgradeContext,cardOrigin,starterDefinition} from '../recognition-relations.mjs'
+import {relatedRuleLines,ruleRevision} from '../rule-evidence.mjs'
+import {resolveField} from '../field-sync.mjs'
 import {names,sourceRange,sourceStatus} from './design-model.mjs'
 import {plainCards,ranked} from './plain-card.mjs'
 import {localCardFacts,effectChecks} from './local-card-facts.mjs'
@@ -245,19 +250,136 @@ function match(row,source,requested,binding,{presets,code,buffers,generated},mod
   return row
 }
 
-function compare(item,values,current,base,existing){
-  return pendingFields(item).map(({key,label})=>{
-    const incoming=values[key]??null,prior=base?.[key]??null,now=current[key]??null
+function compare(item,values,current,base,existing,disk,observations){
+  return pendingFields(item).map(({key,label,type})=>{
+    const saved=observations[key]
+    const incoming=values[key]??null,prior=saved?.value??base?.[key]??null,now=current[key]??null
     const provided=present(incoming)
+    const numeric=type==='number'||type==='cost'
+    const code=numeric&&Number.isSafeInteger(disk?.values?.[key])?disk.values[key]:undefined
+    const uncertain=!!disk&&numeric&&code===undefined
+    // A user clearing a previously populated form field is an edit. A missing
+    // field in a new extraction is never an instruction to clear the form.
+    const changedDoc=provided&&(!saved||!same(saved.doc,incoming))
+    const comparison=resolveField({base:present(prior)?prior:undefined,doc:changedDoc?incoming:undefined,
+      form:present(now)||present(prior)?now:undefined,code:saved&&same(saved.code,code)?undefined:code,unique:!uncertain,auto:false})
     let choice='old'
-    if(provided&&!same(incoming,now)){
-      if(!existing||!present(now)&&!present(prior))choice='new'
-      else if(same(incoming,prior))choice='old'
-      else if(same(now,prior))choice='new'
-      else choice=null
+    const changedCode=code!==undefined&&!same(code,saved?saved.code:prior)
+    if(provided&&(comparison.action==='conflict'||changedCode&&!same(code,now)&&
+      (!changedDoc||!same(incoming,code))))choice=null
+    else if(changedDoc&&!same(incoming,now)&&!same(incoming,prior)){
+      choice=existing&&uncertain?null:'new'
     }
-    return {key,label,base:prior,current:now,incoming,provided,defaultChoice:choice,conflict:choice===null}
+    return {key,label,base:prior,current:now,incoming,provided,defaultChoice:choice,conflict:choice===null,
+      ...(code!==undefined?{code}:uncertain?{uncertain}:null)}
   })
+}
+
+const classKey=name=>lower(name).replace(/_/g,'')
+function reserveNames({presets,code,buffers},ledger,batch){
+  const keys=new Set()
+  for(const entry of [...presets.map(x=>x.preset),...code,...buffers.map(x=>x.value||x),
+    ...array(ledger.bindings),...batch.items]){
+    for(const name of [entry?.className,entry?.file?.match?.(/(?:^|[\\/])(\w+)\.cs$/i)?.[1],
+      entry?.cardPool,entry?.relicPool,entry?.potionPool])if(name)keys.add(classKey(name))
+  }
+  return keys
+}
+function proposeClass(item,reserved){
+  const base=englishClassName(item.kind,item.name,item.englishName)
+  if(!identifier(base))return ''
+  let candidate=base
+  for(let i=2;reserved.has(classKey(candidate));i++)candidate=base+i
+  reserved.add(classKey(candidate))
+  return candidate
+}
+function relationRevision(context,doc){
+  return ruleRevision({content:JSON.stringify([context.root,context.modId,doc.content])})
+}
+function annotate(row,doc,items,context,prior){
+  const {item,kind}=row
+  const lines=doc.content.replaceAll('\r\n','\n').split('\n')
+  const relations=deriveRelations(doc,item,items)
+  const merged=context.merged.get(item)
+  if(merged){
+    row.mergedIds=[merged.piece.id]
+    Object.assign(relations,{starter:true,starterCount:merged.count,starterLine:merged.piece.line})
+    row.related=[{line:merged.piece.line,text:lines[merged.piece.line-1]}]
+  }
+  const {starter,starterCount,energyCap,upgradeTo,upgradeFrom,notes}=relations
+  const labels=[...notes]
+  if(starterCount)labels.push('初始卡组 × '+starterCount+' · 角色归属待确认')
+  if(starter&&kind==='relics')labels.push('初始遗物')
+  if(upgradeFrom)labels.push('升级自「'+upgradeFrom.name+'」 · 第 '+upgradeFrom.line+' 行')
+  if(upgradeTo)labels.push('升级为「'+upgradeTo.name+'」 · 第 '+upgradeTo.line+' 行')
+  if(upgradeFrom||upgradeTo){
+    const route=upgradeContext(doc,relations,item,items)
+    const peer=upgradeFrom||upgradeTo
+    const revision=relationRevision(context,doc)
+    const key=JSON.stringify([doc.id,revision,...[item,peer].sort((a,b)=>a.line-b.line).map(x=>[x.line,x.name])])
+    const accepted=context.workspace.items?.some(x=>x.kind==='relics'&&x.docId===item.docId&&
+      x.recognitionRelations?.upgradeEvent?.basis==='convention'&&x.recognitionRelations.upgradeEvent.key===key)
+    if(route?.basis==='explicit'){
+      relations.upgradeEvent=route
+      labels.push('第二幕先古事件 · 第 '+route.line+' 行')
+      row.related=[{line:route.line,text:lines[route.line-1]}]
+    }else if(route&&accepted){
+      relations.upgradeEvent={act:2,source:'ancient',basis:'convention',key}
+      labels.push('第二幕先古事件 · 已确认的本组约定')
+    }else{
+      if(route){
+        row.upgradeKey=key
+        relations.upgradeCandidate=true
+      }
+      labels.push(prior?.recognitionRelations?.upgradeEvent?'来源已变化，原升级途径需重新核对':'升级途径需核对')
+    }
+  }
+  if(energyCap!=null)labels.push('能量上限 '+energyCap+' · 设计值')
+  if(kind==='cards'){
+    const origin=cardOrigin(lines,item,items.filter(x=>x.docId===item.docId))
+    const group=item.modelEvidence.fields.find(f=>f.key==='rarity'&&f.line<item.line)
+    if(origin){
+      relations.originLine=origin.line
+      row.related=[{line:origin.line,text:lines[origin.line-1]}]
+      if(origin.excluded){
+        relations.poolExcluded=true
+        labels.push('第 '+origin.line+' 行明确不入池，仅保留设计。')
+      }else{
+        row.poolKey=JSON.stringify([doc.id,relationRevision(context,doc),item.name,item.line,origin.line])
+        if(prior?.recognitionRelations?.poolConfirmation===row.poolKey){
+          relations.poolConfirmation=row.poolKey
+          labels.push('第 '+origin.line+' 行 · 本稿已确认可入池，保留原绑定。')
+        }else labels.push('第 '+origin.line+' 行可能涉及生成、变化或事件奖励，需核对卡池归属。')
+      }
+      const rank=item.modelEvidence.fields.find(f=>f.key==='rarity'&&f.line>=item.line)
+      if(rank)labels.push('明示稀有度 · '+rank.value+' · 第 '+rank.line+' 行')
+    }else if(group)labels.push('分组 · '+lines[group.line-1].trim()+' · 第 '+group.line+' 行')
+  }
+  if(labels.length)row.inferences=labels
+  if(Object.keys(relations).length>1)row.relations=relations
+  if(kind==='mechanism'||kind==='powers'){
+    const end=item.modelEvidence.end
+    const refs=relatedRuleLines(item.name,lines,item.line,end)
+    // A definition such as “蓄能X” may be cited without its quantity variable.
+    // Only use a unique, separate, same-document definition as reading context.
+    if(/状态$/.test(item.name)){
+      for(const peer of items){
+        if(peer.docId!==item.docId||peer.kind!=='mechanism'||!/^.{2,}X$/.test(peer.name)||
+          peer.line<=end&&peer.modelEvidence?.end>=item.line||!peer.excerpt||
+          !item.excerpt.includes(peer.name.slice(0,-1))||!lines[peer.line-1]?.includes(peer.name)||
+          items.some(x=>x!==peer&&x.docId===peer.docId&&x.name===peer.name))continue
+        if(lines.slice(peer.line-1,peer.modelEvidence?.end).join('\n')===peer.excerpt)
+          refs.push({line:peer.line,text:peer.excerpt})
+      }
+    }
+    if(refs.length)row.related=[...new Map(refs.map(ref=>[ref.line,ref])).values()].sort((a,b)=>a.line-b.line)
+  }
+  const {omittedBehaviors,omittedFields}=item.modelEvidence
+  const checks=[...array(omittedBehaviors),...array(item.modelEvidence.omittedInsights)]
+  const labelsByKey=DESIGN_KINDS.includes(kind)?pendingFields(item):[]
+  if(omittedFields?.length)checks.push('以下字段未通过原文核对，已留空 · '+omittedFields.map(key=>
+    labelsByKey.find(f=>f.key===key)?.label||key).join('、'))
+  if(checks.length)row.checks=checks
 }
 
 function single(item,context){
@@ -266,17 +388,22 @@ function single(item,context){
   const row={id,name,kind,item,designId:stableId(item),targetUid:null,targets:[],className:'',status:'new',reason:'',
     destination:designPages[kind]||names[kind]||'提取复核',fields:[]}
   const origin=batch.origins?.[id]
-  const done=array(ledger.processed).find(p=>p.batchId===(origin?.batchId||batch.id)&&p.id===item.id)
+  const done=array(ledger.processed).find(p=>p.batchId===(origin?.batchId||batch.id)&&(p.id===item.id||p.mergedIds?.includes(item.id)))
+  const doc=workspace.docs.find(d=>d.id===docId)
+  const model=batch.source==='model'
   if(done){
     const designId=done.designId||row.designId
     const pending=array(ledger.pending).find(p=>p.designId===designId)
     const target=array(ledger.bindings).find(b=>b.designId===designId)
+    if(model&&!batch.historyOnly&&item.modelEvidence?.version===2&&sourceStatus(workspace,item)==='已核对'&&
+       !modelSource(doc,item,cache,batch.items).error){
+      annotate(row,doc,batch.items,context,array(workspace.items).find(i=>i.id===designId))
+      if(item.insights?.length)row.insights=item.insights
+    }
     return {...row,status:'finished',reason:pending?'已导入，仍待补全。':'本批已处理。',designId,
       targetUid:target?.uid||null,pendingId:pending?.id||null}
   }
   if(!Object.hasOwn(names,kind))return block(row,'未知内容类型，请核对原文。')
-  const doc=workspace.docs.find(d=>d.id===docId)
-  const model=batch.source==='model'
   if(!doc||doc.referenceOnly||!batch.docIds?.includes(docId)||sourceStatus(workspace,item)!=='已核对')
     return block(row,'来源已失效或不在所选文档中，请重新提取。')
   const previous=array(workspace.items).filter(x=>keyOf(x)===keyOf(item))
@@ -288,7 +415,9 @@ function single(item,context){
   if(previous.length&&previous[0].id!==row.designId||
      array(workspace.items).some(x=>x.id===row.designId&&x!==previous[0])||
      bindings.some(b=>b!==binding&&b.designId===row.designId))return block(row,'设计编号归属不明确。')
-  if(binding?.seq>(origin?.seq??batch.seq))return block(row,'已有更新的复核结果，请重新提取。')
+  const seq=origin?.seq??batch.seq
+  if(binding?.seq>seq||array(ledger.processed).some(p=>p.action==='evidence'&&p.designId===row.designId&&p.seq>seq))
+    return block(row,'已有更新的复核结果，请重新提取。')
   if(model&&!binding&&(bindings.some(b=>b.kind===kind&&lower(b.name)===lower(name))||
      array(workspace.items).some(i=>i.kind===kind&&lower(i.name)===lower(name)&&i.docId!==docId)))
     return block(row,'已有其他同名设计，请先核对来源，未重复创建。')
@@ -299,20 +428,84 @@ function single(item,context){
   if(!model&&!cache.has(doc.id))cache.set(doc.id,parseDocument(doc,batch))
   const {source,error}=model?modelSource(doc,item,cache,batch.items):sourceOf(doc,item,cache.get(doc.id),designOnly)
   if(error)return block(row,error)
-  if(designOnly){
+  const enhanced=model&&item.modelEvidence.version===2
+  if(enhanced){
+    annotate(row,doc,batch.items,context,prior)
+    if(item.insights?.length)row.insights=item.insights
+  }else if(batch.source==='local'&&source?.plainCard?.inherited){
+    const lines=cache.get(doc.id).lines
+    const origin=cardOrigin(lines,{...item,end:item.line+item.excerpt.split(/\r?\n/).length-1})
+    if(origin){
+      row.relations={originLine:origin.line}
+      row.related=[{line:origin.line,text:lines[origin.line-1]}]
+      row.inferences=['第 '+origin.line+' 行可能涉及生成、变化或事件奖励，需核对卡池归属。']
+    }
+  }
+  if(enhanced&&(prior||binding)&&row.checks?.length)return block(row,'部分原文无法核实，未覆盖已有条目。')
+  if(enhanced&&item.insights?.length&&prior?.insights?.length){
+    const physical=cache.get(doc.id).lines
+    const stillApplies=previous=>previous.lines.every(n=>prior.insightSources?.some(s=>s.line===n&&physical[n-1]===s.text))
+    const lost=prior.insights.filter(x=>['deferred','question'].includes(x.kind)&&stillApplies(x)&&
+      !item.insights.some(i=>i.kind===x.kind&&i.target===x.target&&i.text===x.text))
+    if(lost.length){
+      row.checks=lost.map(x=>'原设计 · '+x.text)
+      return block(row,'新结果缺少仍有原文依据的暂缓或待决定事项，保留原设计。请在机制复核中核对。')
+    }
+  }
+  const behaviorChange=prior&&model&&Array.isArray(item.behaviors)&&
+    (!same(item.behaviors,prior.behaviors)||!same(item.behaviorSegments,prior.behaviorSegments)||
+      item.excerpt!==prior.excerpt||item.line!==prior.line)
+    ?{before:array(prior.behaviors).length,after:item.behaviors.length}:null
+  const evidenceChanged=behaviorChange||enhanced&&prior&&(
+    item.insights?.length&&(!same(item.insights,prior.insights)||item.line!==prior.line||
+      item.excerpt!==prior.excerpt||prior.insightSources?.some(s=>cache.get(doc.id).lines[s.line-1]!==s.text))||
+    !same(confirmedRelations(row,false),prior.recognitionRelations))
+  if(row.poolKey&&enhanced&&!designOnly&&!binding?.uid&&!binding?.className&&
+     (!prior||prior.recognitionRelations?.originLine)&&
+     !inventory.presets.some(p=>p.kind==='cards'&&lower(p.preset?.title)===lower(name))){
+    // An explicit author decision may create a pending form only. It never
+    // supplies a missing rarity, adds a pool or binds the active character.
+    row.poolCandidate=true
+  }
+  const reusePool=!!binding?.uid&&row.poolKey&&row.relations.poolConfirmation===row.poolKey
+  if((row.poolCandidate||reusePool)&&!item.modelEvidence.fields.some(f=>f.key==='rarity'&&f.line>=item.line))
+    delete source.modelValues.rarity
+  if(designOnly||row.relations?.originLine&&!row.poolCandidate&&!reusePool){
     if(binding?.uid)return block(row,'此设计已关联内容页预设，无法改为仅设计条目，请先核对归属。')
-    if(!designPages[kind])row.destination='设计文档 · '+(item.generated?'生成牌':'人工实现')
+    if(!designPages[kind])row.destination='设计文档 · '+(row.relations?.originLine?'来源待核对':item.generated?'生成牌':'人工实现')
+    if(evidenceChanged&&binding&&item.subtype===prior.subtype&&item.status===prior.status)
+      return {...row,status:'evidence',behaviorChange,reason:evidenceReason}
     return {...row,status:'design',reason:'仅保存设计及来源，不创建正式预设。'}
   }
   if(item.candidate&&(item.candidate.kind!==kind||item.candidate.name&&item.candidate.name!==name))
     return block(row,'候选名称或类型与原文不一致。')
   const requested=Object.hasOwn(targets,id)?targets[id]:null
-  const matchResult=match(row,source,requested,binding,inventory,model)
+  // A previous design-only review has no preset identity or field baseline.
+  // Reuse its design ID, but compare a newly approved card as a fresh form.
+  const matchResult=match(row,source,requested,row.poolCandidate?null:binding,inventory,model)
   if(matchResult.status==='blocked')return matchResult
   if(bindings.some(b=>b!==binding&&(row.targetUid&&b.uid===row.targetUid||row.className&&lower(b.className)===lower(row.className))))
     return block(row,'原目标已关联其他设计，无法确认是否改名，请先核对来源。')
   const current=row.pending||currentValues(kind,row.previous)
   const {values:incoming,issue}=model?{values:source.modelValues}:sourceValues(item,source)
+  if(enhanced){
+    // This flag is computed after modelSource has revalidated the evidence.
+    // Neither the model nor a submitted decision can authorize promotion.
+    row.directPreset=true
+    if(!row.targetUid&&(!binding||row.poolCandidate)&&!row.className){
+      const suggested=proposeClass(item,context.reserved)
+      if(suggested){
+        incoming.className=row.className=suggested
+        row.inferences=[...(row.inferences||[]),suggested.startsWith('Custom')?
+          '英文占位名 · 可在内容页修改':'英文类名建议 · 可在内容页修改']
+      }
+    }
+    if(row.relations?.energyCap!=null&&/^能量上限\s*[:：]?\s*\d+\s*点?[。.]*$/.test(incoming.description?.trim()||''))delete incoming.description
+    if(row.relations?.starterCount){
+      incoming.starterCount=row.relations.starterCount
+      source.checks=source.checks.filter(k=>k!=='starterCount')
+    }
+  }
   if(kind==='events'&&source.eventParts){
     // A numbered floor or letter is not evidence for the option's target.
     // Preserve the graph as a draft until the author supplies each edge.
@@ -366,25 +559,60 @@ function single(item,context){
     row.className=binding?.className||row.pending?.className||incoming.className||''
     if(!source.draftCard&&!Object.keys(incoming).length)return block(row,'纯文本卡牌没有能与原文核对的字段，请重新提取。')
   }
-  row.fields=compare(item,incoming,current,binding?.base,!!row.targetUid)
+  const disk=row.targetUid&&!row.pending&&context.codeByUid.get(row.targetUid)
+  if(disk)row.codeSource={file:disk.file,reason:disk.reason,digest:disk.digest}
+  const observations=Object.create(null)
+  if(binding&&binding.uid===row.targetUid&&!row.pending){
+    for(const [key,r] of Object.entries(binding.observations||{}))if(r.file===disk?.file)observations[key]=r
+    for(const r of Object.values(ledger.fieldSync?.bases||{})){
+      if(r.uid===row.targetUid&&r.seq===binding.seq&&r.className===binding.className&&
+        r.designId===binding.designId&&r.file===disk?.file)observations[r.key]=r
+    }
+    for(const {key} of pendingFields(item)){
+      const r=context.written?.get(JSON.stringify([row.targetUid,key]))
+      if(r&&r.seq===binding.seq&&r.className===binding.className&&r.designId===binding.designId&&
+        r.file===disk?.file&&r.anchor===observations[key]?.anchor)observations[key]=r
+    }
+  }
+  row.fields=compare(item,incoming,current,row.poolCandidate?null:binding?.base,!!row.targetUid,disk,observations)
+  if(evidenceChanged&&binding&&row.targetUid&&row.fields.every(f=>!f.conflict&&(!f.provided||same(f.current,f.incoming)))&&
+    !(row.directPreset&&row.pending&&resolveRow(row).action==='create')){
+    return {...row,status:'evidence',behaviorChange,reason:evidenceReason}
+  }
   if(model&&source.checks.length){
-    const label=[...new Set(source.checks.map(key=>({effect:'复杂效果',target:'目标范围',starterCount:'起始牌数量',act:'事件幕次'})[key]||'自定义关键词'))].join('、')
-    row.checks=[label+'保留在原文中，请在内容页手动核对并补全。']
-    if(row.targetUid)return block(row,label+'无法完整映射，未合并至已有条目。请在内容页核对。')
+    const label=[...new Set(source.checks.map(key=>({effect:'复杂效果',target:'目标范围',starterCount:'起始牌数量',act:'事件幕次',field:'未核实字段',behavior:'未核实行为',insight:'未核实结论'})[key]||'自定义关键词'))].join('、')
+    row.checks=[...(row.checks||[]),label+'保留在原文中，请在机制复核中核对。保存预设不会实现这些效果。']
+    if(row.targetUid&&!(row.directPreset&&row.pending))return block(row,label+'无法完整映射，未合并至已有条目。请在内容页核对。')
   }
   if(model&&source.timingReview&&present(current.timing))
     return block(row,'原文触发时机无法用单选表示，请在内容页核对补全，未改动已有时机。')
   if(issue)return block(row,issue)
+  if(row.poolCandidate&&row.pendingOnly&&!row.targetUid)
+    return {...row,status:'design',destination:'设计文档 · 来源待核对',reason:'未确认卡池归属，仅保存设计及来源。'}
   const result=resolveRow(row)
   if(result.conflicts.length)return {...row,status:'conflict',reason:'请先决定：'+result.conflicts.join('、')}
   if(result.action==='skip')return {...row,status:result.missing.length&&!row.pending?'blocked':'same',reason:result.reason}
   if(result.action==='pending')return {...row,status:'pending',reason:result.reason}
-  return {...row,status:row.targetUid?'change':'new'}
+  return {...row,status:result.action==='create'?'new':'change'}
 }
 
-export function reviewRows({workspace,batch,drafts={},project={},ledger={},buffers=[],scan={},targets={},sources=[]}){
-  const context={workspace,batch,ledger,targets,cache:new Map(),inventory:inventory(drafts,project,ledger,buffers,scan)}
-  const rows=batch.items.map(item=>single(item,context))
+export function reviewRows({workspace,batch,drafts={},root,project={},ledger={},buffers=[],scan={},targets={},sources=[],codeByUid=new Map(),written}){
+  const context={workspace,batch,root,modId:project.modId,ledger,targets,codeByUid,written,cache:new Map(),inventory:inventory(drafts,project,ledger,buffers,scan)}
+  context.reserved=reserveNames(context.inventory,ledger,batch)
+  context.merged=new Map()
+  const absorbed=new Set()
+  if(batch.source==='model'&&!batch.historyOnly)for(const item of batch.items){
+    if(item.kind!=='cards'||item.modelEvidence?.version!==2)continue
+    const doc=workspace.docs.find(d=>d.id===item.docId)
+    if(!doc||doc.referenceOnly||!batch.docIds?.includes(doc.id)||sourceStatus(workspace,item)!=='已核对')continue
+    const match=starterDefinition(doc,item,batch.items)
+    if(!match||sourceStatus(workspace,match.piece)!=='已核对'||
+       array(ledger.processed).some(p=>p.id===match.piece.id&&p.batchId===(batch.origins?.[match.piece.id]?.batchId||batch.id))||
+       [item,match.piece].some(i=>modelSource(doc,i,context.cache,batch.items).error))continue
+    context.merged.set(item,match)
+    absorbed.add(match.piece)
+  }
+  const rows=batch.items.filter(item=>!absorbed.has(item)).map(item=>single(item,context))
   if(batch.historyOnly)return rows.map(row=>row.status==='finished'?row:block(row,'此记录仅供历史复核，请按当前文档重新识别。'))
   const groups=new Map(),owners=new Map()
   for(const row of rows){
@@ -414,18 +642,35 @@ export function reviewRows({workspace,batch,drafts={},project={},ledger={},buffe
   return rows
 }
 
+const evidenceReason='仅更新设计依据，保留预设和手填内容。'
+function confirmedRelations(row,ancient){
+  if(!row.relations?.upgradeCandidate)return row.relations
+  const {upgradeCandidate,...relations}=row.relations
+  if(ancient)relations.upgradeEvent={act:2,source:'ancient',basis:'convention',key:row.upgradeKey}
+  return relations
+}
 function validDecision(row,d){
-  return plain(d)&&Object.keys(d).every(k=>['id','targetUid','mode','choices'].includes(k))&&
+  return plain(d)&&Object.keys(d).every(k=>['id','targetUid','mode','choices','ancient','poolConfirmed'].includes(k))&&
+    (!Object.hasOwn(d,'poolConfirmed')||d.poolConfirmed===true&&row.poolCandidate===true&&row.pendingOnly&&!row.targetUid)&&
+    (!Object.hasOwn(d,'ancient')||d.ancient===true&&row.relations?.upgradeCandidate===true&&!!row.upgradeKey)&&
     (d.id===undefined||d.id===row.id)&&(d.targetUid===undefined||d.targetUid===row.targetUid)&&
     (d.mode===undefined||['auto','old','new'].includes(d.mode))&&
     (d.choices===undefined||plain(d.choices)&&Object.entries(d.choices).every(([k,v])=>
-      row.fields.some(f=>f.key===k&&f.provided)&&['old','new'].includes(v)))
+      row.fields.some(f=>f.key===k&&f.provided&&(['old','new'].includes(v)||v==='code'&&Number.isSafeInteger(f.code)))))
 }
 export function resolveRow(row,decision={}){
+  const result=resolveFields(row,decision)
+  if(result.action==='skip'||!row.relations)return result
+  if(decision.poolConfirmed)return {...result,relations:{...row.relations,poolConfirmation:row.poolKey}}
+  return {...result,relations:confirmedRelations(row,decision.ancient)}
+}
+function resolveFields(row,decision){
   const empty={action:'skip',values:{},missing:[],conflicts:[],preset:null,reason:row.reason}
   if(!validDecision(row,decision))return {...empty,reason:'选择无效，请重新对比。'}
   if(['blocked','finished'].includes(row.status))return empty
-  if(row.status==='design')return {...empty,action:'design'}
+  if(row.status==='design'&&!decision.poolConfirmed)return {...empty,action:'design'}
+  if(row.status==='evidence')return {...empty,action:'evidence',
+    values:Object.fromEntries(row.fields.map(f=>[f.key,f.current]))}
   if(!row.targetUid&&(decision.mode==='old'||Object.values(decision.choices||{}).includes('old')))
     return {...empty,reason:'尚无可保留的目标。'}
   const values={},conflicts=[]
@@ -434,11 +679,11 @@ export function resolveRow(row,decision={}){
   for(const f of row.fields){
     const choice=f.provided?(decision.choices?.[f.key]??(explicit?decision.mode:f.defaultChoice)):'old'
     if(!choice)conflicts.push(f.label)
-    if(f.provided&&!same(f.incoming,f.current)){
-      if(choice==='new')changed=true
-      if(choice==='old'&&(explicit||decision.choices?.[f.key]))keep=true
-    }
-    values[f.key]=(choice==='new'?f.incoming:f.current)??''
+    const value=choice==='code'?f.code:choice==='new'?f.incoming:f.current
+    if(!same(value,f.current))changed=true
+    else if(f.provided&&(f.conflict||!same(f.incoming,f.current)||f.code!==undefined&&!same(f.code,f.current))&&
+      (explicit||decision.choices?.[f.key]))keep=true
+    values[f.key]=value??''
   }
   if(!row.pendingOnly&&!row.targetUid&&!values.className)values.className=row.className
   if(values.cost==='X'&&!row.fields.find(f=>f.key==='costUpgrade')?.provided)values.costUpgrade=''
@@ -446,6 +691,12 @@ export function resolveRow(row,decision={}){
   if(row.targetUid)result.preset.uid=row.targetUid
   const base={...result,conflicts,reason:''}
   if(conflicts.length)return {...base,action:'skip',reason:'仍有未解决的冲突。'}
+  if(row.directPreset&&row.pendingOnly&&(!row.targetUid||row.pending)&&!result.missing.length){
+    const issue=capabilities(row.kind,result.preset).issue
+    if(issue)return {...base,action:'pending',missing:[issue],reason:issue}
+    return {...base,action:'create',reason:'确认导入后直接保存预设，不写入代码。'}
+  }
+  if(row.targetUid&&!changed&&decision.ancient)return {...base,action:'evidence',reason:evidenceReason}
   if(row.targetUid&&!changed)return {...base,action:keep?'keep':'skip',reason:keep?'保留内容页现值。':'没有需自动更新的字段。'}
   if(row.targetUid&&!row.pending&&result.missing.length)
     return {...base,action:'skip',reason:'合并后不符合编辑器要求：'+result.missing.join('、')}

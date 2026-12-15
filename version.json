@@ -1,5 +1,6 @@
 {
   "sourceRelease": "1.1.6",
-  "codex": "1.1.11",
-  "dsh": "1.1.10"
+  "codexBase": "1.2.0",
+  "codex": "1.2.0",
+  "dsh": "1.2.0"
 }

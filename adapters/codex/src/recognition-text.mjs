@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto'
-import {lstat,mkdir,readFile,realpath,writeFile} from 'node:fs/promises'
+import {lstat,mkdir,readFile,realpath,writeFile,rename,unlink,rmdir} from 'node:fs/promises'
 import path from 'node:path'
 import {names,displayGroup} from './shell/design-model.mjs'
 import {modelFields} from './shell/review-fields.mjs'
@@ -39,18 +39,33 @@ export function recognitionText(pages){
 }
 
 export function textExporter(dataRoot,guardData){
-  return async (page,label)=>{
+  return async (page,label,stableId)=>{
     const folder=path.join(dataRoot,'codex','recognition-text')
     await mkdir(await guardData(folder),{recursive:true})
     if(path.relative(folder,await realpath(folder)))throw Error('识别结果目录不可用。')
-    const batch=await guardData(path.join(folder,randomUUID()))
-    await mkdir(batch,{mode:0o700})
+    if(stableId!==undefined&&!/^[a-f0-9]{64}$/.test(stableId))throw Error('识别批次无效。')
+    const batch=await guardData(path.join(folder,stableId??randomUUID()))
     const safeTitle=Array.from(oneLine(label||page.title).replace(/[^\p{L}\p{N} _·-]/gu,'_')).slice(0,52).join('').trim()
     const name=(safeTitle&&!/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(safeTitle)?safeTitle:'识别结果')+'.txt'
     const file=await guardData(path.join(batch,name))
     if(/[\r\n<>]/.test(file))throw Error('识别结果路径无效。')
     const text=recognitionText([page])
-    await writeFile(file,text,{flag:'wx',mode:0o600})
+    // Publish only a complete file. A concurrent recovery may already have
+    // published the same report, whose contents must match byte for byte.
+    const tmp=await guardData(path.join(folder,randomUUID()+'.tmp'))
+    await mkdir(tmp,{mode:0o700})
+    const staged=await guardData(path.join(tmp,name))
+    try{
+      await writeFile(staged,text,{flag:'wx',mode:0o600})
+      try{await rename(tmp,batch)}catch(e){
+        if(!stableId||!['EEXIST','ENOTEMPTY','EPERM','EACCES'].includes(e.code))throw e
+      }
+    }finally{
+      await unlink(staged).catch(()=>{})
+      await rmdir(tmp).catch(()=>{})
+    }
+    if(!(await lstat(batch)).isDirectory()||path.relative(batch,await realpath(batch)))throw Error('结果目录不匹配。')
+    await guardData(file)
     const st=await lstat(file)
     if(!st.isFile()||st.nlink!==1||await readFile(file,'utf8')!==text)throw Error('无法核对识别文本。')
     return {name,path:file,link:'['+name+'](<'+file.replaceAll('\\','/')+'>)'}

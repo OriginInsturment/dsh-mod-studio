@@ -9,9 +9,42 @@ export const UI_URI = `ui://dsh-mod-studio/v${studioVersion}/panel.html`
 function result(data, text = '', isError = false) {
   return { structuredContent: data, content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) }
 }
-export function createServer({ studio, html, icons = [] }) {
+export function createServer({ studio, html, icons = [], modelCatalog, desktopTasks, usageProvider }) {
   const server = new McpServer({ name: 'dsh-mod-studio-codex', version: studioVersion, icons })
   const failure = error => result({ ok: false, error: { code: error.code || 'studio-codex/request', message: error.message } }, error.message, true)
+  const thread=z.object({id:z.string().uuid(),hostId:z.literal('local'),cwd:z.string(),title:z.string().nullish(),model:z.string(),reasoningEffort:z.string()})
+  const observed=z.object({threadId:z.string().uuid(),detail:thread.extend({firstLine:z.string().max(512).optional()}),listed:thread.extend({projectId:z.string().min(1)})})
+  if(desktopTasks)server.registerTool('creation_studio_ai_task',{
+    title:'创作台桌面 AI 任务',
+    description:'For authorized single-chat recognition, inspect only this active local thread via codex_app.list_threads and read_thread(includeTurns:false). If uncertain or ambiguous, stop. For handoff, observed.threadId is this thread ID. Copy id,hostId,cwd,model,reasoningEffort into detail and listed from the two records. Omit both titles. Add listed.projectId and detail.firstLine from the actual first line of the thread preview (original start even for a repeat). Never reuse prior task parameters, create or forward to another chat. Verify the returned message.threadId, follow message.prompt using nextRead here and wait for fresh panel release. All other handoffs require both actual titles. A dispatcher must never use nextRead itself. Only an authorized automatic team dispatcher may poll dispatch for the audit. Complete each stage with its schema. Never write Mod files. For recognition, follow the final tool receipt exactly. Do not create files or post a summary.',
+    inputSchema:z.object({operation:z.enum(['dispatch','handoff','read','complete']),id:z.string().uuid(),token:z.string().uuid(),observed:observed.optional(),stage:z.enum(['understand','extract','audit']).optional(),output:z.record(z.string(),z.unknown()).optional()}).strict(),
+    annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
+  },async({operation,id,token,observed,output,stage})=>{
+    try{
+      // Some desktop clients expose only MCP text to the model. Serialize
+      // the same authorized reply once, never re-run a one-shot handoff.
+      if(operation==='handoff'){
+        const {nextRead,...message}=await desktopTasks.handoff(id,token,observed)
+        const data={message,nextRead}
+        return result(data,JSON.stringify(data))
+      }
+      const reply=operation==='dispatch'?await desktopTasks.dispatch(id,token):
+        operation==='read'?await desktopTasks.read(id,token):await desktopTasks.complete(id,token,output,stage)
+      if(operation==='read'&&reply.kind==='analysis'&&reply.images?.length){
+        const {images,...body}=reply
+        const data={...body,attachments:images.map(image=>image.name)}
+        const answer=result(data,JSON.stringify(data))
+        for(const image of images){
+          const match=/^data:(image\/(?:png|jpeg|webp));base64,([a-zA-Z0-9+/]+=*)$/.exec(image.data)
+          if(!match)throw Error('已核准截图无法读取，请重新核对。')
+          answer.content.push({type:'image',mimeType:match[1],data:match[2]})
+        }
+        return answer
+      }
+      return result(reply,JSON.stringify(reply))
+    }
+    catch(e){return failure(e)}
+  })
   const panelMetadata = {
     mimeType: RESOURCE_MIME_TYPE,
     _meta: { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: [] } } },
@@ -65,6 +98,10 @@ export function createServer({ studio, html, icons = [] }) {
     _meta: { ui: { visibility: ['app'] } },
   }, async ({ action, payload }) => {
     try {
+      if(action==='recognition-models'&&modelCatalog)
+        return result({status:200,body:{ok:true,models:await modelCatalog()}})
+      if(action==='recognition-usage'&&usageProvider)
+        return result({status:200,body:{ok:true,usage:await usageProvider()}})
       const reply = await studio.dispatch(action, payload)
       const conflicts = reply.body?.report?.conflicts?.length || 0
       return result(reply, conflicts ? 'Synchronization has ' + conflicts + ' conflict(s).' : reply.body?.error?.message || '', reply.status >= 400 || reply.body?.ok === false || conflicts > 0)

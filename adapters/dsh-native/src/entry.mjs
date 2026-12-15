@@ -8,7 +8,7 @@
 import path from 'node:path'
 import os from 'node:os'
 import { mkdir } from 'node:fs/promises'
-import { createHost, READ_ACTIONS, WRITE_ACTIONS as COMMON_WRITES } from './host.js'
+import { recognitionProviders, cliModels, cliUsage, createHost, READ_ACTIONS, WRITE_ACTIONS as COMMON_WRITES } from './host.js'
 import { setStudioDataRoot } from './data-root.mjs'
 
 import z from '@deepseek-ai/schemastery'
@@ -144,7 +144,7 @@ export function apply(ctx, config = {}) {
   async function start() {
     const { workspace, data, excludedRoots } = resolvePaths(config)
     await mkdir(workspace, { recursive: true })
-    return createHost({ workspace, data, excludedRoots, setDataRoot: setStudioDataRoot }, () => import('./vendor/index.js'))
+    return createHost({ workspace, data, excludedRoots, recognitionCli: recognitionProviders(ctx), setDataRoot: setStudioDataRoot }, () => import('./vendor/index.js'))
   }
   const studio = () => (ready ??= start().catch(error => { ready = null; throw error }))
 
@@ -159,6 +159,8 @@ export function apply(ctx, config = {}) {
       if (name === 'creation_studio_image') return json(await host.image(args.kind, args.value, args.projectRoot))
       if (name !== 'creation_studio_action') return json(failure('未知请求。', 400))
       if (typeof args.action !== 'string') return json(failure('缺少创作台操作。', 400))
+      if (args.action === 'recognition-models') return json({status:200,body:{ok:true,models:await cliModels()}})
+      if (args.action === 'recognition-usage') return json({status:200,body:{ok:true,usage:await cliUsage()}})
       return json(await host.dispatch(args.action, args.payload ?? {}))
     } catch (error) {
       return json(failure(error?.message || String(error), 400))

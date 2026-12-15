@@ -7,6 +7,7 @@ import {segment,btn,hint,bar,box,input,area,check,select,field,valid} from './co
 import {EntryEditor,entryCall} from './entry-editor.mjs'
 import {RolePage,RoleSource,roleSection} from './role-page.mjs'
 import {EntryActions,entryRef} from './entry-actions.mjs'
+import {newPresetNamer} from './class-suggestions.mjs'
 
 export const termRef=x=>x.fieldName?x.className+'.'+x.fieldName:x.holder&&x.holder!=='CardKeyword'&&x.field?x.holder+'.'+x.field:x.code||x.field
 export function referenceTips(ctx){
@@ -84,8 +85,9 @@ export function keywordLevel(ctx,x,enabled){
 export function TermEditor({ctx,kind,existing,seed,close,onDone,page=false,readDefault}){
   const {contentTools:tools,drafts,state:{project}}=ctx
   const [x,change]=useState(()=>existing||seed||({keywords:tools.newKeywordDraft,variables:tools.newVariableDraft,tips:tools.newTipDraft,powers:tools.newPower})[kind](project.modId))
-  const set=(k,v)=>change({...x,[k]:v})
   const keyword=kind==='keywords',variable=kind==='variables',power=kind==='powers',tip=kind==='tips'
+  const [suggestName]=useState(()=>newPresetNamer(power&&!existing?'new':'edit'))
+  const set=(k,v)=>change(suggestName({...ctx,tab:kind},x,{...x,[k]:v}))
   const [mechanic,setMechanic]=useState(!!x.mechanism)
   const [level,setLevel]=useState(!!x.levelVariableUid)
   const [reading,wait]=useState(!!readDefault)

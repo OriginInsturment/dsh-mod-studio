@@ -1,3 +1,4 @@
+import {FieldSync} from './field-sync.mjs'
 import {PI} from './prototype.mjs'
 import {Fragment,useLayoutEffect,useRef,useState} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
@@ -116,6 +117,7 @@ export function ContentDetail({ctx,row,edit,editSource,keywordIndex,upgraded,tog
         h('div',{className:'dtx'},item.descriptionPlain||item.description||item.smartDescription||'暂无说明'))),
 
     group('来源',sourceInfo(row,tab==='cards'||(item.title&&item.title!==item.className)),
+      ctx.implementationEnabled&&draft?.uid&&h(FieldSync,{ctx,uid:draft.uid}),
       conflict&&h('div',{className:'ct-warning'},'文件有冲突，写入时将跳过。',btn('查看冲突',preview,'tiny'))),
     pools[tab]&&group('归属与出现',pair('角色',owner?.title||owner?.className||'未识别'),
       pair((tab==='cards'?'卡':titles[tab])+'池',membership||'未识别'),(recorded||pool||starter||item.starter)&&pair(recorded?'出现方式（记录）':'出现方式',recorded||appearance),
@@ -136,7 +138,9 @@ export function ContentDetail({ctx,row,edit,editSource,keywordIndex,upgraded,tog
     refs.length>0&&group('词条与机制',...refs.map((label,i)=>h('div',{className:'lk3',key:i},h(PI,{name:'tag'}),label))),
     languages.length>0&&group('语言',h('div',{className:'ct-languages'},languages.map(x=>h('span',{key:x.code},x.code+' · '+(x.total==null?'未识别':x.covered+'/'+x.total))))),
     linked&&group('设计来源',hint(document.title||linked.name),original?h('blockquote',null,excerpt):hint('未定位到当前原文'),
-      btn('查看设计文档',()=>ctx.navigate('design',{id:linked.docId,...(original?{section:linked.id}:{})}),'tiny')),
+      btn('查看设计文档',()=>ctx.navigate('design',{id:linked.docId,...(original?{section:linked.id}:{})}),'tiny'),
+      ctx.desktopAI&&original&&btn('核对关联规则',()=>ctx.navigate('code',{section:'rules',ruleItem:linked.id}),'tiny'),
+      ctx.desktopAI&&original&&ctx.implementationEnabled&&btn('联动预览',()=>ctx.navigate('code',{section:'rules',ruleItem:linked.id,batch:true}),'tiny')),
     message&&hint(message),
     ...references.map(entry=>hint('仍被引用：'+entry.file+':'+entry.line+' · '+entry.name)),
     del&&tab==='cards'&&h('div',{className:'ct-shade'},h('div',{role:'dialog','aria-modal':true,'aria-label':'删除卡牌',className:'cs-box ct-box'},

@@ -6,6 +6,7 @@ import {manualChanges,revisionFields,revisionDirectFields,revisionDirty,revision
 import {SourceCardEditor} from './source-card.mjs'
 import {mergeEvidence} from './card-merge-evidence.mjs'
 import {ImplementationAction} from './implementation.mjs'
+import {FieldSync} from './field-sync.mjs'
 
 const own=(obj,key)=>Object.hasOwn(obj,key)
 const pretty=v=>v==null||v===''?'（空）':typeof v==='object'?JSON.stringify(v,null,2):String(v)
@@ -181,6 +182,7 @@ export function CardRevision({ctx,entry,card,close,switchMode,type,keywordIndex,
     disabled:busy||!read||!!recovery||stale||!!confirm||!!preview,status,actions,diff:preview})
 }
 function RevisionPreview({ctx,entry,preview,busy,onChanged}){
+  const related=ctx.designWorkspace?.items?.filter(i=>i.files?.some(f=>f.replaceAll('\\','/')===entry.file?.replaceAll('\\','/')))
   return h('div',{className:'cr-plan'},
     h('h3',null,'可直接写回 · '+Object.keys(preview.direct).length+' 项'),
     !preview.token&&hint('没有可直接写入的改动，本次只保留修改稿。'),
@@ -189,6 +191,10 @@ function RevisionPreview({ctx,entry,preview,busy,onChanged}){
     ...preview.changes.map((d,i)=>h('section',{key:'direct'+i,className:'entry-diff'},
       h('b',null,d.file+' · 第 '+d.line+' 行'),h('pre',null,'− '+d.before),h('pre',null,'+ '+d.after))),
     h('h3',null,'需手动合并 · '+preview.manual.length+' 项'),
+    ctx.implementationEnabled&&h(FieldSync,{ctx,file:entry.file}),
+    ctx.desktopAI&&ctx.implementationEnabled&&related?.length===1&&bar(
+      btn('查看联动预览',()=>ctx.navigate('code',{section:'rules',ruleItem:related[0].id,batch:true}),'tiny',{disabled:busy}),
+      hint('使用已保存的规则和文件，当前修改稿不会随提案写入。')),
     preview.manual.length>0&&hint('以下改动不会自动写入。可以在「内嵌源码」或工程编辑器中合并。'),
     preview.manual.length>0&&ctx.implementationEnabled&&/\.cs$/i.test(entry.file)&&
       bar(h(ImplementationAction,{ctx,disabled:busy,onChanged,target:{

@@ -51,9 +51,10 @@ export function verifyPin(dir = root) {
 
 // The product release can be newer than the pinned six-file engine.
 // Tag a local Codex build with its actual base, not an arbitrary release.
-export function verifyCodexVersion({codex,dsh,sourceRelease}) {
+export function verifyCodexVersion({codex,dsh,sourceRelease,codexBase}) {
   const match=/^(\d+\.\d+\.\d+)(?:-codex-t([1-9]\d*))?$/.exec(codex)
-  assert.ok(match&&(!match[2]||match[1]===dsh||match[1]===sourceRelease),'Invalid Codex version in version.json')
+  const bases=codexBase===undefined?[dsh,sourceRelease]:[codexBase]
+  assert.ok(match&&(!match[2]||bases.includes(match[1])),'Invalid Codex version in version.json')
 }
 
 export function verifyVersions() {

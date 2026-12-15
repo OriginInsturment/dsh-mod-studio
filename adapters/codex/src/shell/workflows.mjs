@@ -5,6 +5,9 @@ import {ProtoPage} from './prototype.mjs'
 import {targetFile} from './content-model.mjs'
 import {fileKey} from './model.mjs'
 import {ImplementationAction} from './implementation.mjs'
+import {localBehavior} from './local-behavior.mjs'
+import {FieldSync} from './field-sync.mjs'
+import {currentDesign} from './design-model.mjs'
 
 const div=(className,...body)=>h('div',{className},...body)
 const btn=(label,onClick,kind='',disabled=false)=>h('button',{type:'button',className:'btn '+(kind==='accent'?'ac':kind),onClick,disabled},label)
@@ -119,10 +122,15 @@ function Difference({ctx,item,back,syncToken,onChanged}){
     return ()=>{live=false}
   },[item.path,item.key,item.type,ctx.state.root])
   const proposed=item.generated??'没有生成版本'
+  const behavior=ctx.desktopAI&&syncToken&&(item.behavior||localBehavior(item))
+  const linked=ctx.designWorkspace?.items?.filter(i=>i.files?.some(f=>fileKey(f)===fileKey(item.path)))
   const implementation=!item.unresolved&&item.type!=='remove'&&/\.cs$/i.test(item.path)?
     syncToken?{mode:'sync',file:item.path,syncToken}:{mode:'source',file:item.path}:null
   return div('pane',div('wf-file-head',h('h3',{tabIndex:-1},item.path),btn('返回变更列表',back,'sm')),h('code',null,labels[item.type]+(item.type==='conflict'?' · 不会被写入或覆盖':'')),
     item.key&&h('code',null,item.key),
+    behavior&&behavior.status!=='无需实现'&&note('行为'+behavior.status+' · '+behavior.reason),
+    behavior&&ctx.implementationEnabled&&linked?.length===1&&btn('查看关联实现',()=>ctx.navigate('code',
+      {section:'rules',batch:true,ruleItem:linked[0].id}),'sm'),
     item.unresolved&&note('未找到唯一的源码文件，无法打开或对照。'),
     item.partial&&note('部分跳过 · 同一文件中的手改键会保留，其余变更可正常写入。'),
     ...(item.keys||[]).map(x=>h('code',{key:x.key},labels[x.type]+' · '+x.key)),
@@ -153,6 +161,15 @@ function reportPlan(report,plan){
 }
 export function Preview(ctx){
   const root=ctx.state.root
+  const [designWorkspace,loadDesign]=useState(null)
+  useEffect(()=>{
+    if(!ctx.desktopAI||!ctx.implementationEnabled)return
+    let live=true
+    loadDesign(null)
+    ctx.api('project-record-read',{projectRoot:root,kind:'design',name:'workspace'})
+      .then(r=>{if(live)loadDesign(currentDesign(r.value))}).catch(()=>{})
+    return ()=>{live=false}
+  },[root,ctx.previewKey])
   const [plan,set]=useState(null),[active,choose]=useState(0),[error,issue]=useState(''),[report,done]=useState(null),[busy,lock]=useState(false)
   const seq=useRef(0),applying=useRef(false)
   const focus=fileKey(ctx.focus?.file)
@@ -222,7 +239,9 @@ export function Preview(ctx){
   const diagnostics='诊断 '+(visible?.diagnostics?.length??0)+' 条'
   const summary=count+' 个文件 · '+keys+' 个键，冲突 '+blocked.files+' 个文件 · '+blocked.keys+' 个键'+(unresolved?' · '+unresolved+' 项无文件':'')+' · '+diagnostics
   return h(ProtoPage,{page:'preview',wrap:false,className:'wf-preview'},div('wrap',
-    h('h2',null,report?'写入报告':'预览并写入'),div('sub',report?'已变更 '+summary:'仅写入已保存的正式预设。确认前不会修改生成文件，冲突项会自动跳过。'),warn(error),
+    h('h2',null,report?'写入报告':'预览并写入'),div('sub',report?'已变更 '+summary:'仅写入已保存的正式预设。确认前不会修改生成文件，冲突项会自动跳过。',
+      ctx.implementationEnabled&&h(FieldSync,{ctx:{...ctx,refreshPending:n=>{ctx.refreshPending(n);inspect()}}}),
+      ctx.implementationEnabled&&h(FieldSync,{ctx:{...ctx,refreshPending:n=>{ctx.refreshPending(n);inspect()}},initial:'balance'})),warn(error),
     drafts.length>0&&box('未纳入本次写入的草稿',...drafts.map(d=>h('div',{className:'wf-bar',key:d.id},h('span',null,d.title||d.kind),btn('恢复编辑',()=>ctx.edits.resume(d.id),'',busy)))),
     error.includes('上次写入中断')&&box('恢复写入记录',note('按上次写入日志核对文件所有权，保留手动修改。'),btn('恢复记录并重新预览',recover,'',busy)),
     visible&&focus&&!conflicts.some(x=>matchesFocus(x,focus))&&note('原冲突已消失，以下是最新结果。'),
@@ -241,7 +260,7 @@ export function Preview(ctx){
             h('span',null,row.path,row.partial&&h('em',null,'部分跳过'),row.key?h('em',null,row.key):row.keys.length>0&&h('em',null,row.keys.length+' 个键')),
             key==='conflict'&&h('em',{className:'wf-reason'},conflictLabel(row.reason)))
         }))
-      })),rows[active]&&h(Difference,{ctx,item:rows[active],back,syncToken:report?null:plan.token,onChanged:inspect,key:active+'|'+!!report})),
+      })),rows[active]&&h(Difference,{ctx:{...ctx,designWorkspace},item:rows[active],back,syncToken:report?null:plan.token,onChanged:inspect,key:active+'|'+!!report})),
     visible&&!rows.length&&box('工程已是最新',note('没有需要写入的文件。')),
     !!visible?.diagnostics?.length&&box('诊断',...visible.diagnostics.map(d=>note((d.className||d.kind||'')+' · '+d.message)))),
     div('foot',h('span',null,busy?'正在处理…':report?'写入完成 · '+diagnostics+'，建议编译检查。':'将写入 '+count+' 个文件 · 跳过 '+conflicts.length+' 个冲突 · 变更 '+keys+' 个键 · '+diagnostics),h('span',{className:'sp'}),
@@ -447,7 +466,8 @@ function SettingsForm(ctx){
   const field=(label,key,value)=>h('label',{className:key==='description'?'w':''},label,key?h(key==='description'?'textarea':'input',{
     readOnly:!info||busy,value:form[key]||'',onChange:e=>changeField(key,e.target.value)}):h('span',{className:'ro'},value||'—'))
   const group=(i,...items)=>h('section',{className:'sc2',id:'wf-section-'+i,tabIndex:-1,'data-section':sectionNames[i]},div('sh',h('b',null,sections[i]),h('small',null,[project.modJsonFile||'未检测到清单','修改后写入清单','本地化目录中的语言','本机检测结果','保留工程目录','本机偏好'][i])),...items)
-  return h(ProtoPage,{page:'set',className:'wf-settings'},h('section',{className:'hero'},h('h2',null,'工程设置'),h('p',null,project.modId+' · '+root)),
+  return h(ProtoPage,{page:'set',className:'wf-settings'},h('section',{className:'hero'},h('h2',null,'工程设置'),h('p',null,project.modId+' · '+root),
+    ctx.implementationEnabled&&h(FieldSync,{ctx,initial:'settings'})),
     div('sg',h('div',{className:'toc wf-index'},...sections.map((name,i)=>h('a',{href:'#wf-section-'+i,role:'button',className:active===i?'on':'',key:name,'aria-current':active===i?'location':undefined,onClick:event=>{event.preventDefault();locate(i)},onKeyDown:event=>{if(event.key===' '){event.preventDefault();locate(i)}}},name))),
     div('settings-body',warn(error),message&&note(message),
       readError&&div('wf-bar',warn(readError),btn('重新读取设置',()=>refresh(false))),

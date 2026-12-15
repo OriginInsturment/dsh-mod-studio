@@ -4,6 +4,8 @@ import {btn,input,select} from './content-ui.mjs'
 import {labels} from './content-catalog.mjs'
 import {preparePreset} from './content-form.mjs'
 import {pendingFields,resolvePending} from './review-model.mjs'
+import {InsightReview} from './insight-review.mjs'
+import {suggestPendingClassNames,fillClassSuggestions,rememberPendingClass} from './class-suggestions.mjs'
 
 // The edit buffer and the library both hold real presets. Never put a partial
 // entry there, not even while validating what the author has typed.
@@ -76,7 +78,7 @@ function EventRoutes({stages,change}){
             h('option',{value:'END'},'结束事件')))))))
 }
 
-function PendingForm({ctx,entry,working,onChange,onSave,onReload}){
+function PendingForm({ctx,entry,working,onChange,onSave,onReload,suggestion,accept,onSaving}){
   const [error,report]=useState(''),[busy,lock]=useState(false)
   const form=useRef(null),saving=useRef(false)
   const patch=working?.patch||{},stale=working&&working.revision!==entry.revision
@@ -91,12 +93,12 @@ function PendingForm({ctx,entry,working,onChange,onSave,onReload}){
   async function save(complete){
     if(saving.current||disabled||invalid||(issue&&complete))return
     saving.current=true
-    lock(true);report('')
+    lock(true);report('');onSaving(true)
     try{
       const result=await savePending(ctx,entry,patch,complete)
       onSave(result,complete,working)
     }catch(e){report(e.message)}
-    finally{saving.current=false;lock(false)}
+    finally{saving.current=false;lock(false);onSaving(false)}
   }
   function change(key,value){
     report('')
@@ -104,7 +106,14 @@ function PendingForm({ctx,entry,working,onChange,onSave,onReload}){
   }
   return h('div',{className:'ct-pendingForm',ref:form,tabIndex:-1,role:'group','aria-label':'补全 '+entry.name},
     h('div',{className:'ct-pendingBar'},h('strong',null,entry.name),
+      suggestion&&btn('采用建议 · '+suggestion,()=>{report('');accept()},'tiny',{disabled}),
       h('small',null,entry.kind==='character'?'保存到角色预设，不切换当前角色。':'保存前不进入预览与写入。')),
+    entry.item?.insights?.length>0&&h('details',null,h('summary',null,'提取时的玩法说明'),h(InsightReview,{key:entry.id,item:entry.item})),
+    (entry.recognitionRelations?.upgradeFrom||entry.recognitionRelations?.upgradeTo)&&h('small',null,'提取时 · ',
+      entry.recognitionRelations.upgradeFrom?'升级自「'+entry.recognitionRelations.upgradeFrom.name+'」':'升级为「'+entry.recognitionRelations.upgradeTo.name+'」',
+      entry.recognitionRelations.upgradeEvent?' · 第二幕先古事件':' · 升级途径需核对'),
+    entry.recognitionRelations?.starterLine&&h('small',null,'提取时的数量来自初始卡组第 '+entry.recognitionRelations.starterLine+' 行 · 角色归属待确认'),
+    entry.recognitionRelations?.energyCap!=null&&h('small',null,'能量上限 '+entry.recognitionRelations.energyCap+' · 设计值'),
     entry.item?.excerpt&&h('details',null,h('summary',null,'提取时的原文'),h('blockquote',null,entry.item.excerpt)),
     h('fieldset',{disabled,className:'ct-pendingFields'},pendingFields(entry).map(field=>{
       const {key,label,required}=field
@@ -133,6 +142,7 @@ function source(ctx,entry){
 export function PendingList({ctx,kind,entries,query,update,reload}){
   const [id,choose]=useState(ctx.focus?.pendingId),[search,filter]=useState('')
   const [notice,notify]=useState('')
+  const [saving,setSaving]=useState(0)
   // Navigation stores this object by project and page. Keep incomplete input
   // here on tab/search changes, never rebase it onto a newer revision.
   const [edits]=useState(()=>ctx.view?.pendingEdits||new Map())
@@ -142,6 +152,7 @@ export function PendingList({ctx,kind,entries,query,update,reload}){
     const warning=JSON.stringify(['pending',ctx.state.root,kind,id])
     if(working){edits.set(id,working);ctx.reviewWarnings?.add(warning)}
     else{edits.delete(id);ctx.reviewWarnings?.delete(warning)}
+    rememberPendingClass(ctx,id,working)
     if(ctx.view)ctx.view.pendingEdits=edits
     ctx.publishSave?.('review-progress:'+id,working?'dirty':'idle')
     redraw(n=>n+1)
@@ -156,6 +167,13 @@ export function PendingList({ctx,kind,entries,query,update,reload}){
   const missing=id&&!rows.some(e=>e.id===id)
   const removed=[...edits].filter(([key])=>!rows.some(e=>e.id===key))
   if(!rows.length&&!missing&&!removed.length)return null
+  const suggestions=suggestPendingClassNames(ctx,entries,edits)
+  const candidates=visible.filter(entry=>suggestions.has(entry.id))
+  function fill(targets){
+    if(saving)return
+    const count=fillClassSuggestions(ctx,entries,targets,edits,suggestions,cache)
+    notify(count?'已填入 '+count+' 项类名，可修改。请逐项保存。':'建议已变化，请重新核对。')
+  }
   function saved(result,complete,working){
     if(edits.get(id)===working)cache(id,null)
     if(complete){
@@ -169,6 +187,9 @@ export function PendingList({ctx,kind,entries,query,update,reload}){
     h('div',{className:'ct-pendingBar'},h('strong',null,'待补全 · '+visible.length+(q?' / '+rows.length:'')),
       query==null&&input(search,filter,{type:'search','aria-label':'搜索待补全角色',placeholder:'搜索待补全角色'}),
       h('small',{role:'status'},notice||'不计入正式预设')),
+    candidates.length>0&&h('div',{className:'ct-pendingBar'},
+      h('small',null,'英文类名可修改。仅填入当前列表的空项或替换旧编码占位名，请逐项选择“保存进度”或“补全并保存”。'),
+      candidates.length>1&&btn('批量填入类名 · '+candidates.length,()=>fill(candidates),'tiny',{disabled:!!saving||!!ctx.busy})),
     missing&&h('p',{role:'status'},'未找到这条待补全记录，请检查已保存的预设。'),
     removed.map(([key,{name,patch}])=>h('details',{key,open:true},
       h('summary',null,(name||'待补全记录')+'已移出列表，以下为未保存的输入，请复制需要保留的内容。'),
@@ -180,8 +201,11 @@ export function PendingList({ctx,kind,entries,query,update,reload}){
       h('button',{type:'button',key:entry.id,'data-pending-id':entry.id,'aria-expanded':selected===entry,
         onClick:()=>{choose(selected===entry?null:entry.id);notify('')}},
         h('strong',null,entry.name),h('small',null,source(ctx,entry)),
+        suggestions.has(entry.id)&&h('small',{title:suggestions.get(entry.id)},'建议 · '+suggestions.get(entry.id)),
         h('span',null,edits.has(entry.id)?'进度未保存':entry.missing.length?'缺：'+entry.missing.join('、'):'信息已齐，待保存')))),
     selected&&h(PendingForm,{key:selected.id,ctx,entry:selected,working:edits.get(selected.id),
+      suggestion:!saving&&suggestions.get(selected.id),accept:()=>fill([selected]),
+      onSaving:active=>setSaving(n=>n+(active?1:-1)),
       onChange:working=>{cache(selected.id,working);notify('')},onSave:saved,onReload:reload}))
 }
 

@@ -319,6 +319,10 @@ export async function run({frame,page,nav,shot,fixture}){
   const drafts=(await mixed.call('state')).drafts
   drafts.cards.push({...drafts.cards[0],uid:'file-conflict',className:'FileConflict',title:'测试冲突'})
   await mixed.call('save-drafts',{drafts})
+  const content='关联冲突卡\n打出时，获得一点格挡。'
+  await mixed.call('project-design-save',{kind:'design',name:'workspace',value:{version:1,
+    docs:[{id:'d',title:'关联冲突卡',category:'设计',content}],
+    items:[{id:'conflict',name:'关联冲突卡',kind:'cards',docId:'d',excerpt:content,line:1,files:['Scripts/Cards/FileConflict.cs']}]}})
   await page.reload()
   await page.waitForFunction(()=>window.studioReady)
   await frame.locator('.ms2-nav').waitFor()
@@ -342,6 +346,7 @@ export async function run({frame,page,nav,shot,fixture}){
   await text(preview,'没有生成版本')
   await preview.locator('.wf-files button').filter({hasText:'Scripts/Cards/FileConflict.cs'}).first().click()
   await preview.locator('.wf-diff').getByText(/authored outside/).waitFor()
+  await btn(preview,'查看关联实现').waitFor()
   assert.equal(await preview.locator('.f.on .wf-reason').innerText(),'已有同名文件')
   assert.match(await preview.locator('.foot').innerText(),/诊断 \d+ 条/)
   assert.equal(await preview.locator('.pane .acts button').count(),3)
@@ -365,6 +370,11 @@ export async function run({frame,page,nav,shot,fixture}){
   assert.equal(await readFile(manual,'utf8'),original)
   assert.equal((await mixed.call('sync-inspect')).changes.length,0)
   await shot('preview-report')
+  await btn(preview,'重新预览').click()
+  await preview.locator('.wf-files button').filter({hasText:'Scripts/Cards/FileConflict.cs'}).first().click()
+  await btn(preview,'查看关联实现').click()
+  await frame.locator('.batch-panel').getByText(/关联冲突卡 · 卡牌/).waitFor()
+  await btn(frame.locator('.batch-panel'),'关闭').click()
 
   const design=await fixture('design')
   const issue={id:'sample',title:'巡林狼测试',steps:'进入战斗',related:'巡林狼',frequency:'偶尔出现',actual:'行动异常',context:{design:true},attachments:[],status:'已分析',analysis:'请复核行动条件。',version:'0.1.0'}
