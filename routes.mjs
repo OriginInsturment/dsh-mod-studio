@@ -1,4 +1,5 @@
 import {mkdtemp,readFile,rmdir,realpath,stat} from 'node:fs/promises'
+import {realpathSync} from 'node:fs'
 import {isAbsolute,join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {runCodex,codexStatus} from './codex.mjs'
@@ -11,6 +12,32 @@ const review = '审查用户给出的材料。按影响排序列出具体问题�
 const get=(obj,k)=>obj && Object.hasOwn(obj,k) ? obj[k] : undefined
 export const validName=s=>typeof s==='string' && /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}$/.test(s)
 
+function slots(limit){
+  let running=0
+  const waiting=new Set()
+  return async(signal,run)=>{
+    signal.throwIfAborted()
+    if(running<limit)running++
+    else await new Promise((resolve,reject)=>{
+      const abort=()=>{waiting.delete(admit);reject(signal.reason)}
+      function admit(){
+        waiting.delete(admit)
+        signal.removeEventListener('abort',abort)
+        resolve()
+      }
+      waiting.add(admit)
+      signal.addEventListener('abort',abort,{once:true})
+    })
+    try{
+      signal.throwIfAborted()
+      return await run()
+    }finally{
+      if(waiting.size)waiting.values().next().value()
+      else running--
+    }
+  }
+}
+
 export async function fileSkill(file){
   if (!isAbsolute(file) || (await stat(file)).size>65536) throw Error('技能路径无效或文件太大')
   const doc=(await readFile(file,'utf8')).replace(/^\uFEFF/,'').replaceAll('\r\n','\n')
@@ -20,8 +47,18 @@ export async function fileSkill(file){
   return match[2].trim()
 }
 
-export function routes(ctx, config={}, overrides={}){
-  const inspect = overrides.inspect ?? (async()=>({codex:await codexStatus(),dsh:await dshStatus(ctx)}))
+export function routes(ctx, config={}, overrides={}, worker){
+  const pool={codex:slots(2),dsh:slots(2)}
+  let expires=0,cache
+  async function inspect(){
+    if(!worker&&overrides.inspect)return overrides.inspect()
+    if(Date.now()>=expires){
+      expires=Date.now()+30000
+      cache=(overrides.inspect?Promise.resolve(overrides.inspect()).then(info=>info.codex):codexStatus())
+        .catch(error=>{expires=0;throw error})
+    }
+    return {codex:await cache,dsh:worker?worker.inspect():await dshStatus(ctx)}
+  }
   const hosts={}
   for(const to of ['codex','dsh']){
     const tools=Object.keys(config[to]?.tools??{}).filter(validName)
@@ -48,11 +85,21 @@ export function routes(ctx, config={}, overrides={}){
     }
     return info.join('\n')
   }
-  async function execute(task,signal,onSession){
+  function targets({to,layer,mode,target,project}){
+    if(layer==='tool')return target==='bridge_status'?[]:['tool:'+JSON.stringify(get(config[to].tools,target))]
+    if(mode!=='agent')return []
+    const spec=get(config.projects,project)
+    return spec.files.map(name=>{
+      const path=realpathSync.native(join(spec.root,name))
+      return 'file:'+(process.platform==='win32'?path.toLowerCase():path)
+    })
+  }
+  async function dispatch(task,signal,onSession,onAdmission){
     const {to,project,layer,display,mode,target,request}=task
     scope(task)
     signal.throwIfAborted()
     if(layer==='tool'){
+      onAdmission?.()
       if(target==='bridge_status') return {text:JSON.stringify((await inspect())[to])}
       return {text:await invokeTool(get(config[to].tools,target),request,signal)}
     }
@@ -63,9 +110,12 @@ export function routes(ctx, config={}, overrides={}){
       if(target==='review')skill=review
       else if(typeof spec==='string')skill=await fileSkill(spec)
       else if(to==='dsh' && validName(spec?.name) && spec.provider && spec.source && spec.textOnly===true){
-        const service=ctx.get?.('skills')??ctx.skills
-        if(!service)throw Error('DSH 技能目录不可用')
-        skill=await loadDshSkill(service,{signal},spec,row=>row.name!=='bridge-to-codex')
+        if(worker)skill=await worker.skill(spec,signal)
+        else{
+          const service=ctx.get?.('skills')??ctx.skills
+          if(!service)throw Error('DSH 技能目录不可用')
+          skill=await loadDshSkill(service,{signal},spec,row=>row.name!=='bridge-to-codex')
+        }
       }else throw Error('技能需要明确来源及纯文本授权')
       if(skill.length>65536)throw Error('技能正文超长')
       prompt='本轮采用以下技能说明，遵守宿主的工具限制。\n'+skill+'\n\n用户材料\n'+request
@@ -75,7 +125,18 @@ export function routes(ctx, config={}, overrides={}){
     try {
       // File scope is enforced by the broker. The model never gets a shell.
       const opts={profile:task.profile,prompt:workspace?.prompt??prompt,mode:'text',display,cwd,signal,onSession}
-      const text=await (overrides.run ?? ((to,opts)=>to==='codex'?runCodex(opts):runDsh(ctx,opts)))(to,opts)
+      signal.throwIfAborted()
+      let text
+      if(to==='dsh'&&worker){
+        const {id,executionId,project,digest,model}=task
+        const studio=executionId?{id,executionId,project,digest,engine:task.engine,batchId:task.batchId}:undefined
+        text=await worker.run({...opts,model,onAdmission,studio})
+      }else if(to==='codex'&&!overrides.run){
+        text=await runCodex({...opts,onAdmission})
+      }else{
+        onAdmission?.()
+        text=overrides.run?await overrides.run(to,opts):await runDsh(ctx,opts)
+      }
       signal.throwIfAborted()
       if (!workspace) return {text}
       const parsed=await workspace.parse(text)
@@ -84,5 +145,8 @@ export function routes(ctx, config={}, overrides={}){
       if (display!=='visible'||to!=='dsh') await rmdir(cwd).catch(()=>{})
     }
   }
-  return {inspect,hosts,scope,execute}
+  function execute(task,signal,onSession,onAdmission){
+    return pool[task.to](signal,()=>dispatch(task,signal,onSession,onAdmission))
+  }
+  return {inspect,hosts,scope,targets,execute,tracksAdmission:true,dshModel:()=>worker?.inspect().models[0]}
 }

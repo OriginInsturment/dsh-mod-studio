@@ -1,13 +1,13 @@
 {
   "name":"dsh-ai-bridge",
-  "version":"0.1.1",
+  "version":"0.2.0",
   "private":true,
   "type":"module",
-  "description":"Local Codex and DeepSeek Harness task bridge with explicit per-task approvals",
+  "description":"DeepSeek Harness worker and tool for the independent AI Bridge service",
   "main":"./index.mjs",
   "exports":{".":"./index.mjs","./cordis.patch.yml":"./cordis.patch.yml"},
   "engines":{"node":">=22.19.0","dsh":"^0.3.0-rc.1"},
-  "files":["*.mjs","!*.test.mjs","panel.html","cordis.patch.yml","config.example.json","dsh-skills","README.md","NOTICE.md"],
+  "files":["index.mjs","worker.mjs","native.mjs","dsh.mjs","core.mjs","client.mjs","mcp.mjs","cordis.patch.yml","dsh-skills/bridge-to-codex/SKILL.md","README.md","NOTICE.md"],
   "dsh":{"bundle":{"patch":"./cordis.patch.yml"}},
   "scripts":{"test":"node --test --test-isolation=none core.test.mjs test/*.test.mjs"}
 }

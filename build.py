@@ -1,53 +1,127 @@
-"""Create two local packages using explicit file lists, no installs."""
+"""Build or verify the three AI Bridge archives without installing anything."""
+import argparse
+import gzip
+import hashlib
+import io
+import json
 from pathlib import Path
-import json,hashlib,tarfile,zipfile,sys,io
-root=Path(__file__).resolve().parent
-meta=json.loads((root/'package.json').read_text(encoding='utf8'))
-version=meta['version']
-out=Path(sys.argv[1]) if len(sys.argv)>1 else root/'dist'
-out.mkdir(parents=True,exist_ok=True)
-def data(path):
-    item=root/path
-    if item.is_symlink() or not item.resolve().is_relative_to(root):
-        raise ValueError(path)
+import tarfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+
+
+def data(name):
+    item = ROOT / name
+    if item.is_symlink() or not item.resolve().is_relative_to(ROOT):
+        raise ValueError(name)
     return item.read_bytes()
+
+
 def encode(value):
-    return (json.dumps(value,ensure_ascii=False,indent=2)+'\n').encode()
-shared=['README.md','NOTICE.md','client.mjs','mcp.mjs']
-server=shared+['cli-profile.mjs','index.mjs','server.mjs','broker.mjs','routes.mjs','core.mjs','codex.mjs',
-    'dsh.mjs','workspace.mjs','external.mjs','panel.html','cordis.patch.yml',
-    'config.example.json','package.json','dsh-skills/bridge-to-codex/SKILL.md']
-tgz=out/f'dsh-ai-bridge-{version}.tgz'
-with tarfile.open(tgz,'w:gz') as dest:
-    for f in sorted(server):
-        b=data(f)
-        info=tarfile.TarInfo('package/'+f)
-        info.size=len(b)
-        dest.addfile(info,io.BytesIO(b))
-with tarfile.open(tgz,'r:gz') as check:
-    assert len(check.getnames())==len(server)
-    for f in server: assert check.extractfile('package/'+f).read()==data(f)
-legacy=json.loads(data('.codex-plugin/plugin.json'))
-client_version=legacy['version']
-modern={'$schema':'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
-    'name':legacy['name'],'description':legacy['description'],'version':client_version,
-    'extensions':{'com.openai':{'requires_local_executor':True,'interface':legacy['interface']}}}
-mcp=json.loads(data('.mcp.json'))
-assert mcp.get('$schema')=='https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
-assert mcp['mcpServers']['ai_bridge']['type']=='stdio'
-market={'name':'ai-bridge-local','interface':{'displayName':'AI Bridge'},'plugins':[
-    {'name':legacy['name'],'category':'Developer Tools','source':{'source':'local','path':'./plugin'},
-     'policy':{'installation':'AVAILABLE','authentication':'ON_INSTALL'}}]}
-client={'plugin/'+f:data(f) for f in shared+['skills/bridge-to-dsh/SKILL.md']}
-client.update({'plugin/plugin.json':encode(modern),'plugin/mcp.json':encode(mcp),
-    '.agents/plugins/marketplace.json':encode(market)})
-z=out/f'codex-ai-bridge-{client_version}.zip'
-with zipfile.ZipFile(z,'w') as dest:
-    for f,b in client.items():
-        dest.writestr(zipfile.ZipInfo(f),b,compress_type=zipfile.ZIP_DEFLATED)
-with zipfile.ZipFile(z) as check:
-    assert set(check.namelist())==set(client)
-    for f,b in client.items(): assert check.read(f)==b
-lines=[hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.name for f in (z,tgz)]
-(out/'SHA256SUMS.txt').write_text('\n'.join(lines)+'\n',encoding='utf8')
-print(*lines,sep='\n')
+    return (json.dumps(value, ensure_ascii=False, indent=2) + '\n').encode()
+
+
+def packages():
+    meta = json.loads(data('package.json'))
+    version = meta['version']
+    legacy = json.loads(data('.codex-plugin/plugin.json'))
+    mcp = json.loads(data('.mcp.json'))
+    if legacy['version'] != version or mcp['mcpServers']['ai_bridge']['type'] != 'stdio':
+        raise ValueError('Check Codex version and MCP transport')
+    modern = {
+        '$schema': 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+        'name': legacy['name'], 'description': legacy['description'], 'version': version,
+        'extensions': {'com.openai': {'requires_local_executor': True, 'interface': legacy['interface']}}
+    }
+    market = {'name': 'ai-bridge-local', 'interface': {'displayName': 'AI Bridge'}, 'plugins': [
+        {'name': legacy['name'], 'category': 'Developer Tools',
+         'source': {'source': 'local', 'path': './plugin'},
+         'policy': {'installation': 'AVAILABLE', 'authentication': 'ON_INSTALL'}}
+    ]}
+    shared = ['README.md', 'NOTICE.md', 'client.mjs']
+    service = {name: data(name) for name in shared + [
+        'daemon.mjs', 'server.mjs', 'chat-store.mjs', 'store.mjs', 'scheduler.mjs',
+        'platform.mjs', 'broker.mjs', 'routes.mjs', 'core.mjs', 'cli-profile.mjs',
+        'codex.mjs', 'worker.mjs', 'native.mjs', 'dsh.mjs', 'workspace.mjs', 'external.mjs',
+        'panel.html', 'config.example.json', 'start.cmd', 'login-start.ps1'
+    ]}
+    codex = {'plugin/' + name: data(name) for name in shared + ['mcp.mjs', 'skills/bridge-to-dsh/SKILL.md']}
+    codex.update({'plugin/plugin.json': encode(modern), 'plugin/mcp.json': encode(mcp),
+                  '.agents/plugins/marketplace.json': encode(market)})
+    dsh = {'package/' + name: data(name) for name in shared + [
+        'package.json', 'index.mjs', 'worker.mjs', 'native.mjs', 'mcp.mjs', 'dsh.mjs', 'core.mjs',
+        'cordis.patch.yml', 'dsh-skills/bridge-to-codex/SKILL.md'
+    ]}
+    if set(dsh) != {'package/' + name for name in meta['files'] + ['package.json']}:
+        raise ValueError('DSH file list differs from package.json')
+    return {
+        f'ai-bridge-service-{version}.zip': ('service', service),
+        f'codex-ai-bridge-{version}.zip': ('codex', codex),
+        f'dsh-ai-bridge-{version}.tgz': ('dsh', dsh)
+    }
+
+
+def build(path, files):
+    if path.suffix == '.zip':
+        with zipfile.ZipFile(path, 'w') as archive:
+            for name, blob in sorted(files.items()):
+                archive.writestr(zipfile.ZipInfo(name), blob, compress_type=zipfile.ZIP_DEFLATED)
+    else:
+        with gzip.GzipFile(path, 'wb', mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode='w') as archive:
+                for name, blob in sorted(files.items()):
+                    info = tarfile.TarInfo(name)
+                    info.size = len(blob)
+                    archive.addfile(info, io.BytesIO(blob))
+
+
+def verify(path, expected):
+    if path.suffix == '.zip':
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+            actual = {name: archive.read(name) for name in names}
+    else:
+        with tarfile.open(path, 'r:gz') as archive:
+            if not all(member.isfile() for member in archive):
+                raise ValueError(f'Unexpected entry in {path}')
+            names = archive.getnames()
+            actual = {name: archive.extractfile(name).read() for name in names}
+    if len(names) != len(expected) or actual != expected:
+        raise ValueError(f'Archive differs from source: {path}')
+    return actual
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('out', type=Path, nargs='?', default=ROOT / 'dist')
+    parser.add_argument('--verify-into', type=Path, help='Verify existing archives into a new directory')
+    args = parser.parse_args()
+    if not args.verify_into:
+        args.out.mkdir(parents=True, exist_ok=True)
+    contents = {}
+    lines = []
+    for name, (role, files) in packages().items():
+        path = args.out / name
+        if not args.verify_into:
+            build(path, files)
+        contents[role] = verify(path, files)
+        lines.append(hashlib.sha256(path.read_bytes()).hexdigest() + '  ' + name)
+    manifest = args.out / 'SHA256SUMS.txt'
+    sums = ('\n'.join(lines) + '\n').encode()
+    if args.verify_into:
+        if manifest.read_bytes() != sums:
+            raise ValueError('Checksum mismatch')
+        args.verify_into.mkdir(parents=True, exist_ok=False)
+        for role, files in contents.items():
+            for name, blob in files.items():
+                path = args.verify_into / role / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(blob)
+    else:
+        manifest.write_bytes(sums)
+    print(*lines, sep='\n')
+
+
+if __name__ == '__main__':
+    main()

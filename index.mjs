@@ -1,4 +1,5 @@
-import {start} from './server.mjs'
+import {connectWorker} from './worker.mjs'
+import {callDsh} from './client.mjs'
 import {inputSchema} from './mcp.mjs'
 import {readFileSync} from 'node:fs'
 
@@ -12,7 +13,6 @@ export function apply(ctx){
       .replace(/^---[\s\S]*?\r?\n---\r?\n/,'')
   })))
   ctx.effect(()=>{
-    let ready
     const unregister=ctx.tools.register({
       name:'bridge_to_codex',
       description:'按用户要求向 Codex 提交单轮任务或查询进度。先查 status；submit 后从本机 AI Bridge 面板批准。禁止再次委派。',
@@ -25,15 +25,13 @@ export function apply(ctx){
       async execute(args,exec){
         exec.signal?.throwIfAborted()
         if(!exec.agent?.id||process.env.AI_BRIDGE_DEPTH)throw Error('需要原始 DSH 会话')
-        const {queue}=await ready
-        return {text:JSON.stringify(await queue.rpc('dsh',args,String(exec.agent.id)))}
+        return {text:JSON.stringify(await callDsh(args,String(exec.agent.id),undefined,exec.signal))}
       }
     })
-    ready=start(ctx)
-    ready.catch(()=>console.error('[AI Bridge] 无法启动，请检查本机配置和数据目录。'))
+    const worker=connectWorker(ctx)
     return async()=>{
       try { unregister() }
-      finally { await ready.then(service=>service.close(),()=>{}) }
+      finally { await worker.close() }
     }
   })
 }

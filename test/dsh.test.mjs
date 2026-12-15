@@ -26,6 +26,11 @@ function backend(chunks) {
   return { ctx, calls }
 }
 
+test('Studio rejects a changed provider before starting the approved call',async()=>{
+  const {ctx,calls}=backend([delta,stop])
+  await assert.rejects(runDsh(ctx,{...task,expectedModel:'other/sample'}),/模型已变化/)
+  assert.equal(calls.length,0)
+})
 test('background uses only the selected route and one message, omits reasoning and duplicate deltas', async () => {
   const { ctx, calls } = backend([
     { type: 'reasoning-delta', index: 0, text: 'private' },

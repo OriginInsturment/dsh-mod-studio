@@ -78,6 +78,22 @@ async function scratch(t) {
   return dir
 }
 
+test('通过预检后才确认投递，确认失败不可写入 stdin',async t=>{
+  const calls=simulate(t)
+  let checked=0
+  await assert.rejects(runCodex({...task,profile:'invalid',onAdmission:()=>{checked++}}))
+  assert.equal(checked,0)
+  await assert.rejects(runCodex({...task,onAdmission:()=>{
+    checked++
+    assert.equal(calls.length,1)
+    assert.equal(calls[0].input,'')
+    throw Error('阻止投递')
+  }}),/阻止投递/)
+  assert.equal(checked,1)
+  assert.equal(calls[0].input,'')
+  assert.equal(calls[0].killed,'SIGKILL')
+})
+
 test('后台只读任务使用独立空目录，仅从 stdin 发送正文', async t => {
   const calls = simulate(t, [thread, start, {...message, item: {...message.item, text: '进度'}}, message, end])
   const sessions = []

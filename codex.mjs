@@ -86,7 +86,7 @@ function options(text, background, model) {
   return [...args, '-']
 }
 
-function execute(args, cwd, prompt, signal, onSession, text) {
+function execute(args, cwd, prompt, signal, onSession, text, onAdmission) {
   return new Promise((resolve, reject) => {
     const cli = childProcess.spawn(executable(), args, {
       cwd, env: environment(), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore']
@@ -176,15 +176,19 @@ function execute(args, cwd, prompt, signal, onSession, text) {
       else resolve(answer)
     })
     signal.addEventListener('abort', abort, {once: true})
-    if (signal.aborted) abort()
-    else cli.stdin.end(prompt)
+    try {
+      signal.throwIfAborted()
+      onAdmission?.()
+      signal.throwIfAborted()
+      cli.stdin.end(prompt)
+    } catch(error) { stop(error) }
   })
 }
 
 // cwd is a trusted host grant to the entire scratch workspace. Codex's
 // workspace-write restricts writes, not reads or the set of shell commands.
 // Do not use agent mode for untrusted jobs requiring stronger isolation.
-export async function runCodex({prompt, mode, display, cwd, signal, onSession, model, profile=cliProfile()}) {
+export async function runCodex({prompt, mode, display, cwd, signal, onSession, onAdmission, model, profile=cliProfile()}) {
   const timeout = AbortSignal.timeout(15 * 60_000)
   const cancellation = signal ? AbortSignal.any([signal, timeout]) : timeout
   cancellation.throwIfAborted()
@@ -204,7 +208,7 @@ export async function runCodex({prompt, mode, display, cwd, signal, onSession, m
     cancellation.throwIfAborted()
     const args=options(text,background,model)
     args.splice(-1,0,...flags)
-    return await execute(args, dir, prompt, cancellation, background ? null : onSession, text)
+    return await execute(args, dir, prompt, cancellation, background ? null : onSession, text, onAdmission)
   } finally {
     if (text && background) await rmdir(dir).catch(() => {})
   }

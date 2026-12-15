@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 
-const service = (ctx, key) => ctx?.get?.(key) ?? ctx?.[key]
+const service = (ctx, key) => typeof ctx?.get==='function'
+  ? ctx.get(key) ?? Object.getOwnPropertyDescriptor(ctx,key)?.value
+  : ctx?.[key]
 const has = (obj, ...names) => names.every(name => typeof obj?.[name] === 'function')
 const nonempty = value => typeof value === 'string' && value.trim().length > 0
 const instruction = '仅分析本次提供的文本。禁止使用工具、访问文件、执行命令或再次委派。'
@@ -53,10 +55,11 @@ async function abortable(operation, signal) {
 }
 
 // A model call has no Session, agent loop, history, tool registry or tool dispatcher.
-async function background(ctx, prompt, signal) {
+async function background(ctx, prompt, signal, expectedModel) {
   const llm = service(ctx, 'llm')
   const selection = modelSelection(ctx)
   if (!selection || !has(llm, 'prepareCall')) throw Error('DSH 后台模型接口不可用，未发送。')
+  if (expectedModel && selection.provider+'/'+selection.model!==expectedModel) throw Error('DSH 模型已变化，未发送。')
   const call = await llm.prepareCall(selection, signal)
   signal.throwIfAborted()
   if (call?.config?.provider !== selection.provider || call.config.model !== selection.model)
@@ -203,13 +206,13 @@ async function visible(ctx, prompt, cwd, signal, onSession) {
   }
 }
 
-export async function runDsh(ctx, { prompt, mode, display, cwd, signal, onSession }) {
+export async function runDsh(ctx, { prompt, mode, display, cwd, signal, onSession, expectedModel }) {
   if (mode !== 'text') throw Error('DSH 无法按任务隔离代理的工程、命令和工具，未发送。')
   if (!nonempty(prompt)) throw Error('任务正文不能为空。')
   const timeout = AbortSignal.timeout(15 * 60_000)
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout
   stop.throwIfAborted()
-  if (display === 'background') return abortable(background(ctx, prompt, stop), stop)
+  if (display === 'background') return abortable(background(ctx, prompt, stop, expectedModel), stop)
   if (display !== 'visible') throw Error('未知的 DSH 展示方式，未发送。')
   const result = await visible(ctx, prompt, cwd, stop, onSession)
   stop.throwIfAborted()
