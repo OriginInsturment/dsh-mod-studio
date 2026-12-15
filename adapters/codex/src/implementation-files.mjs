@@ -1,3 +1,4 @@
+import {checkedImplementationFile} from '../../../design.js'
 import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {lstat,realpath,mkdir,open,link,rename,unlink,readFile} from 'node:fs/promises'
@@ -5,14 +6,7 @@ import {optionalText,checkedPath,fingerprint} from './entry-transaction.mjs'
 import {stale,hash} from './review-store.mjs'
 
 const invalid=()=>{throw Error('只允许处理当前 Mod 中已核实的普通 C# 文件。')}
-export function implementationFile(file){
-  if(typeof file==='string'&&/^Scripts\/(?:.*\/)?(?:Pools\/|Characters\/.*Pool\.cs$)/i.test(file))
-    throw Error('池文件受角色与卡池管理，请在对应页面本地修改。')
-  if(typeof file!=='string'||!file.startsWith('Scripts/')||!file.endsWith('.cs')||file.length>400||
-     file.split('/').some(s=>!s||/^[. ]|[. ]$|[\\:*?"<>|\x00-\x1f]/.test(s)||
-       /^(?:con|prn|aux|nul|com\d|lpt\d|bin|obj|build|vendor|node_modules|secrets?|credentials?|tokens?)(?:\.|$)/i.test(s)))invalid()
-  return file
-}
+export const implementationFile=checkedImplementationFile
 
 async function destination(root,file,create=false){
   const parts=implementationFile(file).split('/')
@@ -55,7 +49,27 @@ export async function clearStage(root,file,nonce,expected,text){
      !(await readFile(temp)).equals(Buffer.from(text)))changed()
   await unlink(temp)
 }
-export async function replace(root,file,before,after,journal){
+// AI receipts never enter the generator's ownership map. They are keyed
+// by path and digest so a changed, deleted or rolled-back file won't match.
+export function aiReceipt(file,digest){
+  return '.modstudio/ai-origins/'+fingerprint(file+'\n'+digest)+'.json'
+}
+async function noteConfirmation(root,file,text){
+  const hash=fingerprint(text),relative=aiReceipt(file,hash)
+  for(const directory of ['.modstudio','.modstudio/ai-origins']){
+    const absolute=path.join(root,directory)
+    await mkdir(absolute).catch(e=>{if(e.code!=='EEXIST')throw e})
+    const info=await lstat(absolute)
+    if(info.isSymbolicLink()||!info.isDirectory()||path.relative(absolute,await realpath(absolute)))invalid()
+  }
+  const content=JSON.stringify({version:1,source:'ai-confirmed',path:file,hash})
+  const existing=await optionalText(root,relative)
+  if(existing===content)return
+  if(existing!==null)invalid()
+  const handle=await open(path.join(root,relative),'wx',0o600)
+  try{await handle.writeFile(content);await handle.sync()}finally{await handle.close()}
+}
+export async function replace(root,file,before,after,journal,confirmed=true){
   const absolute=await destination(root,file,before===null)
   const check=async()=>{
     if(await currentCode(root,file)!==before)changed()
@@ -83,6 +97,7 @@ export async function replace(root,file,before,after,journal){
         await journal.stage(staged,nonce)
         if(await fileIdentity(temp)!==staged||!(await readFile(temp)).equals(Buffer.from(after)))changed()
       }
+      if(confirmed)await noteConfirmation(root,file,after)
       await check()
       if(before===null){
         // Atomic create-if-absent: a competing creator must never be overwritten.
@@ -124,7 +139,7 @@ export function implementationFiles(store){
     const text=await currentCode(root,r.file)
     if(text===null||fingerprint(text)!==r.afterHash)changed()
     await verify()
-    await replace(root,r.file,text,r.before)
+    await replace(root,r.file,text,r.before,null,false)
     await store.save(root,{...data,records:data.records.filter(x=>x!==r)})
     return {file:r.file}
   }

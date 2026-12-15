@@ -253,13 +253,40 @@ class Program {
         return new {result,hooks};
       }).ToArray();
     }
+    if(input.kind=="structureBatch"){
+      return input.bases.Select(text=>{
+        var syntax=CSharpSyntaxTree.ParseText(text);
+        var declarations=syntax.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>()
+          .Select(n=>new {className=n.Identifier.ValueText,@namespace=Ns(n),
+            line=n.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line+1,
+            partial=n.Modifiers.Any(K.PartialKeyword),kind=n.Kind().ToString()}).ToArray();
+        return new {declarations,parseFailed=syntax.GetDiagnostics().Any(d=>d.Severity==DiagnosticSeverity.Error)};
+      }).ToArray();
+    }
     var tree=CSharpSyntaxTree.ParseText(input.source);
     var root=tree.GetRoot();
+    if(input.kind=="implementationDiff" && input.bases.Length==1){
+      SyntaxTrivia[] Comments(SyntaxNode n)=>n.DescendantTrivia(descendIntoTrivia:true)
+        .Where(t=>t.Kind() is K.SingleLineCommentTrivia or K.MultiLineCommentTrivia or
+          K.SingleLineDocumentationCommentTrivia or K.MultiLineDocumentationCommentTrivia)
+        .ToArray();
+      var previous=CSharpSyntaxTree.ParseText(input.bases[0]).GetRoot();
+      var before=Comments(previous);
+      var after=Comments(root);
+      for(var i=0;i<Math.Max(before.Length,after.Length);i++){
+        if(i<before.Length && i<after.Length && before[i].ToFullString()==after[i].ToFullString())continue;
+        var p=(i<after.Length?after[i]:before[i]).GetLocation().GetLineSpan().StartLinePosition;
+        return new {error=$"禁止新增或更改原有注释。请核对第 {p.Line+1} 行第 {p.Character+1} 列。"};
+      }
+      string[] Directives(SyntaxNode n)=>n.DescendantTrivia().Where(t=>t.IsDirective || t.IsKind(K.DisabledTextTrivia))
+        .Select(t=>t.ToFullString()).ToArray();
+      if(!Directives(previous).SequenceEqual(Directives(root)))return new {error="禁止更改预处理指令及非活动分支。"};
+    }
     if(tree.GetDiagnostics().Any(x=>x.Severity==DiagnosticSeverity.Error))return new {error="C# 语法不完整，不能确认位置。"};
     if(input.kind=="implementationDiff"){
       var unit=(CompilationUnitSyntax)root;
       if(unit.AttributeLists.Any() || unit.Members.OfType<GlobalStatementSyntax>().Any() ||
-         root.DescendantTrivia(descendIntoTrivia:true).Any(t=>t.IsDirective && t.GetStructure() is not NullableDirectiveTriviaSyntax) ||
+         root.DescendantTrivia(descendIntoTrivia:true).Any(t=>t.IsDirective && t.GetStructure() is not (NullableDirectiveTriviaSyntax or RegionDirectiveTriviaSyntax or EndRegionDirectiveTriviaSyntax or PragmaWarningDirectiveTriviaSyntax)) ||
          root.DescendantNodes().OfType<UsingDirectiveSyntax>().Any(u=>u.GlobalKeyword.RawKind!=0||u.Alias!=null) ||
          root.DescendantNodes().OfType<DelegateDeclarationSyntax>().Any() ||
          root.DescendantTokens().Any(t=>t.IsKind(K.UnsafeKeyword)||t.IsKind(K.ExternKeyword)))
@@ -267,7 +294,7 @@ class Program {
       var declarations=root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>()
         .Where(n=>!n.Ancestors().OfType<TypeDeclarationSyntax>().Any()).ToArray();
       if(declarations.Length!=1 || declarations[0] is not ClassDeclarationSyntax main)
-        return new {error="AI 辅助写入仅支持有唯一顶层类的 C# 文件。"};
+        return new {error="AI 写入仅支持有唯一顶层类的 C# 文件。"};
       return new {name=main.Identifier.ValueText,ns=Ns(main),
         structure=string.Join(" ",root.DescendantTokens().Select(t=>t.IsKind(K.NumericLiteralToken)?"#":t.Text)),
         header=string.Join(" ",main.DescendantTokens().TakeWhile(t=>t!=main.OpenBraceToken).Select(t=>t.Text))};

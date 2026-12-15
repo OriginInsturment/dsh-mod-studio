@@ -340,3 +340,28 @@ test('重新核对作废旧计划，强制刷新仍需确认；异常不携带�
   assert.doesNotMatch(failed.message,/private content/)
   assert.equal(f.calls.length,2)
 })
+
+test('工程结构的未关联源码可以只读预览，禁止夹带设计或其他路径',async t=>{
+  const {call,calls}=await fixture(t)
+  const ref={kind:'file',name:'Mist.cs',file}
+  const plan=await call('plan',{ref})
+  assert.ok(plan.planId)
+  await assert.rejects(call('plan',{ref:{...ref,file:'Missing.cs'}}))
+  await assert.rejects(call('plan',{ref:{...ref,designId:'forged'}}))
+  assert.equal(calls.length,0)
+})
+
+test('DSH 条目解析在 CLI 启动前再次核对材料，过期后不发送、不缓存',async t=>{
+  let sent=0
+  const f=await fixture(t,async args=>{
+    await f.write(file,source+'// edited during preflight')
+    await args.beforeSend()
+    sent++
+    return reply
+  })
+  const result=await f.result(await f.start(await f.call('plan')))
+  assert.equal(result.status,'stale')
+  assert.equal(f.calls[0].purpose,'analysis')
+  assert.equal(sent,0)
+  assert.equal(f.cache.size,0)
+})

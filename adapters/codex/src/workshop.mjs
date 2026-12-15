@@ -182,14 +182,14 @@ async function previewCandidates(root, state) {
   return result
 }
 
-async function resolveContentFolder({ root, gameInstall, project, contentPath, args, checked }) {
+async function resolveContentFolder({ root, gameInstall, project, contentPath, args }) {
   const raw = stringArgument(args?.contentDir, 500, '内容目录').trim()
   if (raw) {
     if (!path.isAbsolute(raw)) throw Error('内容目录必须是绝对路径。')
     const resolved = await realpath(raw).catch(() => '')
     const info = resolved ? await stat(resolved).catch(() => null) : null
     if (!info?.isDirectory()) throw Error('内容目录不存在或不是文件夹。')
-    if (checked && (path.resolve(raw) !== resolved || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(raw))) {
+    if ((path.resolve(raw) !== resolved || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(raw))) {
       throw Error('内容目录路径已改变或包含链接，请重新选择。')
     }
     const realRoot = await realpath(root)
@@ -204,7 +204,7 @@ async function resolveContentFolder({ root, gameInstall, project, contentPath, a
     if (gameInstall) {
       const mods = path.join(await realpath(gameInstall).catch(() => gameInstall), 'mods')
       const realMods = await realpath(mods).catch(() => mods)
-      if (checked && (realMods !== mods || resolved !== path.join(mods, project.modId || ''))) {
+      if ((realMods !== mods || resolved !== path.join(mods, project.modId || ''))) {
         throw Error('游戏目录必须是当前 Mod 的真实部署路径。')
       }
       const inMods = path.relative(realMods, resolved)
@@ -214,8 +214,7 @@ async function resolveContentFolder({ root, gameInstall, project, contentPath, a
   }
   const candidates = await contentCandidates(root, project, gameInstall)
   if (!candidates.length) throw Error('未找到可上传的内容目录：请先编译，或在“内容目录”中填写游戏 mods 下的工程目录。')
-  if (!checked) return candidates[0].path
-  return resolveContentFolder({ root, gameInstall, project, contentPath, args: { contentDir: candidates[0].path }, checked })
+  return resolveContentFolder({ root, gameInstall, project, contentPath, args: { contentDir: candidates[0].path } })
 }
 
 async function resolvePreview({ root, gameInstall, state, args }) {
@@ -225,7 +224,7 @@ async function resolvePreview({ root, gameInstall, state, args }) {
     const resolved = await realpath(raw).catch(() => '')
     const info = resolved ? await stat(resolved).catch(() => null) : null
     if (!info?.isFile()) throw Error('预览图不存在或不是文件。')
-    if (state?.nativeDsh !== true && path.normalize(raw) !== resolved) throw Error('预览图路径已改变或包含链接，请重新选择。')
+    if (path.normalize(raw) !== resolved) throw Error('预览图路径已改变或包含链接，请重新选择。')
     if (!IMAGE_EXTENSION.test(resolved)) throw Error('预览图只支持 PNG 或 JPG 格式。')
     if (info.size > MAX_PREVIEW) throw Error('预览图不能超过 8 MiB。')
     const realRoot = await realpath(root)
@@ -236,7 +235,6 @@ async function resolvePreview({ root, gameInstall, state, args }) {
   }
   const candidates = await previewCandidates(root, state)
   if (!candidates.length) throw Error('未找到预览图：请把 PNG/JPG 放到工程根目录或内容插画目录，或手动填写路径。')
-  if (state?.nativeDsh === true) return candidates[0].path
   return resolvePreview({ root, gameInstall, state, args: { previewFile: candidates[0].path } })
 }
 
@@ -271,7 +269,7 @@ function steamCommand(steamcmd, account, vdf) {
   return [quoteArg(steamcmd || 'steamcmd'), '+login', account ? quoteArg(account) : '<account>', '+workshop_build_item', quoteArg(vdf), '+quit'].join(' ')
 }
 const copyNotice = '手动上传只使用本次副本。若改动副本、预览图或上传配置，请重新生成上传文件。'
-function readmeText({ vdf, contentFolder, preview, account, checked }) {
+function readmeText({ vdf, contentFolder, preview, account }) {
   return [
     'StS2 Creation Studio · Steam 创意工坊上传说明',
     '',
@@ -279,7 +277,7 @@ function readmeText({ vdf, contentFolder, preview, account, checked }) {
     '上传配置：' + vdf,
     '内容目录：' + contentFolder,
     '预览图：' + preview,
-    ...(checked ? [copyNotice] : []),
+    copyNotice,
     '',
     '1. 安装 SteamCMD：https://developer.valvesoftware.com/wiki/SteamCMD',
     '2. 首次使用请先在命令行登录（密码只输入在 SteamCMD 控制台，创作台不保存密码）：',
@@ -287,7 +285,7 @@ function readmeText({ vdf, contentFolder, preview, account, checked }) {
     '3. 上传或更新：',
     '   ' + steamCommand('steamcmd', account, vdf),
     '',
-    checked ? '手动上传完成后，请到创意工坊核对物品 ID 并回填到创作台。' : '上传完成后，创意工坊物品 ID 会写入 .modstudio/workshop/state.json。',
+    '手动上传完成后，请到创意工坊核对物品 ID 并回填到创作台。',
     '创作台不会保存密码；账号名只用于拼接 steamcmd 命令。',
     '',
   ].join('\n')
@@ -378,12 +376,11 @@ export async function workshopInfo({ state } = {}) {
 
 // Separate preparations keep manual commands independent. Only the latest preparation
 // made in this host can be confirmed. A host restart requires fresh preparation.
-const preparations = new Map()
+const defaultPreparations = new Map()
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 const uncertain = last => last && last.reconciled !== true && (last.requiresReconciliation === true || last.ok === false)
 
 async function withWorkshop(input, action) {
-  if (input.state?.nativeDsh === true) return action(input)
   const { root, state, args } = input
   if (typeof root !== 'string' || !path.isAbsolute(root) || (state?.root && state.root !== root) ||
       (args?.projectRoot && args.projectRoot !== root) || await realpath(root) !== root) {
@@ -463,21 +460,21 @@ export function workshopPrepare(input = {}) {
 }
 
 async function prepare({ root, state, contentPath, args = {} }) {
+  const preparations=state?.workshopPreparations??defaultPreparations
   if (typeof root !== 'string' || !path.isAbsolute(root)) throw Error('工程路径无效，无法生成上传文件。')
-  const checked = state?.nativeDsh !== true
-  if (checked) preparations.delete(root)
+  preparations.delete(root)
   const project = state?.project ?? {}
   const targets = await readProjectTargets(root, project)
   const gameInstall = await resolveGameInstall(root, project, targets)
   const realRoot = await realpath(root)
-  const contentFolder = await resolveContentFolder({ root: realRoot, gameInstall, project, contentPath, args, checked })
-  const releaseCheck = checked ? await checkedRelease(root, state, contentFolder) : null
-  const projectDigest = checked ? await manifestDigest(root, project, releaseCheck.version) : ''
+  const contentFolder = await resolveContentFolder({ root: realRoot, gameInstall, project, contentPath, args })
+  const releaseCheck = await checkedRelease(root, state, contentFolder)
+  const projectDigest = await manifestDigest(root, project, releaseCheck.version)
   const previewSource = await resolvePreview({ root: realRoot, gameInstall, state, args })
   const { dir: workshop } = await guardWorkshopDir(root, { create: true })
-  const preparationId = checked ? randomUUID() : ''
+  const preparationId = randomUUID()
   const dir = path.join(workshop, preparationId)
-  const uploadFolder = checked ? path.join(dir, 'content') : contentFolder
+  const uploadFolder = path.join(dir, 'content')
   const vdf = path.join(dir, 'item.vdf')
 
   const title = (stringArgument(args.title, 200, '标题').trim() || String(project.modName || project.modId || '').trim())
@@ -506,12 +503,12 @@ async function prepare({ root, state, contentPath, args = {} }) {
   const extension = path.extname(previewSource).toLowerCase() === '.jpeg' ? '.jpg' : path.extname(previewSource).toLowerCase()
   const preview = path.join(dir, 'preview' + extension)
   const vdfBytes = vdfText({ publishedFileId, contentFolder: uploadFolder, previewFile: preview, title, description, visibility, tags })
-  const snapshot = checked ? {
+  const snapshot = {
     preparationId, projectDigest, uploadFolder, modId: project.modId, version: project.version || '', gameInstall,
     account, previewSource, previewHash: await checkedHash(previewSource, MAX_PREVIEW),
     vdfHash: hash(vdfBytes), releaseDigest: releaseCheck.digest,
-  } : {}
-  if (checked) {
+  }
+  {
     await mkdir(dir)
     // Keep generated upload copies and local Steam account instructions out
     // of ordinary Git staging, without touching the author's ignore rules.
@@ -528,7 +525,7 @@ async function prepare({ root, state, contentPath, args = {} }) {
   const command = steamCommand(steamcmd, account, vdf)
   const readme = path.join(dir, 'README.txt')
   await writeWorkshopFile(vdf, vdfBytes)
-  await writeWorkshopFile(readme, readmeText({ vdf, contentFolder: uploadFolder, preview, account, checked }))
+  await writeWorkshopFile(readme, readmeText({ vdf, contentFolder: uploadFolder, preview, account }))
 
   const prepared = {
     ...snapshot,
@@ -543,11 +540,11 @@ async function prepare({ root, state, contentPath, args = {} }) {
   }
   if (account) patch.account = account
   if (publishedFileId) patch.publishedFileId = publishedFileId
-  if (checked) await checkArtifacts(prepared)
+  await checkArtifacts(prepared)
   const next = await writeWorkshopState(root, patch)
-  if (checked) preparations.set(root, hash(JSON.stringify(next)))
+  preparations.set(root, hash(JSON.stringify(next)))
   return {
-    ...(checked ? { preparationId, uploadFolder, releaseCheck } : {}),
+    preparationId, uploadFolder, releaseCheck,
     appId: WORKSHOP_APP_ID,
     vdf, readme, preview, contentFolder, title, description,
     visibility: prepared.visibility,
@@ -555,7 +552,7 @@ async function prepare({ root, state, contentPath, args = {} }) {
     steamcmd,
     command,
     files: [vdf, readme, preview],
-    note: (steamcmd ? '' : '未检测到 steamcmd.exe：可使用 README.txt 中的命令手动上传。') + (checked ? copyNotice : ''),
+    note: (steamcmd ? '' : '未检测到 steamcmd.exe：可使用 README.txt 中的命令手动上传。') + copyNotice,
   }
 }
 
@@ -569,18 +566,18 @@ export async function workshopPublish(input = {}) {
   return withWorkshop(input, publish)
 }
 
-async function publish({ root, state, contentPath, args = {}, prepared = null }) {
+async function publish({ root, state, contentPath, args = {} }) {
+  const preparations=state?.workshopPreparations??defaultPreparations
   if (typeof root !== 'string' || !path.isAbsolute(root)) throw Error('工程路径无效，无法发布。')
-  const checked = state?.nativeDsh !== true
   const project = state?.project ?? {}
   const targets = await readProjectTargets(root, project)
   const gameInstall = await resolveGameInstall(root, project, targets)
   const steamcmd = await detectSteamcmd(gameInstall)
   const saved = await readWorkshopState(root)
-  const candidate = !checked && prepared && typeof prepared === 'object' ? prepared : saved.prepared
+  const candidate = saved.prepared
   const recorded = candidate && typeof candidate === 'object' ? candidate : null
   const requested = stringArgument(args.vdf, 500, '上传文件').trim()
-  if (checked) {
+  {
     if (uncertain(saved.lastResult)) throw Error('上次发布结果不确定。请先核对创意工坊并重新生成上传文件。')
     if (!recorded || !args.preparationId || recorded.preparationId !== args.preparationId ||
         preparations.get(root) !== hash(JSON.stringify(saved)) ||
@@ -594,7 +591,7 @@ async function publish({ root, state, contentPath, args = {}, prepared = null })
   const vdf = requested || (typeof recorded?.vdf === 'string' ? recorded.vdf : '')
   if (!vdf) throw Error('请先生成上传文件（item.vdf）再发布。')
   const { dir: workshop } = await guardWorkshopDir(root)
-  const dir = checked && workshop ? path.join(workshop, recorded.preparationId) : workshop
+  const dir = workshop ? path.join(workshop, recorded.preparationId) : workshop
   const realVdf = await realpath(vdf).catch(() => '')
   const info = realVdf ? await stat(realVdf).catch(() => null) : null
   if (!realVdf || !info?.isFile() || path.dirname(realVdf) !== dir) throw Error('上传文件不在 .modstudio/workshop 中，已拒绝发布。')
@@ -604,10 +601,10 @@ async function publish({ root, state, contentPath, args = {}, prepared = null })
   const command = steamCommand(steamcmd, account, realVdf)
   const publishedFileId = normalizeId(saved.publishedFileId)
   const result = {}
-  if (checked) {
+  {
     if (account !== recorded.account) throw Error('发布账号已变化，请重新生成上传文件。')
     const folder = await resolveContentFolder({
-      root, gameInstall, project, contentPath, checked, args: { contentDir: recorded.contentFolder },
+      root, gameInstall, project, contentPath, args: { contentDir: recorded.contentFolder },
     })
     const source = await resolvePreview({ root, gameInstall, state, args: { previewFile: recorded.previewSource } })
     if (folder !== recorded.contentFolder || source !== recorded.previewSource || realVdf !== recorded.vdf) {
@@ -626,18 +623,18 @@ async function publish({ root, state, contentPath, args = {}, prepared = null })
     return {
       ...result,
       status: 'prepared', command, vdf: realVdf, steamcmd, publishedFileId,
-      notice: '请填写 Steam 账号名（不需要密码）；也可以用 README.txt 中的命令手动上传。' + (checked ? copyNotice : ''),
+      notice: '请填写 Steam 账号名（不需要密码）；也可以用 README.txt 中的命令手动上传。' + copyNotice,
     }
   }
   if (!steamcmd) {
     return {
       ...result,
       status: 'prepared', command, vdf: realVdf, steamcmd: '', publishedFileId,
-      notice: '未检测到 steamcmd.exe：请安装 SteamCMD，或用 README.txt 中的命令手动上传。' + (checked ? copyNotice : ''),
+      notice: '未检测到 steamcmd.exe：请安装 SteamCMD，或用 README.txt 中的命令手动上传。' + copyNotice,
     }
   }
 
-  if (checked) preparations.delete(root)
+  preparations.delete(root)
   const startedAt = Date.now()
   const run = await runSteamcmd(steamcmd, account, realVdf)
   const durationMs = Date.now() - startedAt

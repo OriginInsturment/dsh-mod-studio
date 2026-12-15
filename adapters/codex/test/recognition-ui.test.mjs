@@ -195,7 +195,8 @@ test('desktop confirmation asks for manual verification and keeps selectors edit
   assert.doesNotMatch(html,/深度识别（未启用）/)
   assert.match(html,/手动模式.*留在创作台.*一个新聊天.*手动选择模型和推理强度.*发送一次.*核对.*放行材料/s)
   assert.doesNotMatch(html,/调度聊天|调度草稿/)
-  assert.match(html,/识别模式.*快速识别.*深度识别.*多 AI 分工/s)
+  assert.match(html,/识别模式.*快速识别.*深度识别.*并行识别/s)
+  assert.doesNotMatch(html,/多 AI 分工|并行方式/)
   assert.match(html,/无法记住偏好/)
   assert.doesNotMatch(html,/<select [^>]*disabled=/)
 })
@@ -240,7 +241,8 @@ test('dual-channel desktop limits new chats to manual release, without changing 
     assert.match(html,/data-transport="chat" aria-pressed="true"/)
     assert.match(html,/手动模式.*手动选择模型.*放行材料|手动模式.*手动选择模型.*放行标题/s)
     assert.match(html,mode==='team'?/4 个任务聊天/:/1 个任务聊天/)
-    assert.doesNotMatch(html,/TXT|自动调度|CLI 额度|dd-cli-usage/)
+    assert.doesNotMatch(html,/自动调度|CLI 额度|dd-cli-usage/)
+    assert.equal(html.includes('TXT'),mode==='deep')
     const job={...plan,jobId:'manual',status:'running',receipt:{status:'error',message:'TXT',files:[{docId:'a',path:'private-path'}]}}
     assert.doesNotMatch(view(job),/TXT|private-path/)
     assert.equal((await readRecognition(async()=>job,job.jobId,job)).status,'running')
@@ -629,4 +631,61 @@ test('pause and recovery bind the parent job, never launch another task or retry
     assert.match(html,/停止等待/)
     assert.doesNotMatch(html,/正在核对桌面任务|打开桌面新聊天/)
   }
+})
+
+test('识别并行开关独立于模式和推理，单篇禁用文档选项，计划回执必须精确匹配',()=>{
+  const settings={model:'gpt-6.2-astra',effort:'ultra',instruction:'只看卡牌'}
+  const catalog={desktop:true,models:[{id:settings.model,label:'Astra',efforts:['ultra']}]}
+  const view=(docCount,parallel,task)=>render(h(Recognition,{doc,w,ai:{ctx:cliCtx,catalog,settings,
+    docCount,parallel,mode:'quick',task,hasDocs:true,onParallel:()=>{}}}))
+  assert.doesNotMatch(view(1,'off'),/并行方式|>按类别<|>按文档<|多 AI 分工/)
+  const one=view(1,'category')
+  assert.match(one,/并行识别.*并行方式.*按类别.*value="document" disabled="">按文档.*两篇/s)
+  assert.match(one,/value="quick" selected/)
+  assert.match(one,/value="ultra" selected/)
+  const opts=recognitionOptions(cliCtx,'quick',settings,['a','b'],'digest',false,false,'cli','document')
+  assert.equal(opts.parallel,'document')
+  const plan={...opts,settings:{...settings,instructionHash:'abc'},cli:true,planId:'p',sendIds:['a'],reuseIds:['b'],sendChars:16,
+    groupCount:1,requestCount:1,concurrency:1,stages:['extract']}
+  const confirm=x=>confirmedPlan(w.docs.slice(0,2),opts,{...plan,...x})
+  const markup=view(2,'document',confirm({}))
+  assert.match(markup,/按文档.*仅剩 1 篇.*预计 1 次模型请求.*并发上限 1/s)
+  assert.match(markup,/只看卡牌.*玉环/s)
+  assert.doesNotMatch(markup,/未勾选的文字/)
+  for(const patch of [{parallel:'off'},{requestCount:3},{concurrency:2},{stages:['audit']}]){
+    assert.throws(()=>confirm(patch))
+  }
+})
+
+test('按文档失败重试优先重做完整计划，只能对选定的失败篇请求模型',async()=>{
+  const {retryRecognitionPlan}=await import('../src/shell/recognition.mjs')
+  const scope=w.docs.slice(0,2)
+  const drafts=[]
+  const propose=async(docs,parallel)=>{
+    drafts.push([docs.map(d=>d.id),parallel])
+    return {sendIds:['b'],reuseIds:['a']}
+  }
+  const plan=await retryRecognitionPlan(scope,['b'],'document',propose)
+  assert.deepEqual(drafts,[[['a','b'],'document']])
+  assert.deepEqual(plan.sendIds,['b'])
+  const changed=await retryRecognitionPlan(scope,['b'],'document',async(docs,parallel)=>{
+    drafts.push([docs.map(d=>d.id),parallel])
+    return {sendIds:docs.map(d=>d.id)}
+  })
+  assert.deepEqual(drafts.slice(-2),[[['a','b'],'document'],[['b'],'off']])
+  assert.deepEqual(changed.sendIds,['b'])
+})
+
+test('DSH 预览显示实际供应方、模型和推理强度，缺少标识说明不可复用',()=>{
+  const ctx={dshRecognition:true,state:{root:'P',project:{modId:'M'}}}
+  const settings={model:'dsh-native',effort:'medium',instruction:''}
+  const options=recognitionOptions(ctx,'quick',settings,['a'],'digest',false,false,'dsh','off')
+  const catalog={native:true,desktop:true,models:[{id:'dsh-native',label:'DSH 默认模型',efforts:['medium']}]}
+  function preview(nativeSelection){
+    const task=confirmedPlan([doc],options,{...options,settings:{...settings,instructionHash:'',nativeSelection},
+      cli:true,planId:'p',sendIds:['a'],reuseIds:[],sendChars:16,groupCount:1,requestCount:1,concurrency:1,stages:['extract']})
+    return render(h(TaskPanel,{ai:{ctx,task,catalog,settings}}))
+  }
+  assert.match(preview({provider:'sample',model:'model-v4',reasoningEffort:'high'}),/sample \/ model-v4 · 推理强度 high/)
+  assert.match(preview(null),/无法核对 DSH.*不复用缓存.*重新预览/)
 })

@@ -82,7 +82,7 @@ async function rollback(data,io,status){
         expected:id,
         async stage(next,nonce){c.restored=next;c.restoreTemp=nonce;await save(data,io);await io.verify()},
         published(){}
-      })
+      },false)
       if((await snapshot(root,c.file)).id!==c.restored)conflict()
       rebind(data.records,c,c.prior,c.restored)
       c.finished=true
@@ -113,7 +113,7 @@ async function commit(data,p,io){
             else await io.verify()
           },
           published(){c.done=true}
-        })
+        },p.direction==='apply')
       }catch(error){
         // A failed exclusive link never confers ownership of the winner.
         if(!c.done)delete c.next

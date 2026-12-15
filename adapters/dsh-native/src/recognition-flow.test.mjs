@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readdir} from 'node:fs/promises'
+import {readFile,readdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {workflowFixture} from '../../codex/test/fixtures.mjs'
@@ -28,8 +28,10 @@ function reply(schema) {
 
 // Only the DSH event source and CLI runner are simulated. Keep the host,
 // stage validation, private ledger and review actions on the real path.
-async function setup(t,{hold=false,codex=false}={}) {
+const defaultRoute={provider:'test-provider',model:'test-model',reasoningEffort:'high'}
+async function setup(t,{hold=false,codex=false,joint=false,route={current:defaultRoute}}={}) {
   const f=await workflowFixture()
+  const sources=joint?[doc,{...doc,id:'second',title:'第二稿',content:doc.content.replace('雾灯','星灯')}]:[doc]
   const sessions=new Map(),calls=[],aborted=[],released=[],completed=[]
   const late=Promise.withResolvers()
   const api={
@@ -41,10 +43,12 @@ async function setup(t,{hold=false,codex=false}={}) {
     },
     prompt({sessionId,requestId,content}){
       const text=content[0].text
-      assert.match(text,/雾灯/)
+      if(!joint)assert.match(text,/雾灯/)
+      else assert.notEqual(text.includes('雾灯'),text.includes('星灯'))
       const schema=JSON.parse(text.split('\n').find(line=>line.startsWith('{"type":"object"')))
       const [role,answer]=reply(schema)
-      if(role==='audit')assert.equal(completed.length,calls.includes('index')?2:3)
+      if(joint&&text.includes('星灯')&&answer.items?.length)answer.items=[{...answer.items[0],name:'星灯'}]
+      if(role==='audit')assert.equal(completed.length,joint?calls.length:calls.includes('index')?2:3)
       Object.assign(sessions.get(sessionId),{requestId,role,answer})
       calls.push(role)
       return {accepted:true}
@@ -64,7 +68,7 @@ async function setup(t,{hold=false,codex=false}={}) {
       ]}
     }
   }
-  const agents={get:id=>({id,ctx:{tools:{
+  const agents={get:id=>({id,model:{current:()=>route.actual??route.current},ctx:{tools:{
     restrict:()=>()=>released.push(id),guard:()=>()=>{}
   }},whenIdle(){},cancel(reason,opts){aborted.push({id,opts})}})}
   const runner={login:()=>calls.push('login'),run:({settings,schema})=>{
@@ -72,7 +76,7 @@ async function setup(t,{hold=false,codex=false}={}) {
     calls.push('cli')
     return reply(schema)[1]
   }}
-  if(!codex)runner.native=recognitionProviders({sessionController:api,agents}).native
+  if(!codex)runner.native=recognitionProviders({sessionController:api,agents,agentDefaultModel:{currentSelection:()=>route.current}}).native
   const host=await createHost({...f.config,recognitionCli:runner},f.load)
   await host.agent({action:'open',project:f.project})
   const dispatch=async(action,args={})=>(await host.dispatch(action,
@@ -82,13 +86,13 @@ async function setup(t,{hold=false,codex=false}={}) {
     assert.ok(body.ok,action+' '+body.error?.message)
     return body
   }
-  const value={version:1,items:[],docs:[doc]},docIds=[doc.id]
+  const value={version:1,items:[],docs:sources},docIds=sources.map(d=>d.id)
   await call('project-design-save',{...record,value,revision:(await call('project-record-read',record)).revision})
   const digest=await designDigest(value,docIds)
   const options=(mode,model=native)=>({mode,docIds,designDigest:digest,transport:'cli',
     settings:{model,effort:'medium',instruction:''},force:false,combine:false})
-  async function start(mode,model){
-    const opts=options(mode,model)
+  async function start(mode,model,parallel){
+    const opts={...options(mode,model),...(parallel?{parallel}:{})}
     const before=calls.length
     const {planId}=await call('review-ai-plan',opts)
     assert.equal(calls.length,before)
@@ -119,8 +123,13 @@ async function ready(f){
 for(const mode of ['deep','team'])test('DSH '+mode+' 独立阶段、终审、确认导入和防重复',async t=>{
   const f=await setup(t)
   await f.start(mode)
-  const {batchId}=await ready(f)
-  if(mode==='deep')assert.deepEqual(f.calls,['index','extract','audit'])
+  const {batchId,receipt}=await ready(f)
+  if(mode==='deep'){
+    assert.deepEqual(f.calls,['index','extract','audit'])
+    assert.equal(receipt.status,'saved')
+    assert.equal(receipt.files.length,1)
+    assert.match(await readFile(receipt.files[0].path,'utf8'),/雾灯/)
+  }
   else {
     assert.deepEqual(f.calls.slice(0,-1).sort(),['cards','mechanics','other'])
     assert.equal(f.calls.at(-1),'audit')
@@ -172,4 +181,75 @@ test('DSH 并行三组取消后拒收迟到结果、清空队列并解除隔离'
   assert.equal((await f.call('review-ai-read')).status,'cancelled')
   assert.deepEqual((await f.call('review-state')).batches,[])
   assert.deepEqual((await f.design()).items,[])
+})
+
+for(const mode of ['quick','deep'])for(const parallel of ['off','category','document']){
+  test('普通 DSH 原生识别 '+mode+' '+parallel+' 独立会话、请求数量与本地 TXT',async t=>{
+    const f=await setup(t,{joint:true})
+    await f.start(mode,native,parallel)
+    const result=await until(async()=>{
+      const state=await f.call('review-ai-read')
+      return state.status!=='running'&&state
+    })
+    assert.equal(result.status,'ready',JSON.stringify(result))
+    const count=2*((mode==='quick'?1:3)+(parallel==='category'?2:0))
+    assert.equal(f.sessions.size,count)
+    assert.equal(f.calls.length,count)
+    assert.equal(f.completed.length,count)
+    assert.equal(f.released.length,count)
+    assert.equal(f.calls.filter(k=>k==='audit').length,mode==='quick'?0:2)
+    assert.equal(result.receipt.files.length,2)
+    for(const report of result.receipt.files){
+      const text=await readFile(report.path,'utf8')
+      assert.ok(text.includes(report.docId===doc.id?'雾灯':'星灯'))
+      assert.ok(!text.includes(report.docId===doc.id?'星灯':'雾灯'))
+    }
+    assert.deepEqual((await f.design()).items,[])
+  })
+}
+
+test('DSH 默认模型、供应方和推理强度必须与计划、缓存和新会话一致',async t=>{
+  const route={current:{...defaultRoute}}
+  const f=await setup(t,{route})
+  const opts={...f.options('quick'),parallel:'off'}
+  const plan=()=>f.call('review-ai-plan',opts)
+  const initial=await plan()
+  assert.deepEqual(initial.settings.nativeSelection,defaultRoute)
+  route.current.reasoningEffort='low'
+  assert.equal((await f.dispatch('review-ai-start',{...opts,planId:initial.planId,confirm:true})).ok,false)
+  assert.equal(f.calls.length,0)
+  await f.start('quick',native,'off')
+  await ready(f)
+  assert.deepEqual((await plan()).reuseIds,[doc.id])
+  for(const key of ['model','provider','reasoningEffort']){
+    const old=route.current[key]
+    route.current[key]='changed'
+    assert.deepEqual((await plan()).reuseIds,[])
+    route.current[key]=old
+  }
+  route.actual={...route.current,model:'different-session'}
+  await f.start('deep',native,'off')
+  const rejected=await until(async()=>{const j=await f.call('review-ai-read');return j.status!=='running'&&j})
+  assert.equal(rejected.status,'error')
+  assert.match(rejected.message,/模型/)
+  assert.equal(f.calls.length,1)
+})
+test('无法核对 DSH 默认模型时显示提示且不自动复用',async t=>{
+  const f=await setup(t,{route:{}})
+  const opts={...f.options('quick'),parallel:'off'}
+  await f.start('quick',native,'off')
+  await ready(f)
+  const plan=await f.call('review-ai-plan',opts)
+  assert.equal(plan.settings.nativeSelection,null)
+  assert.deepEqual(plan.reuseIds,[])
+})
+test('DSH 暂停后默认模型变化不得用旧断点自动继续',async t=>{
+  const route={current:{...defaultRoute}}
+  const f=await setup(t,{route,hold:true})
+  const id=await f.start('deep',native,'off')
+  await until(()=>f.calls.length===1)
+  await f.call('review-ai-pause',id)
+  route.current.model='next'
+  assert.equal((await f.dispatch('review-ai-resume',id)).ok,false)
+  assert.equal(f.calls.length,1)
 })

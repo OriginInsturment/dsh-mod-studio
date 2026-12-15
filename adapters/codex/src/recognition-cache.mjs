@@ -1,3 +1,4 @@
+import {recognitionStages,partitioned,workload} from './recognition-batches.mjs'
 import {AI_MODEL_VERSION,modelVersion} from './ai-contract.mjs'
 import {normalizeOptions,normalizeDesktopSettings,normalizeCliOptions,recognitionModels} from './shell/recognition-options.mjs'
 import {protocolPrompt,schema,groupSchema,deepSchema,modelSource,legacyIssues,analysisBrief,withEnglishHints} from './ai-document.mjs'
@@ -30,24 +31,22 @@ const insightProtocol=hash(['insights-v1',withInsights(withEnglishHints(deepSche
 const withBehaviors=req=>['desktop','cli'].includes(req.settings?.transport)&&(req.mode==='deep'||req.mode==='team')
 function protocolKey(settings){
   if(settings===undefined)return protocol
-  if(settings.transport==='cli')return hash(['cli-batches-v1',modelVersion(settings),...templates,deepSchema,scopeKey,settings.instructionHash])
+  if(settings.transport==='cli')return hash([settings.fullDocument===1?'cli-fulltext-v1':'cli-batches-v1',modelVersion(settings),...templates,deepSchema,scopeKey,settings.instructionHash])
   if(settings.transport==='desktop')return hash(['desktop-chat-v1',modelVersion(settings),...templates,scopeKey,settings.instructionHash])
   if(settings.transport==='chat')return hash([chatProtocol,modelVersion(settings),scopeKey,settings.instructionHash])
   const base=protocols.get(modelVersion(settings))
   return settings.instructionHash===''?base:hash([base,scopeKey,settings.instructionHash])
 }
 const digestRow=d=>[d.id,d.title,d.content,d.status]
-export function recognitionStages(mode){
-  switch(mode){
-    case 'quick':return ['extract']
-    case 'deep':return ['understand','extract','audit']
-    case 'team':return ['mechanics','cards','other','audit']
-    default:throw Error('未知的识别模式，请重新选择。')
-  }
-}
+export {recognitionStages}
 function pageDigest(root,modId,d,settings,mode,dependencyDigest,legacy){
   const key=[root,modId,digestRow(d),d.category,!!d.referenceOnly,protocolKey(settings)]
-  if(mode!==undefined)key.push('desktop-stages-v1',mode,recognitionStages(mode),dependencyDigest)
+  if(settings?.nativeSelection)key.push('dsh-model-v1',settings.nativeSelection)
+  if(settings?.parallel){
+    const individual=settings.transport==='cli'||partitioned(settings.parallel)
+    key.push('joint-fulltext-v1',mode,settings.parallel,recognitionStages(mode,settings.parallel),
+      individual?hash(digestRow(d)):dependencyDigest,settings.roleProtocol)
+  }else if(mode!==undefined)key.push('desktop-stages-v1',mode,recognitionStages(mode),dependencyDigest)
   if(!legacy&&mode==='deep'&&settings?.transport==='desktop')key.push(deepProtocol)
   if(!legacy&&mode==='team'&&settings?.transport==='desktop')key.push(teamProtocol)
   if(!legacy&&settings?.evidence===2)key.push(enhancedProtocol)
@@ -61,7 +60,7 @@ export function pageKey(root,modId,d,settings,mode,dependencyDigest){
 // Recompute with the original selection, including peers excluded from a partial result.
 export function currentPageKey(root,modId,doc,req,w,memo){
   let digest
-  if(req.mode!==undefined){
+  if(req.mode!==undefined&&!(req.settings?.parallel&&(req.settings.transport==='cli'||partitioned(req.settings.parallel)))){
     digest=memo?.get(req.docIds)
     if(!digest){
       digest=hash(selectedDesignDocs(w,req.docIds).map(digestRow))
@@ -359,7 +358,14 @@ export async function selection({root,project},args,w,ledger){
   const chat=args.transport==='chat'
   const desktop=chat&&args.desktop===true
   const cli=args.transport==='cli'&&args.cliAvailable===true
-  const {mode}=args
+  const {mode,parallel}=args
+  if(parallel!==undefined){
+    if(!['off','category','document'].includes(parallel)||!['quick','deep'].includes(mode)||combine)
+      stale('并行方式有误，请重新选择。')
+    if(parallel==='document'&&docIds?.length<2)stale('按文档并行至少选择两篇设计稿。')
+    if(partitioned(parallel)&&!cli&&(!desktop||!args.teamAvailable||args.automatic))
+      stale('当前执行方无法提供独立聊天，请检查识别区和手动放行设置。')
+  }
   if(cli&&(!mode||!args.settings||combine||args.textReceipt!==undefined||args.automatic!==undefined))stale('后台识别选项有误。')
   if(mode==='team'&&!cli&&(!desktop||args.teamAvailable!==true))throw Error('当前宿主不支持分工识别，请选择快速或深度识别。')
   if(mode!==undefined&&(!desktop&&!cli||!['quick','deep','team'].includes(mode)))throw Error('该识别模式尚未接入，请重新选择。')
@@ -372,6 +378,9 @@ export async function selection({root,project},args,w,ledger){
   // The same model in a persistent thread is not a stateless cache hit.
   const transport=chat?{transport:'chat'}:cli?{transport:'cli'}:{}
   const receipt=settings?{...transport,settings:{...(desktop?{transport:'desktop'}:transport),model:settings.model,effort:settings.effort,instructionHash,
+    ...(cli&&settings.model==='dsh-native'?{nativeSelection:args.nativeSelection??null}:{}),
+    ...(cli&&mode==='deep'?{fullDocument:1}:{}),
+    ...(parallel?{parallel,roleProtocol:'joint-v1'}:{}),
     ...(cli&&settings.model!=='dsh-native'?{profile:cliProfile()}:{}),
     ...(desktop||cli?{evidence:2,insights:1}:{})}}:{}
   if(modId!==project.modId||typeof force!=='boolean'||typeof combine!=='boolean')stale('工程或识别选项已变化，请重新确认。')
@@ -386,7 +395,7 @@ export async function selection({root,project},args,w,ledger){
     const docId=d.id,key=pageKey(root,modId,d,receipt.settings,mode,digest)
     inputs.push({docId,key})
     const hit=valid.get(docId)
-    if(!force&&hit?.key===key&&(!hit.warnings.length||hit.advisory))reuse.push(hit.ref)
+    if(!force&&receipt.settings?.nativeSelection!==null&&hit?.key===key&&(!hit.warnings.length||hit.advisory))reuse.push(hit.ref)
     else{
       const length=d.title.length+d.content.length
       sendChars+=Array.from(d.title).length+Array.from(d.content).length
@@ -394,8 +403,8 @@ export async function selection({root,project},args,w,ledger){
     }
   }
   const sendIds=sends.map(d=>d.docId),reuseIds=reuse.map(r=>r.docId)
-  const groups=desktop?(sendIds.length?[sendIds]:[]):split(sends,combine,instruction?JSON.stringify(instruction).length:0)
-  const options={...(mode===undefined?{}:{mode,stages:recognitionStages(mode)}),docIds,designDigest:digest,modId,force,combine,...receipt,...(args.replaceBusy?{replaceBusy:true}:{}),
+  const groups=desktop&&!partitioned(parallel)?(sendIds.length?[sendIds]:[]):split(sends,combine,instruction?JSON.stringify(instruction).length:0)
+  const options={...(parallel?{parallel,...workload(args,sendIds.length)}:{}),...(mode===undefined?{}:{mode,stages:recognitionStages(mode,parallel)}),docIds,designDigest:digest,modId,force,combine,...receipt,...(args.replaceBusy?{replaceBusy:true}:{}),
     ...(chat&&args.textReceipt===true?{textReceipt:true}:{}),...(desktop?{desktop:true}:{})}
   const signature=hash([root,options,latest(ledger)?.requestId,inputs,reuse,groups])
   return {docs,inputs,options,settings,signature,reuse,groups,summary:{force,combine,sendIds,reuseIds,sendChars,

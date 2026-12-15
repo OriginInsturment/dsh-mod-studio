@@ -123,6 +123,9 @@ test('仅 Codex 待补全列表提供单项、批量建议，明确逐项保存�
   assert.doesNotMatch(page('星火'),/批量填入类名.*2/)
   ctx.desktopAI=false
   assert.doesNotMatch(page(),/采用建议|批量填入类名|StarfireCard/)
+  ctx.classSuggestions=true
+  assert.match(page(),/采用建议.*StarfireCard/)
+  assert.match(page(),/批量填入类名.*2/)
 })
 
 test('临时工程的两张无类名卡牌只有在逐项确认后才保存进度或进入预设',async()=>{

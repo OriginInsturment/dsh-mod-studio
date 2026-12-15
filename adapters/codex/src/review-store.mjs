@@ -115,6 +115,14 @@ export function reviewStore({local,engine,checkpoint,invoke,buffers}){
       const fresh=await invoke('scan',{projectRoot:root})
       if(fresh.root!==root||environment(fresh,await buffers.read(root),job.checkSource===true)!==job.environment)
         stale('工程代码或未保存的表单发生变化，未补写预设。')
+      // Publish the unique shared decision under the workspace lock before
+      // either private preset store can create a card. Recovery compares
+      // the exact transaction identity, not a boolean "already imported".
+      if(job.sharedDecision&&check(await readWorkspace(root),job.beforeWorkspace,job.workspace)){
+        await writeRecord(root,'design','workspace',job.workspace)
+        await checkpoint?.('workspace')
+        if(hash(await readWorkspace(root))!==hash(job.workspace))stale()
+      }
       await invoke('save-drafts',{projectRoot:root,drafts:job.drafts})
       await checkpoint?.('drafts')
     }
@@ -145,6 +153,7 @@ export function reviewStore({local,engine,checkpoint,invoke,buffers}){
     if(hash(before)!==hash(after))next.epoch=randomUUID()
     if(fieldsOnly&&(hash(after)!==hash(drafts)||hash(design)!==hash(beforeWorkspace)))stale('预设规范化将改动其他内容，请先核对。')
     const intent={id:randomUUID(),project:current.project.modId,previous:hash(ledger),beforeDrafts:hash(before),fieldsOnly,checkSource:true,
+      sharedDecision:current.batch?.source==='bridge',
       original:hash([raw]),environment:environment(current,current.buffers),
       beforeWorkspace:hash(beforeWorkspace),drafts:after,workspace:design,next,uid}
     // One private atomic rename prepares the intent; replacing it with next

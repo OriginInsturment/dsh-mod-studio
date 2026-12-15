@@ -40,7 +40,9 @@ test('范围、审阅频率和修复上限独立选择，只有未关联机制�
     assert.ok(html.includes(name),name)
   assert.match(html,/value="phase" selected/)
   assert.match(html,/界域.*机制类名/s)
-  assert.equal((html.match(/<input /g) || []).length,1)
+  assert.equal((html.match(/<input /g) || []).length,2)
+  assert.match(html,/界域 命名空间/)
+  assert.match(html,/Scripts\/Mechanisms\/Mechanism[A-Z0-9]+\.cs/)
   const expanded = render(h(BatchForm,{groups, form:{...request,scope:'included',instruction:'',classes:{}},
     preferences:{settings}, chosenIds:[],currentId:'c'}))
   assert.match(expanded,/含已加入依赖 · 2 项/)

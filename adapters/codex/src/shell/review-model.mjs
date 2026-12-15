@@ -391,6 +391,8 @@ function single(item,context){
   const done=array(ledger.processed).find(p=>p.batchId===(origin?.batchId||batch.id)&&(p.id===item.id||p.mergedIds?.includes(item.id)))
   const doc=workspace.docs.find(d=>d.id===docId)
   const model=batch.source==='model'
+  if(!done&&batch.source==='bridge'&&item.bridgeImported)
+    return {...row,status:'finished',reason:'另一端已确认此条目。',designId:item.id}
   if(done){
     const designId=done.designId||row.designId
     const pending=array(ledger.pending).find(p=>p.designId===designId)

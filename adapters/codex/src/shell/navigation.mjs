@@ -76,7 +76,7 @@ export function useNavigation(root,tab,changeTab){
 }
 // Remember the page a project was left on and restore it the next time the panel
 // opens or switches to that project. New projects start on the overview.
-const shellTabs=new Set([...SHELL_NAV_GROUPS.flatMap(group=>group.items.map(([kind])=>kind)),'knowledge','migration-guide','preview','console','more'])
+const shellTabs=new Set([...SHELL_NAV_GROUPS.flatMap(group=>group.items.map(([kind])=>kind)),'knowledge','migration-guide','preview','console','more','collaboration'])
 export function useStudioTab(api,state,tab,navigation){
  const opened=useRef(false),skipRestoredSave=useRef(false),seenRoot=useRef(state?.root)
  // state.lastTab comes with the state response, so the jump happens before paint.

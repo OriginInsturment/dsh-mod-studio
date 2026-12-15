@@ -22,7 +22,7 @@ const edit=(after,number=1,before='=> false;')=>({
 const merge='=> a || b;'
 const approve=({jobId,proposal})=>({jobId,digest:proposal.digest,confirm:true})
 
-async function setup(t,respond,{newMechanism=false,proposalCheckpoint}={}){
+async function setup(t,respond,{newMechanism=false,proposalCheckpoint,native,mechanismFields}={}){
   const f=await workflowFixture()
   t.after(()=>rm(f.home,{recursive:true,force:true,maxRetries:3}))
   const source=file=>path.join(f.project,file)
@@ -39,7 +39,7 @@ async function setup(t,respond,{newMechanism=false,proposalCheckpoint}={}){
     return respond(calls.length,args)
   }
   implementationRunner.desktop=true
-  const host=await createHost({...f.config,desktopTasks:{},implementationRunner,proposalCheckpoint},f.load)
+  const host=await createHost({...f.config,...(native?{setDataRoot:()=>{},implementationRunner:native}:{desktopTasks:{},implementationRunner}),proposalCheckpoint},f.load)
   await host.agent({action:'open',project:f.project})
   const dispatch=async(action,args)=>(await host.dispatch(action,{projectRoot:f.project,modId:'ExampleMod',...args})).body
   const success=result=>{
@@ -53,6 +53,7 @@ async function setup(t,respond,{newMechanism=false,proposalCheckpoint}={}){
     w.items.push({id,kind,name,docId:id,line:1,excerpt:doc.content,files})
   }
   add('m','mechanism','潮汐','结合时，两张素材都带有消耗，继承消耗。',newMechanism?[]:[tide])
+  if(mechanismFields)Object.assign(w.items[0],mechanismFields)
   add('c','cards','雾灯','打出时，获得【潮汐】。\n回合结束时，抽1张牌。',[lamp,hooks])
   success(await dispatch('project-design-save',{kind:'design',name:'workspace',value:w}))
   const {revision,workspaceRevision}=success(await dispatch('desktop-rules-read'))
@@ -485,5 +486,129 @@ test('取消后丢弃迟到的模型回执，并阻止下一阶段',windows,asyn
   assert.equal(after.status,'cancelled')
   assert.equal(after.proposal,undefined)
   assert.equal(f.calls.length,1)
+  await f.unchanged()
+})
+
+for(const executor of ['dsh','cli'])test('普通 DSH 使用 '+executor+' 执行单项和批量，核对后写盘、撤销，失败绝不换端',windows,async t=>{
+  const {implementationProvider}=await import('../../dsh-native/src/native-host.mjs')
+  const sent=[]
+  let fail=false
+  const run=channel=>async({settings,prompt,schema})=>{
+    sent.push(channel)
+    assert.equal(settings.model==='dsh-native',channel==='dsh')
+    assert.doesNotMatch(prompt,/creation_studio_ai_task/)
+    if(fail)throw Error('模拟执行端失败')
+    const {number,...single}=edit(merge)
+    return schema.properties.files?{files:[edit(merge)]}:single
+  }
+  const native=implementationProvider({native:{run:run('dsh')},login:async()=>{},verify:async()=>{},run:run('cli')})
+  const f=await setup(t,()=>assert.fail(),{native})
+  const choice={executor,settings:executor==='dsh'?{model:'dsh-native',effort:'medium'}:settings}
+  const single=async(action,data)=>f.dispatch('entry-impl-'+action,data)
+  const options={...choice,settings:{...choice.settings,instruction:''},target:{mode:'source',file:tide},instruction:'改变合并判定'}
+  const plan=await single('plan',options)
+  assert.ok(plan.ok,plan.error?.message)
+  assert.equal(plan.executor,executor)
+  const other=executor==='cli'?'dsh':'cli'
+  assert.equal((await single('plan',{...options,executor:other})).ok,false)
+  assert.equal((await single('start',{planId:plan.planId,confirm:false})).ok,false)
+  assert.equal((await single('start',{planId:plan.planId,confirm:true,executor:other})).ok,false)
+  assert.deepEqual(sent,[])
+  async function settle(planId){
+    const {jobId}=await single('start',{planId,confirm:true,executor})
+    for(let i=0;i<300;i++){
+      const job=await single('read',{jobId})
+      if(job.status!=='running')return job
+      await delay(50)
+    }
+    assert.fail('单文件建议超时')
+  }
+  const job=await settle(plan.planId)
+  assert.equal(job.status,'ready',JSON.stringify(job))
+  assert.deepEqual(sent,[executor])
+  await f.unchanged()
+  const written=await single('apply',{jobId:job.jobId,token:job.proposal.token,confirm:true})
+  assert.ok(written.undoId,written.error?.message)
+  assert.match(await readFile(f.source(tide),'utf8'),/a \|\| b/)
+  assert.ok((await single('undo',{undoId:written.undoId,confirm:true})).ok)
+  await f.unchanged()
+  const batch=await f.plan({...choice,selected:['m']})
+  assert.equal(batch.executor,executor)
+  assert.equal((await f.call('start',{planId:batch.planId,confirm:true,executor:other})).ok,false)
+  assert.deepEqual(sent,[executor])
+  const ready=await f.settle(await f.ok('start',{planId:batch.planId,executor,confirm:true}))
+  assert.equal(ready.status,'ready',ready.message)
+  const receipt=await f.ok('apply',approve(ready))
+  await f.ok('undo',{confirm:true,undoId:receipt.undoId})
+  await f.unchanged()
+  fail=true
+  assert.equal((await settle((await single('plan',options)).planId)).status,'error')
+  assert.deepEqual(sent,[executor,executor,executor])
+  await f.unchanged()
+})
+
+for(const batch of [false,true])test('普通 DSH 手选 CLI '+(batch?'批量':'单项')+' 写入在回包和确认写盘时重验配置',windows,async t=>{
+  const {implementationProvider}=await import('../../dsh-native/src/native-host.mjs')
+  let calls=0,changeBeforeReply=true
+  const native=implementationProvider({login:async()=>{},verify:async()=>{},run:async()=>{
+    calls++
+    if(changeBeforeReply)native.cliProfile=()=> 'changed'
+    const {number,...single}=edit(merge)
+    return batch?{files:[edit(merge)]}:single
+  }})
+  const original=native.cliProfile
+  const f=await setup(t,()=>assert.fail(),{native})
+  const executor='cli'
+  const request=batch?{executor,settings,selected:['m'],policy:'phase',repairLimit:0}:
+    {executor,settings:{...settings,instruction:''},target:{mode:'source',file:tide},instruction:'改变合并判定'}
+  const call=batch?f.call:(action,args)=>f.dispatch('entry-impl-'+action,args)
+  async function propose(){
+    const plan=await call('plan',request)
+    assert.ok(plan.planId,plan.error?.message)
+    const {jobId}=await call('start',{planId:plan.planId,executor,confirm:true})
+    for(let i=0;i<300;i++){
+      const job=await call('read',{jobId})
+      if(job.status!=='running')return job
+      await delay(50)
+    }
+    assert.fail('提案未及时返回')
+  }
+  const late=await propose()
+  assert.equal(late.status,'stale')
+  assert.equal(late.proposal,undefined)
+  assert.equal(late.retryDigest,undefined)
+  native.cliProfile=original
+  changeBeforeReply=false
+  const ready=await propose()
+  assert.equal(ready.status,'ready',ready.message)
+  native.cliProfile=()=>{throw Error('无法核实配置')}
+  const result=await call('apply',batch?approve(ready):{jobId:ready.jobId,token:ready.proposal.token,confirm:true})
+  assert.equal(result.ok,false)
+  assert.equal(result.error.code,'studio-codex/review-stale')
+  assert.equal((await call('read',{jobId:ready.jobId})).status,'stale')
+  assert.equal(calls,2)
+  await f.unchanged()
+})
+
+test('工程结构、单项和批量取回同一已核对机制的方法、事件、步骤与原文来源',windows,async t=>{
+  const mechanismFields={symbols:{methods:[{name:'Spend',parameters:'int cost',returnType:'bool'}],events:['Changed']},steps:['扣除费用']}
+  const f=await setup(t,()=>assert.fail('仅预览，不发送'),{newMechanism:true,mechanismFields})
+  const mechanism={id:'m',docId:'m',name:'潮汐',excerpt:'潮汐\n结合时，两张素材都带有消耗，继承消耗。',symbols:{methods:[{name:'Invented'}]}}
+  const target={className:'NewTide',namespace:'ExampleMod',directory:'Scripts/Mechanisms'}
+  const preview=await f.dispatch('mechanism-plan',{...target,mechanism})
+  assert.equal(preview.ok,true,preview.error?.message)
+  assert.match(preview.content,/public bool Spend\(int cost\)/)
+  assert.match(preview.content,/public event Action\? Changed;/)
+  assert.doesNotMatch(preview.content,/Invented|\/\/|TODO/)
+  assert.match(preview.warnings.join(' '),/潮汐 · 第 1 行.*扣除费用/)
+  const single=await f.dispatch('entry-impl-plan',{target:{...target,mode:'mechanism',mechanism},instruction:'实现扣费',settings:{...settings,instruction:''}})
+  assert.equal(single.ok,true,single.error?.message)
+  assert.equal(single.materials[0].text,preview.content)
+  assert.match(JSON.stringify(single.materials),/扣除费用/)
+  const batch=await f.plan({selected:['m'],classes:{m:target}})
+  assert.deepEqual(batch.blocked,[])
+  assert.equal(batch.stages[0].files[0].base,preview.content)
+  assert.match(JSON.stringify(batch.stages[0].materials),/扣除费用/)
+  assert.equal(f.calls.length,0)
   await f.unchanged()
 })

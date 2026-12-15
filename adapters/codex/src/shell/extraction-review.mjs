@@ -233,7 +233,7 @@ function batchOptions(session){
   const visible=page?[page,...session.batches]:session.batches
   const titles=new Map(session.w?.docs?.map(d=>[d.id,d.title]))
   return visible.map(b=>{
-    const kind=b===page?'单篇复核':b.historyOnly?'历史只读':b.source==='model'?'AI 识别':b.source==='local'?'本地识别':b.source==='ai'?'历史 AI':'历史解析'
+    const kind=b===page?'单篇复核':b.historyOnly?'历史只读':b.source==='bridge'?'AI 协作':b.source==='model'?'AI 识别':b.source==='local'?'本地识别':b.source==='ai'?'历史 AI':'历史解析'
     const ids=b.docIds||[]
     const title=ids.length?'《'+(titles.get(ids[0])||'未命名文档')+'》'+(ids.length>1?'等 '+ids.length+' 篇':''):''
     return [b.id,['第 '+b.seq+' 批',kind,title,b.count+' 项',stamp(b.createdAt)].filter(Boolean).join(' · ')]
@@ -407,7 +407,7 @@ function Detail({row,session,slot,onRefresh,onSource,ctx,refresh,withdraw}){
       picker('选择来源',row.sourceId,[['','请选择使用哪一条'],...row.sources.map(x=>[x.id,x.label])],
         id=>onRefresh(sourceSelection(slot,row,id)),session.loading)),
     relic&&h(RelicParts,{parts:relic.parts}),
-    ctx.desktopAI&&checked==='已核对'&&status!=='blocked'&&h(RuleEvidence,{doc:session.w.docs.find(d=>d.id===item.docId),item,onSource}),
+    checked==='已核对'&&status!=='blocked'&&h(RuleEvidence,{doc:session.w.docs.find(d=>d.id===item.docId),item,onSource}),
     checked==='已核对'&&row.related?.length>0&&h('details',{className:'rw-evidence',open:/状态$/.test(row.name)},
       h('summary',null,'跨段原文 · '+row.related.length+' 处'),
       ...row.related.map(({line,text})=>h('div',{key:line},
@@ -490,9 +490,10 @@ export function ExtractionReview({ctx,session,onSource,onApply,onRefresh}){
       setUndo({...plan,rows,select:select||blocked,checked:new Set(select?[]:rows.filter(r=>r.eligible).map(r=>r.id))})
     }catch(e){if(n===ticket.current)setUndo({batchId,error:e.message})}
   }
-  const withdraw=ctx.desktopAI?{open,busy:busy||!!session.recovery,buttons:batchId=>h(Fragment,null,
+  // Both hosts dispatch review-undo through the shared review ledger.
+  const withdraw={open,busy:busy||!!session.recovery,buttons:batchId=>h(Fragment,null,
     btn('批量撤回',()=>open(batchId,undefined,true),false,busy||session.recovery),
-    btn('全部撤回',()=>open(batchId),false,busy||session.recovery))}:null
+    btn('全部撤回',()=>open(batchId),false,busy||session.recovery))}
   if(undo){
     const {rows=[],checked=new Set(),batchId,select,token}=undo
     const eligible=rows.filter(r=>r.eligible)
@@ -524,6 +525,7 @@ export function ExtractionReview({ctx,session,onSource,onApply,onRefresh}){
     options.length>0&&picker('提取批次',session.active||options[0][0],options,batchId=>onRefresh({batchId}),busy),
     slot&&hint('来自 '+slot.batch.docIds.length+' 份文档'),space(),
     withdraw&&slot?.rows.some(r=>r.status==='finished'&&slot.destinations.get(r.id)?.importBatch===slot.batch.id)&&withdraw.buttons(slot.batch.id),
+    btn('AI 协作',()=>ctx.navigate('collaboration'),false,busy),
     btn('导入记录',()=>{session.log=true;refresh()}))
   if(!slot)return panel(controls,recover,box('er-blank er-panel',hint(session.loading?'正在核对提取结果…':'还没有可复核的结果。'),
     btn('去写文档',()=>onSource()),btn('刷新批次',()=>onRefresh(),true,busy)))

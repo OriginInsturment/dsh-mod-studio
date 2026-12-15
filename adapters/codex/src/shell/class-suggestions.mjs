@@ -9,7 +9,7 @@ const pools=['cardPool','relicPool','potionPool']
 const byPanel=new WeakMap()
 export function rememberPendingClass(ctx,id,working){
   const panel=ctx.reviewWarnings
-  if(!ctx.desktopAI||!panel)return
+  if(!(ctx.classSuggestions??ctx.desktopAI)||!panel)return
   if(!byPanel.has(panel))byPanel.set(panel,new Map())
   const key=JSON.stringify([ctx.state.root,ctx.tab,id])
   const className=working?.patch.className
@@ -43,7 +43,7 @@ function inventory(ctx,edits,buffers){
 }
 
 function classAllocator(ctx,buffers,edits=new Map()){
-  if(!ctx.desktopAI||!ctx.state.project||!ctx.drafts||
+  if(!(ctx.classSuggestions??ctx.desktopAI)||!ctx.state.project||!ctx.drafts||
      !Array.isArray(ctx.state.scan?.items)||ctx.edits?.loaded===false||ctx.isCurrentProject?.()===false)return
   const {uniqueClassName,derivedPools}=ctx.contentTools||{}
   const character=ctx.tab==='character'&&ctx.state.project.library!=='base'

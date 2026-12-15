@@ -111,7 +111,11 @@ export function createEntryAI({aiRunner=runAi,store,reviews,serial,verifyProject
         ...(job.settings?{settings:job.settings,beforeRelease:async()=>{
           if(!active(job))changed()
           await verify(job)
-        }}:{profile:job.profile}),prompt:scope.prompt,schema,signal:job.controller.signal}))
+        }}:{profile:job.profile,purpose:'analysis',beforeSend:()=>serial(async()=>{
+          if(!active(job))changed()
+          try{await verify(job)}catch{changed()}
+          if(!active(job))changed()
+        })}),prompt:scope.prompt,schema,signal:job.controller.signal}))
     })
     if(!response)return
     const raw=await response
@@ -153,8 +157,8 @@ export function createEntryAI({aiRunner=runAi,store,reviews,serial,verifyProject
       jobs.set(job.jobId,job)
       if(!p.report)setImmediate(()=>work(job).catch(error=>{
         if(!active(job))return
-        job.status='error'
-        job.message=error instanceof AiRunnerError?error.message:'分析未完成或报告格式无效，请重新核对后重试。'
+        job.status=error.status===409?'stale':'error'
+        job.message=error.status===409?'分析范围已失效，请重新核对并确认。':error instanceof AiRunnerError?error.message:'分析未完成或报告格式无效，请重新核对后重试。'
       }))
       return result(job)
     }

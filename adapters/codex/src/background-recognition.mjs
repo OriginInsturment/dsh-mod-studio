@@ -4,11 +4,12 @@ const runAi=typeof __STUDIO_DESKTOP_AI__!=='undefined'&&__STUDIO_DESKTOP_AI__?
   unavailableRunner:async args=>(await import('./ai-runner.mjs')).runAi(args)
 import {schema,groupSchema,deepSchema,deepGroupSchema,checkAnswers,noItems,modelSource,withEnglishHints} from './ai-document.mjs'
 import {withInsights} from './insight-protocol.mjs'
+import {partitioned,scheduledDocuments} from './recognition-batches.mjs'
 import {recognitionPrompt} from './recognition-stages.mjs'
 import {assertCurrent,workspace,selectedDesignDocs,designDigest} from './shell/design-model.mjs'
 import {hash,readWorkspace,withWorkspaceLock,stale} from './review-store.mjs'
 import {selection,recognitionIndex,latest,running,currentPageKey,savePage,auditOnly} from './recognition-cache.mjs'
-import {executeCli,cliStatus,cliScope,verifyCliSources,trackCli,cliBusy} from './cli-workflow.mjs'
+import {executeCli,cliStatus,cliScope,nativeRoute,verifyNativeRoute,verifyCliMemo,verifyCliSources,trackCli,cliBusy} from './cli-workflow.mjs'
 
 import {dispatchFor,scopeOf as jobScope,snapshot,controlTasks,runDispatch,advanceAutomatic,desktopProgress,stalledHandoff} from './recognition-dispatch.mjs'
 const changed='文档、工程或识别批次已变化，请检查后重新识别。'
@@ -42,7 +43,8 @@ async function defaultChat(args){
 function modeSnapshot(req){
   if(!req.settings)return {}
   const {model,effort,instructionHash}=req.settings
-  return {...(req.mode===undefined?{}:{mode:req.mode,stages:req.stages}),settings:{model,effort,instructionHash}}
+  return {...(req.parallel?{parallel:req.parallel,requestCount:req.requestCount,concurrency:req.concurrency,
+    ...(req.chatCount!==undefined?{chatCount:req.chatCount}:{})}:{}),...(req.mode===undefined?{}:{mode:req.mode,stages:req.stages}),settings:{model,effort,instructionHash,...(model==='dsh-native'?{nativeSelection:req.settings.nativeSelection??null}:{})}}
 }
 function project(req,active){
   if(!req)return {status:'idle'}
@@ -117,9 +119,10 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
     const info=project(req,req.cli||req.dispatch)
     active={root,modId:req.modId,controller:new AbortController(),info,scope:jobScope(req),enhanced:req.settings?.evidence===2,
       insights:req.settings?.insights===1,profile:req.settings?.profile,dispatch:req.dispatch,owner:req.cli?.owner??req.dispatch?.owner,recover,phases:new Map(),attached:new Set()}
+    if(recover&&req.dispatch&&req.parallel)Object.assign(info,snapshot(req,active))
     if(req.cli){
       const job=active,timer=watch(job),untrack=trackCli(req.cli.owner)
-      void executeCli({job,docs,settings,store,runner:settings.model==='dsh-native'?recognitionCli.native:recognitionCli,checkpoint,recordAnswer,finalize})
+      void executeCli({job,docs,settings,store,runner:settings.model==='dsh-native'?recognitionCli.native:recognitionCli,checkpoint,recordAnswer,finalize,deliver})
         .finally(()=>{untrack();clearInterval(timer);if(active===job)active=undefined})
     }else void work(active,docs,req.groups,settings)
     return structuredClone(info)
@@ -128,7 +131,7 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
     if(args.transport==='cli'){
       if(!recognitionCli?.run||!recognitionCli?.login)stale('此宿主尚未提供后台识别。')
       if(args.settings?.model==='dsh-native'&&!recognitionCli.native)stale('当前宿主不支持 DSH 会话。')
-      return {...args,cliAvailable:true,desktop:false}
+      return {...args,cliAvailable:true,desktop:false,nativeSelection:args.settings?.model==='dsh-native'?nativeRoute(recognitionCli.native):undefined}
     }
     if(recognitionCli&&(!managed||args.transport!=='chat'||args.desktop!==true||!args.mode||
        args.automatic!==undefined||args.combine===true||args.replaceBusy!==true))
@@ -150,12 +153,12 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
     if(plans.size>=100)plans.delete(plans.keys().next().value)
     const replacesCheckpoint=replacesCliCheckpoint(latest(ledger),options.modId)
     const priorChats=recognitionCli&&options.transport==='chat'&&summary.sendIds.length?
-      await desktopTasks.priorChats?.(current.root,options.modId,options.mode,ledger):undefined
+      await desktopTasks.priorChats?.(current.root,options.modId,options.mode,ledger,{...options,...summary}):undefined
     plans.set(planId,{signature,replacesCheckpoint,priorChats})
     return {planId,...summary,...(priorChats?{priorChats:structuredClone(priorChats)}:{}),...(options.mode===undefined?{}:modeSnapshot(options)),...(options.transport!=='cli'&&(receiptRunner||desktopTasks)?{textReceipt:args.textReceipt===true}:{}),
       ...(replacesCheckpoint?{replacesCheckpoint:true}:{}),
       ...(options.transport==='cli'?{cli:true}:desktopTasks?{desktop:true,
-        ...(recognitionCli?{panelOnly:true,automaticAvailable:false}:{automaticAvailable:canAutomate(options.mode)})}:{})}
+        ...(recognitionCli?{panelOnly:true,automaticAvailable:false}:{automaticAvailable:!options.parallel&&canAutomate(options.mode)})}:{})}
   }
   async function read(current,{jobId,planId}){
     const ledger=await unlocked(current.root)
@@ -238,8 +241,10 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
       await verifyProject(root,modId)
       const w=workspace(await readWorkspace(root))
       const docs=verifyCliSources(root,req,w)
+      if(req.settings.model==='dsh-native')verifyNativeRoute(recognitionCli.native,req.settings.nativeSelection,true)
       const memo=await store.checkpoint(root)
-      if(memo?.key!==cliScope(root,req)||typeof memo.instruction!=='string'||
+      if(req.parallel)verifyCliMemo(root,req,memo)
+      else if(memo?.key!==cliScope(root,req)||typeof memo.instruction!=='string'||
          (memo.instruction?hash(memo.instruction):'')!==req.settings.instructionHash)stale(changed)
       Object.assign(req.cli,{owner:randomUUID(),pid:process.pid,paused:false,resumable:false,draftCount:0})
       req.jobStatus='running'
@@ -352,7 +357,7 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
       req.dispatch.paused=true
         req.message=timeout?(req.panelOnly?'等待交接 2 分钟仍未收到材料请求，已暂停。请查看识别聊天，若已停止请点「停止等待」，勿重复发送。':
           '等待交接 2 分钟仍未收到任务聊天的材料请求，已暂停。若聊天只阅读了消息或建聊被拒，请停止等待。'):
-        '放行已停止。请核对聊天、项目设置和原稿是否变化。'
+        req.message||'放行已停止。请核对聊天、项目设置和原稿是否变化。'
       await store.save(job.root,ledger)
       job.controller.abort('recognition-detach')
       active=undefined
@@ -455,19 +460,26 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
   }
   // A confirmed selection may involve several background groups, but only
   // one separate TXT per document and one short receipt turn for all links.
-  async function deliver(job,docs,settings,signal){
+  async function deliver(job,docs,settings,signal,updateReceipt=checkpoint){
     const {root,modId,info}=job
     const current=(req,w)=>{
       if(!req.inputs.every(input=>matches(w,root,req,input)))stale(changed)
     }
-    const jobId=job.dispatch?.tasks.at(-1).jobId??info.jobId
+    const split=partitioned(info.parallel)&&info.transport==='chat'
+    const docId=docs[0]?.id
+    const localOnly=info.transport==='cli'||!info.sendIds.length||split&&!info.sendIds.includes(docId)
+    const finalRole=info.parallel==='category'?(info.mode==='quick'?'mechanics':'audit'):info.mode
+    const jobId=split?job.dispatch?.tasks.find(t=>t.docId===docId&&t.role===finalRole)?.jobId:
+      job.dispatch?.tasks.at(-1)?.jobId??info.jobId
     let selected=info.threadId,delivered=false
     try{
-      const pages=await checkpoint(job,(req,w,ledger)=>{
+      const pages=await updateReceipt(job,(req,w,ledger)=>{
         current(req,w)
         const {staged,valid}=recognitionIndex(ledger,modId,w)
-        req.currentTitles=[]
-        req.receipt={status:'sending'}
+        if(!split){
+          req.currentTitles=[]
+          req.receipt={status:'sending'}
+        }else req.receipt??={status:'pending',files:[]}
         return docs.map(doc=>{
           const ref=req.reuse.find(r=>r.docId===doc.id)
           const entry=(ref?valid:staged).get(doc.id)
@@ -480,8 +492,8 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
         })
       })
       if(!pages.some(page=>page.items.length||page.issues?.length||page.empty)){
-        if(desktopTasks)throw Error('本次没有可导出的识别结果。')
-        await checkpoint(job,req=>{delete req.receipt})
+        if(desktopTasks&&!localOnly)throw Error('本次没有可导出的识别结果。')
+        if(!split)await updateReceipt(job,req=>{delete req.receipt})
         return
       }
       signal.throwIfAborted()
@@ -489,25 +501,29 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
       for(const [index,page] of pages.entries()){
         signal.throwIfAborted()
         const label=(pages.length>1?(index+1)+' - ':'')+(page.title||'识别结果')
-        const file=await exportText(page,label,job.dispatch?hash([info.jobId,page.docId]):undefined)
+        const file=await exportText(page,label,(job.dispatch||localOnly)?hash([info.jobId,page.docId]):undefined)
         reports.push({...file,docId:page.docId})
       }
-      await checkpoint(job,(req,w)=>{
+      await updateReceipt(job,(req,w)=>{
         current(req,w)
-        req.receipt.files=reports.map(({docId,path,name})=>({docId,path,name}))
+        if(localOnly&&req.receipt.status!=='error')req.receipt.status='saved'
+        const entries=reports.map(({docId,path,name})=>({docId,path,name}))
+        req.receipt.files=split?[...req.receipt.files.filter(f=>!entries.some(e=>e.docId===f.docId)),...entries]
+          .sort((a,b)=>req.docIds.indexOf(a.docId)-req.docIds.indexOf(b.docId)):entries
       })
+      if(localOnly)return
       const link=reports.map(f=>f.link).join('\n\n')
       if(desktopTasks){
-        await checkpoint(job,async(req,w)=>{
+        await updateReceipt(job,async(req,w)=>{
           current(req,w)
           await desktopTasks.receipt({root,modId,jobId},{links:reports.map(f=>f.link),finalReply:link})
           delivered=true
-          req.receipt.status='saved'
+          if(req.receipt.status!=='error')req.receipt.status='saved'
         })
         return
       }
       await receiptRunner({root,modId,settings,signal,link,threadId:info.threadId,replaceBusy:info.replaceBusy,
-        beforeSend:()=>checkpoint(job,current),
+        beforeSend:()=>updateReceipt(job,current),
         onThread:async(id,replaced)=>{
           if(typeof id!=='string'||!id.trim()||id.length>512||replaced!==info.threadId||
              id===replaced||replaced&&!info.replaceBusy)throw new AiRunnerError(threadError)
@@ -516,7 +532,7 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
         onStarted:async id=>{
           if(!selected||id!==selected)throw new AiRunnerError(threadError)
           if(id===info.threadId)return
-          await checkpoint(job,(req,w,ledger)=>{
+          await updateReceipt(job,(req,w,ledger)=>{
             if(info.threadId)req.replacedThreads=[info.threadId]
             req.threadId=id
             req.threadKey=threadKey(root,req)
@@ -525,18 +541,18 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
           info.threadId=id
         }})
       if(!selected||info.threadId!==selected)throw new AiRunnerError(threadError)
-      await checkpoint(job,req=>{req.receipt.status='sent'})
+      await updateReceipt(job,req=>{req.receipt.status='sent'})
     }catch{
       signal.throwIfAborted()
-      if(desktopTasks&&!delivered){
+      if(!localOnly&&desktopTasks&&!delivered){
         try{
-          await checkpoint(job,()=>desktopTasks.receipt({root,modId,jobId},{
+          await updateReceipt(job,()=>desktopTasks.receipt({root,modId,jobId},{
             status:'failed',links:[],finalReply:'未能提供 TXT 链接，请返回创作台查看识别结果和错误提示。'}))
         }catch{
           // The desktop task may already be closed. Preserve the local error below.
         }
       }
-      await checkpoint(job,req=>{
+      await updateReceipt(job,req=>{
         req.receipt={...req.receipt,status:'error',message:req.receipt?.files?.length?
           'TXT 已保存在本机，聊天链接未确认。无需重新识别。':'未生成 TXT，请核对来源或本机存储。'}
       })
@@ -547,7 +563,8 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
     const timer=watch(job)
     const source=new Map(docs.map(d=>[d.id,d]))
     try{
-      for(const group of groups){
+      const split=partitioned(info.parallel)
+      await scheduledDocuments(groups,info.parallel,signal,async group=>{
         const valid=await checkpoint(job,(req,w)=>{
           const batch=[]
           for(const docId of group.docIds){
@@ -559,7 +576,7 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
           req.startedIds=[...new Set([...req.startedIds,...batch.map(d=>d.id)])]
           return batch
         })
-        if(!valid.length)continue
+        if(!valid.length)return
         signal.throwIfAborted()
         let answers
         try{
@@ -574,6 +591,12 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
           answers=checkAnswers(valid,reply,deep,job.enhanced)
         }catch(e){
           signal.throwIfAborted()
+          if(job.dispatch&&split){
+            await checkpoint(job,req=>{
+              req.message='《'+valid[0].title+'》识别不完整，请核对原聊天后继续。不会重新发送已交回的组。'
+            })
+            throw e
+          }
           if(job.dispatch&&info.mode==='team'){
             await checkpoint(job,async req=>{
               await controlTasks(desktopTasks,job.root,req,'cancel')
@@ -601,12 +624,18 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
             req.currentTitles=valid.slice(i+1).map(d=>d.title)
           })
         }
-      }
-      if(info.transport==='chat'&&!info.panelOnly&&(receiptRunner||desktopTasks))await deliver(job,docs,settings,signal)
+        if(split)await deliver(job,valid,settings,signal)
+      })
+      if(split){
+        const cached=docs.filter(d=>info.reuseIds.includes(d.id))
+        if(cached.length)await deliver(job,cached,settings,signal)
+      }else if(info.transport==='chat'&&(info.panelOnly?info.parallel||info.mode==='deep':(receiptRunner||desktopTasks)))await deliver(job,docs,settings,signal)
       await checkpoint(job,(req,w,ledger)=>finalize(ledger,req,w))
       info.status='complete'
     }catch{
-      if(active===job&&!signal.aborted){
+      if(active===job&&!signal.aborted&&job.dispatch&&partitioned(info.parallel)){
+        await stopWaiting(job).catch(()=>{})
+      }else if(active===job&&!signal.aborted){
         info.status='error'
         await checkpoint(job,req=>{
           Object.assign(req,{jobStatus:'error',message:changed,currentTitles:[]})
@@ -626,7 +655,7 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
     const {planId}=args
     const last=latest(ledger)
     const {docs,options,settings,summary,signature,inputs,reuse,groups}=await selection(current,args,w,ledger)
-    if(args.automatic!==undefined&&typeof args.automatic!=='boolean'||args.automatic&&!canAutomate(options.mode))
+    if(args.automatic!==undefined&&typeof args.automatic!=='boolean'||args.automatic&&(options.parallel||!canAutomate(options.mode)))
       stale('未能确认本机识别区绑定，请改用手动调度。')
     // The receipt may have been lost. Return the existing task without
     // consuming even a newly acquired lease or launching a second process.
@@ -634,8 +663,10 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
     if(running(last))throw Error('已有识别任务在进行，请勿重复发送。')
     const plan=plans.get(planId)
     if(plan?.signature!==signature)stale('待发送文档或缓存已变化，请重新核对并确认。')
-    if(args.newChat!==undefined&&(args.newChat!==true||!plan.priorChats))stale('聊天选择已变化，请重新确认。')
-    if(plan.priorChats&&!args.newChat&&hash([plan.priorChats])!==hash([await desktopTasks.priorChats(root,modId,options.mode,ledger)]))
+    if(args.newChat!==undefined&&(args.newChat!==true||!plan.priorChats||partitioned(options.parallel)))stale('聊天选择已变化，请重新确认。')
+    if(args.busyChatKeys!==undefined&&(!partitioned(options.parallel)||!Array.isArray(args.busyChatKeys)||
+       args.busyChatKeys.some(k=>typeof k!=='string'||!Object.hasOwn(plan.priorChats??{},k))))stale('原聊天选择无效，请重新核对。')
+    if(plan.priorChats&&!args.newChat&&hash([plan.priorChats])!==hash([await desktopTasks.priorChats(root,modId,options.mode,ledger,{...options,...summary})]))
       stale('原识别聊天已变化，请重新核对。')
     if(plan.replacesCheckpoint!==replacesCliCheckpoint(last,modId))stale('原识别断点状态已变化，请重新核对后确认。')
     if(args.automatic&&groups.length){
@@ -663,14 +694,25 @@ export function backgroundRecognition({store,unlocked,serial,verifyProject,aiRun
     }else if(managed&&req.mode&&groups.length){
       if(args.automatic)req.automatic=true
       req.dispatch=dispatchFor(req)
-      if(plan.priorChats&&!args.newChat)req.dispatch.priorChats=plan.priorChats
+      if(plan.priorChats&&!args.newChat){
+        const reused=Object.entries(plan.priorChats).filter(([k])=>!args.busyChatKeys?.includes(k))
+        if(reused.length)req.dispatch.priorChats=Object.fromEntries(reused)
+      }
       if(req.automatic)dispatchPrompt=desktopTasks.automaticPrompt({tasks:req.dispatch.tasks,
         mode:req.mode,modId,settings:{model:settings.model,effort:settings.effort},deadline:req.dispatch.deadline})
       await store.remember(root,{key:hash([root,jobScope(req)]),instruction:settings.instruction||''})
     }
     update(req)
     ledger.requests.push(req)
-    if(!groups.length)await finalize(ledger,req,w)
+    if(!groups.length){
+      // A cache-only request already owns the store lock. Reuse the verified
+      // pages locally, without starting a worker or posting to a chat.
+      if((req.parallel||req.mode==='deep')&&(req.cli||req.panelOnly)){
+        const job={root,modId,info:project(req)}
+        await deliver(job,docs,settings,new AbortController().signal,(_,op)=>op(req,w,ledger))
+      }
+      await finalize(ledger,req,w)
+    }
     await store.save(root,ledger)
     if(!groups.length)return project(req)
     const result=begin(root,req,docs,settings)

@@ -73,7 +73,7 @@ export function RecognitionTransport({dsh=false,transport,onTransport,disabled,u
     transport==='cli'&&usage&&h(CliUsage,{usage}))
 }
 
-export function CompactControls({settings,onSettings,mode='deep',onMode,start,cancel,busy=false,frozen=false,disabled=false,confirming=false,chat=false,catalog,pause,togglePause,progress,usage}){
+export function CompactControls({settings,onSettings,mode='deep',onMode,parallel='off',onParallel,docCount=0,start,cancel,busy=false,frozen=false,disabled=false,confirming=false,chat=false,catalog,pause,togglePause,progress,usage}){
   const {model,effort,instruction}=settings
   const held=pause?.paused||pause?.recoverable
   const cli=pause?.transport==='cli'
@@ -102,8 +102,15 @@ export function CompactControls({settings,onSettings,mode='deep',onMode,start,ca
     catalog?.desktop&&dropdown('识别模式',mode,[
       {id:'quick',label:'快速识别'},
       {id:'deep',label:'深度识别'},
-      {id:'team',label:'多 AI 分工'}
+      ...(mode==='team'?[{id:'team',label:'多 AI 分工'}]:[])
     ].map(choice),onMode),
+    catalog?.desktop&&mode!=='team'&&h('label',{className:'dd-parallel-check'},
+      h('input',{type:'checkbox',checked:parallel!=='off',disabled:busy||frozen||!onParallel,
+        onChange:e=>onParallel(e.target.checked?'category':'off')}),'并行识别'),
+    catalog?.desktop&&mode!=='team'&&parallel!=='off'&&dropdown('并行方式',parallel,[
+      {id:'category',label:'按类别'},{id:'document',label:'按文档',disabled:docCount<2}
+    ].map(choice),onParallel),
+    catalog?.desktop&&parallel!=='off'&&docCount<2&&!busy&&h('small',null,'按文档并行至少选择两篇设计稿。'),
     h('label',null,h('span',null,'本次识别要求',h('span',{className:'dd-compact-optional'},'选填')),
       h('textarea',{'aria-label':'本次识别要求',value:instruction,disabled:busy||frozen,spellCheck:false,maxLength:4000,
         placeholder:busy||cli&&pause.resumable?(pause?.settings?.instructionHash?'沿用原任务的识别要求，本窗口不显示原文。':''):'例如：只识别卡牌，升级效果并入原卡。',
@@ -117,5 +124,5 @@ export function CompactControls({settings,onSettings,mode='deep',onMode,start,ca
         pause.recoverable?(cli?'从断点继续':'确认接续'):held?'继续识别':'暂停'),
       busy?h('button',{type:'button',onClick:()=>cancel()},chat?'停止等待':'取消'):
         h('button',{type:'button',className:'dd-compact-start',
-          disabled:disabled||!checkCache&&(!!issue||!efforts.some(e=>e.id===effort&&!e.disabled)),onClick:()=>start()},checkCache?'核对缓存':'开始识别')))
+          disabled:disabled||parallel==='document'&&docCount<2||!checkCache&&(!!issue||!efforts.some(e=>e.id===effort&&!e.disabled)),onClick:()=>start()},checkCache?'核对缓存':'开始识别')))
 }

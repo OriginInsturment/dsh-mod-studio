@@ -1,0 +1,37 @@
+.collab,.collab-menu { overflow-wrap:anywhere; color:var(--tx,inherit); font-size:14px; line-height:1.55 }
+.collab-menu {
+  position:fixed; z-index:1200; display:grid; gap:4px; width:166px; box-sizing:border-box;
+  padding:8px; background:var(--panel,Canvas); border:1px solid var(--line,#8886);
+  border-radius:10px; box-shadow:0 8px 26px #0004;
+}
+.collab-menu p { font-size:11px; margin:0 }
+.ct-tile.collab-pick[aria-pressed=true] { outline:3px solid var(--ac2); outline-offset:2px }
+.collab .wrap,.collab-list,.collab-cards,.collab fieldset { display:grid; gap:12px; min-width:0 }
+.collab fieldset { border:0; margin:8px 0; padding:0 }
+.collab .wrap>section,.collab-list article,.collab-cards section {
+  padding:12px 16px; background:var(--panel); border:1px solid var(--line); border-radius:12px;
+}
+.collab-list article,.collab-row,.collab label { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap }
+.collab-list article { justify-content:space-between; background:var(--bg) }
+.collab-list article>div:first-child { flex:1 1 320px; min-width:0 }
+.collab-list article[data-highlight=true] { border-color:var(--ac2) }
+.collab .collab-row { margin-block:6px }
+.collab :is(h3,h4,p) { margin:6px 0 }
+.collab small,.collab code,.collab-endpoint { color:var(--mu); font-size:12px }
+.collab [role=alert],.collab [data-status]:is([data-status=blocked],[data-status=unknown],[data-status=failed]) { color:var(--warn) }
+.collab [data-status],.collab-endpoint[data-online=true],.collab [role=status] { color:var(--ac2) }
+.collab [data-status] { font-size:13px }
+.collab summary,.collab label:has(input[type=checkbox]) { cursor:pointer }
+.collab details label { margin-block:6px }
+.collab-cards { overflow:auto; max-height:36dvh; padding:2px }
+.collab :is(input[type=text],textarea,select),.collab pre {
+  min-width:0; max-width:100%; box-sizing:border-box; padding:7px 10px; font:inherit;
+  background:var(--bg); color:var(--tx); border:1px solid var(--line,#8886); border-radius:8px;
+}
+.collab input[type=text] { flex:1 1 230px }
+.collab textarea { width:100%; resize:vertical }
+.collab pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:32dvh; overflow:auto; font-size:13px }
+.collab button:disabled { opacity:.55; cursor:default }
+.collab .collab-options { max-height:36dvh; overflow:auto; padding-inline:4px }
+.collab .collab-evidence { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:6px }
+.collab .collab-evidence pre { margin:4px 0 10px; max-height:16dvh }

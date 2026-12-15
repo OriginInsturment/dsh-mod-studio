@@ -8,7 +8,7 @@
 import path from 'node:path'
 import os from 'node:os'
 import { mkdir } from 'node:fs/promises'
-import { recognitionProviders, cliModels, cliUsage, createHost, READ_ACTIONS, WRITE_ACTIONS as COMMON_WRITES } from './host.js'
+import { implementationProvider, feedbackProvider, recognitionProviders, cliModels, cliUsage, createHost, READ_ACTIONS, WRITE_ACTIONS as COMMON_WRITES } from './host.js'
 import { setStudioDataRoot } from './data-root.mjs'
 
 import z from '@deepseek-ai/schemastery'
@@ -144,7 +144,10 @@ export function apply(ctx, config = {}) {
   async function start() {
     const { workspace, data, excludedRoots } = resolvePaths(config)
     await mkdir(workspace, { recursive: true })
-    return createHost({ workspace, data, excludedRoots, recognitionCli: recognitionProviders(ctx), setDataRoot: setStudioDataRoot }, () => import('./vendor/index.js'))
+    const recognitionCli = recognitionProviders(ctx)
+    return createHost({ workspace, data, excludedRoots, recognitionCli,
+      implementationRunner: implementationProvider(recognitionCli), feedbackRunner: feedbackProvider(recognitionCli),
+      setDataRoot: setStudioDataRoot }, () => import('./vendor/index.js'))
   }
   const studio = () => (ready ??= start().catch(error => { ready = null; throw error }))
 

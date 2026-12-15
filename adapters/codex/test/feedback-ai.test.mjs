@@ -8,14 +8,14 @@ const settings={model:'gpt-6.2-sol',effort:'low'}
 const image={name:'shot.png',data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}
 const raw={facts:[{source:'m1',quote:'重复',text:'报告重复结算'}],hypotheses:['可能有两次回调'],suggestions:['检查回调注册']}
 const options={id:'i',revision:'r',settings,includeFile:false,includeRule:false,log:'',attachmentIndices:[]}
-const fixture=(desktop=true)=>{
+const fixture=(desktop=true,transport)=>{
   const state={revision:'r',source:'class Example {}',ruleText:'每回合一次',
     issue:{id:'i',title:'重复结算',steps:'打出一张牌',actual:'触发两次',expected:'触发一次',related:'牌组',file:'Cards/Example.cs',
       designId:'card',log:'未批准原始日志',attachments:[image,{name:'demo.log',text:'附件正文'}],history:['未批准历史内容']}}
   const pending=[],saved=[]
   let held=false
   const runner=Object.assign(args=>new Promise(resolve=>pending.push({...args,resolve})),{desktop})
-  const service=createFeedbackAI({runner,serial:fn=>fn(),locked:async(identity,fn)=>{
+  const service=createFeedbackAI({runner:transport?transport(runner):runner,serial:fn=>fn(),locked:async(identity,fn)=>{
     assert.ok(!held);held=true
     try{return await fn()}finally{held=false}
   },load:async(identity,id)=>{assert.ok(held);assert.equal(id,'i');return structuredClone(state)},
@@ -143,4 +143,38 @@ test('拒绝伪造来源、未核准引文、空摘录与不符合结构的报�
     assert.equal((await call('read',{jobId})).status,'error')
     assert.equal(saved.length,0)
   }
+})
+
+test('普通 DSH 反馈分析使用本机 CLI，仅携带确认材料和截图，回执保存同一修订',async()=>{
+  const {feedbackProvider}=await import('../../dsh-native/src/native-host.mjs')
+  const f=fixture(false,run=>feedbackProvider({run,login:async()=>{},verify:async()=>{}}))
+  const preview=await f.plan({attachmentIndices:[0]})
+  assert.equal(preview.executor,'cli')
+  assert.deepEqual(preview.images,[image])
+  assert.equal(f.pending.length,0)
+  const {jobId}=await f.call('start',{confirm:true,planId:preview.planId})
+  await tick()
+  const [op]=f.pending
+  assert.deepEqual(op.images,[image])
+  assert.deepEqual(op.settings,{...settings,instruction:''})
+  assert.doesNotMatch(op.prompt,/未批准|附件正文|iVBOR/)
+  op.resolve(raw)
+  await tick()
+  assert.equal((await f.call('read',{jobId})).status,'ready')
+  assert.equal(f.saved.length,1)
+})
+
+test('反馈 CLI 已核对的配置在回包前变化时不保存分析',async()=>{
+  const {feedbackProvider}=await import('../../dsh-native/src/native-host.mjs')
+  let runner
+  const f=fixture(false,run=>(runner=feedbackProvider({run,login:async()=>{},verify:async()=>{}})))
+  const {jobId}=await f.start()
+  assert.equal(f.pending.length,1)
+  runner.cliProfile=()=> 'changed'
+  f.pending[0].resolve(raw)
+  await tick()
+  const job=await f.call('read',{jobId})
+  assert.equal(job.status,'stale')
+  assert.equal(job.report,undefined)
+  assert.equal(f.saved.length,0)
 })

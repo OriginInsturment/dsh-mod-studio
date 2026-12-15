@@ -1,3 +1,4 @@
+import {implementationPathIndex,resolveImplementationPath} from '../../../design.js'
 import {readWorkspace,stale,hash} from './review-store.mjs'
 import {sourceRange,sourceStatus,workspace} from './shell/design-model.mjs'
 import {checkedPath,fingerprint,optionalText,ownership,readExact} from './entry-transaction.mjs'
@@ -10,7 +11,7 @@ const clean=s=>typeof s==='string'?s.replaceAll('\\','/'):''
 const list=v=>Array.isArray(v)?v:[]
 const blocked=()=>{throw Error('未找到唯一的当前工程定义，无法确定写入位置。请重新扫描或核对关联。')}
 export function identity(ref){
-  if(!ref||!(Object.hasOwn(sources,ref.kind)||termKinds.includes(ref.kind)||otherKinds.includes(ref.kind)))blocked()
+  if(!ref||!(ref.kind==='file'||Object.hasOwn(sources,ref.kind)||termKinds.includes(ref.kind)||otherKinds.includes(ref.kind)))blocked()
   return hash([ref.kind,ref.subtype,ref.uid,ref.docId,ref.designId,ref.namespace,ref.className,ref.key,clean(ref.file)])
 }
 export function findDesign(w,ref){
@@ -40,9 +41,15 @@ const termsOf=(current,ref)=>list(current.project.keywordLibrary?.[ref.kind]).fi
 export async function implementation(current,ref,reads,{analysis=false}={}){
   identity(ref)
   const {root,project,scan}=current,kind=ref.kind
-  const file=clean(ref.file)
+  const paths=ref.file?implementationPathIndex((await reads.fileList()).files):new Map()
+  const file=ref.file?resolveImplementationPath(paths,ref.file):''
+  if(ref.file&&!file)blocked()
   const entries=list(scan?.items)
   let name=ref.className,term,namespace=ref.namespace
+  if(kind==='file'){
+    if(!analysis||!file||!/\.(cs|gd)$/i.test(file)||ref.designId||ref.docId)blocked()
+    return {kind,file}
+  }
   if(termKinds.includes(kind)){
     const match=termsOf(current,ref)
     if(match.length!==1)blocked()
@@ -55,13 +62,12 @@ export async function implementation(current,ref,reads,{analysis=false}={}){
   if(file){
     if(!/\.(cs|gd)$/i.test(file)||!analysis&&!/\.cs$/i.test(file))blocked()
     if(!file.startsWith('Scripts/')&&!otherKinds.includes(kind))blocked()
-    if(!((await reads.fileList()).files.some(x=>x.path===file)))blocked()
   }
   if(otherKinds.includes(kind)){
     if(ref.designId){
       const {item,w}=await designBinding(root,ref)
-      if(!list(item.files).includes(file))blocked()
-      if(!analysis&&kind==='mechanism'&&w.items.some(x=>x.id!==item.id&&x.kind==='mechanism'&&list(x.files).includes(file)))
+      if(!list(item.files).some(f=>resolveImplementationPath(paths,f)===file))blocked()
+      if(!analysis&&kind==='mechanism'&&w.items.some(x=>x.id!==item.id&&x.kind==='mechanism'&&list(x.files).some(f=>resolveImplementationPath(paths,f)===file)))
         throw Error('此实现被多个机制共用，无法独立修改参数。')
       if(item.className&&name&&item.className!==name)blocked()
       name=item.className||name

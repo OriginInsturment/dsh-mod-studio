@@ -52,7 +52,7 @@ export async function run({frame,page,fixture,nav,shot,output}){
     assert.equal(popup,false)
     assert.deepEqual(await page.evaluate(()=>[window.messages??0,window.testLinks?.length??0]),[0,links])
     assert.equal(calls('review-ai-resume').length,0)
-    assert.doesNotMatch(await rail.innerText(),/TXT|自动调度|调度草稿|实验|下载|本地路径/i)
+    assert.doesNotMatch(await rail.innerText(),/自动调度|调度草稿|实验|下载|本地路径/i)
   }
 
   await nav('design')
@@ -157,8 +157,8 @@ export async function run({frame,page,fixture,nav,shot,output}){
     result=await task({...nextRead,operation:'complete',stage,output:content})
     assert.equal(result.status,stage==='audit'?'accepted':'continue')
   }
-  assert.equal(result.finalReply,'已交回创作台，请查看复核结果。')
-  assert.equal(result.links,undefined)
+  assert.equal(result.links.length,docs.length)
+  assert.equal(result.finalReply,result.links.join('\n\n'))
   await button('查看复核结果').waitFor()
   await checkManual(1)
   assert.equal(calls('desktop-ai-opened').length,1)
@@ -167,6 +167,8 @@ export async function run({frame,page,fixture,nav,shot,output}){
   assert.equal(job.status,'ready')
   assert.equal(job.panelOnly,true)
   assert.equal(job.count,3)
+  assert.equal(job.receipt.files.length,docs.length)
+  for(const file of job.receipt.files)assert.ok((await readFile(file.path,'utf8')).includes(docs.find(d=>d.id===file.docId).title))
   await shot('05-ready')
   await button('查看复核结果').click()
   await frame.locator('fieldset.er:enabled').waitFor()
@@ -240,7 +242,7 @@ export async function run({frame,page,fixture,nav,shot,output}){
   assert.equal(calls('desktop-ai-release').length,2)
   assert.equal((await f.call('review-ai-read',{modId})).status,'ready')
   await checkManual(2)
-  assert.deepEqual((await readdir(path.dirname(f.root),{recursive:true})).filter(name=>/\.txt$/i.test(name)),[])
+  assert.equal((await readdir(f.data,{recursive:true})).filter(name=>/\.txt$/i.test(name)).length,docs.length*2)
   const stages=(await readFile(path.join(f.data,'cli-stages.log'),'utf8')).trim().split('\n')
   assert.deepEqual(stages,['login','exhausted'])
   await writeFile(path.join(output,'trace.json'),JSON.stringify({cli:stages,starts:calls('review-ai-start').length,

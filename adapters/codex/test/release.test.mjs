@@ -78,8 +78,9 @@ test('release records and version changes validate identity, revision and paths'
   current.project.modJsonFile='../outside.json'
   await assert.rejects(call('release-version',{confirm:true,revision:result.revision,version:'0.3.0'}))
 })
-test('正式登记锁定实际文件内容，拒绝伪造通过、调试残留与过期清单，草稿不受限',async t=>{
+for(const nativeDsh of [false,true])test((nativeDsh?'DSH':'Codex')+' 正式登记锁定实际文件内容，拒绝伪造通过、调试残留与过期清单，草稿不受限',async t=>{
   const {root,call,current}=await fixture(t)
+  current.nativeDsh=nativeDsh
   const {revision}=await call('release-status')
   const folder='dist',entry={version:'0.1.0',status:'已发布'}
   const args={revision,confirm:true,folder}

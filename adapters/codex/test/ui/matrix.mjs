@@ -23,7 +23,7 @@ export function referenceCases(){
   group('list',tab,label,'design',ids.map((id,i)=>[id,i===0?'具体条目':id.startsWith('m')&&i<3?'规则 '+id:'另一条目 '+id,id,i===0?'list-'+tab:id==='m1'?'list-rule':'self','design']),label)
  }
  group('doc','doc','设计文档','design',[['writing','写作','doc',null,'design'],['review','提取复核','rev',null,'design'],['empty','空文档','~doc',null,'empty'],['concept','概念','~doc',null,'empty']])
- group('code','code','代码结构','design',[['files','机制与代码','code','self','design'],['flow','流程图','flow',null,'design'],['unclassified','未归类','~code',null,'code'],['empty','空流程图','~flow','flow-empty','empty']])
+ group('code','code','代码结构','design',[['files','工程结构','code','self','design'],['flow','流程图','flow',null,'design'],['unclassified','未归类','~code',null,'code'],['empty','空流程图','~flow','flow-empty','empty']])
  group('kw','kw','词条','design',[['keywords','关键词','kw','self','design'],['protected','引用保护','~kw'],['tips','提示','tp'],['values','动态数值','dv']])
  group('verify','verify','验证','workflows',[['fail','编译失败','no'],['idle','未编译','idle'],['running','编译中','run'],['pass','编译通过','ok'],['cancelled','已取消','~idle']])
  group('ai','ai','AI 分析','workflows',[['form','新问题','new'],['result','分析结果','res'],['logs','操作记录','~new']])

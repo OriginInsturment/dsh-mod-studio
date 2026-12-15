@@ -53,7 +53,7 @@ async function nativeClient(shared, version) {
     alias: { '@modelcontextprotocol/ext-apps': path.join(here, 'src', 'shim.mjs') },
     plugins: [shared.panelForVersion(version)],
     bundle: true, write: false, platform: 'browser', format: 'iife', target: 'es2022', minify: true, charset: 'utf8',
-    define: { __STUDIO_DSH_RECOGNITION__:'true', __STUDIO_CLI_RECOGNITION__:'true', 'process.env.NODE_ENV': '"production"' },
+    define: { __STUDIO_DSH_RECOGNITION__:'true', __STUDIO_IMPLEMENTATION__:'true', __STUDIO_CLI_RECOGNITION__:'true', 'process.env.NODE_ENV': '"production"' },
   })
   const bundle = ui.outputFiles[0].text
   if (!bundle.includes('v' + version) || bundle.includes('codex-t')) throw Error('Unexpected native panel version.')

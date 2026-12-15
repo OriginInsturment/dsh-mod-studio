@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto'
+import {matchesCliProfile} from './cli-profile.mjs'
 import {hash,stale,withWorkspaceLock} from './review-store.mjs'
 import {AiRunnerError} from './ai-contract.mjs'
-import {normalizeOptions,normalizeDesktopSettings} from './shell/recognition-options.mjs'
+import {normalizeOptions,normalizeDesktopSettings,normalizeCliSettings} from './shell/recognition-options.mjs'
 import {codeDiff,implementationSchema,proposeChanges} from './implementation-diff.mjs'
 import {captureImplementation,implementationShape} from './implementation-scope.mjs'
 import {implementationFiles} from './implementation-files.mjs'
@@ -67,21 +68,37 @@ export function createImplementation({local,runner,serial,verify,inspect,project
   async function capture(p){
     const {current,...tools}=await inspect(p)
     const snap=await captureImplementation(current,{...p,desktop:runner.desktop===true},tools)
-    if(p.stamp&&p.stamp!==snap.stamp)changed()
+    if(!matchesCliProfile(p,runner)||p.stamp&&p.stamp!==snap.stamp)changed()
     return snap
   }
+  function route({executor,settings},batch=false){
+    if(!runner.nativeDsh){
+      if(executor!==undefined)throw Error('此宿主未接入所选执行方。')
+      if(batch)return {settings:normalizeDesktopSettings(settings)}
+      const options=normalizeOptions(settings)
+      if(runner.desktop)normalizeDesktopSettings(options)
+      return {settings:options}
+    }
+    if(!settings||Object.keys(settings).some(k=>!['model','effort','instruction'].includes(k))||
+       Object.hasOwn(settings,'instruction')&&settings.instruction!=='')throw Error('请核对本次模型设置。')
+    const choice=normalizeCliSettings(settings)
+    if(!['dsh','cli'].includes(executor)||(executor==='dsh')!==(choice.model==='dsh-native'))
+      throw Error('请核对 AI 写入执行方及模型，未发送。')
+    runner.check?.(executor)
+    return {executor,settings:choice,...(executor==='cli'?{profile:runner.cliProfile()}:{nativeSelection:runner.nativeSelection?.()??null})}
+  }
   async function plan(identity,args){
-    const settings=normalizeOptions(args.settings)
-    if(runner.desktop)normalizeDesktopSettings(settings)
+    const channel=route(args)
+    const {settings}=channel
     if(settings.instruction||typeof args.instruction!=='string'||args.instruction.length>4000||
        !args.instruction.isWellFormed()||args.instruction.includes('\0'))throw Error('请核对本次要求，最多 4000 字。')
-    const p={...identity,settings,instruction:args.instruction.trim(),target:structuredClone(args.target)}
+    const p={...identity,...channel,instruction:args.instruction.trim(),target:structuredClone(args.target)}
     if(JSON.stringify(p.target??null).length>60000)throw Error('选择范围过大，请缩小后再核对。')
     const snap=await capture(p)
     const shape=await implementationShape(snap.base)
     const planId=randomUUID()
     remember(plans,planId,{...p,shape,stamp:snap.stamp,expires:expiry()})
-    return {planId,file:snap.file,materials:snap.materials,model:settings.model,effort:settings.effort,creating:snap.before===null}
+    return {planId,executor:p.executor,nativeSelection:p.nativeSelection,file:snap.file,materials:snap.materials,model:settings.model,effort:settings.effort,creating:snap.before===null}
   }
   async function work(job,prompt){
     let selected=job.threadId
@@ -113,22 +130,24 @@ export function createImplementation({local,runner,serial,verify,inspect,project
     }))
     try{
       ensureActive(job)
-      const raw=await runner({root:job.root,modId:job.modId,jobId:job.jobId,threadId:job.threadId,replaceBusy:true,
+      const raw=await runner({executor:job.executor,nativeSelection:job.nativeSelection,profile:job.profile,root:job.root,modId:job.modId,jobId:job.jobId,threadId:job.threadId,replaceBusy:true,
         settings:job.settings,signal:job.controller.signal,prompt,schema:implementationSchema,
-        ...(!runner.desktop?{onThread,onStarted}:{beforeRelease,deadline:job.expires}),beforeSend})
+        ...(!runner.desktop&&!runner.nativeDsh?{onThread,onStarted}:{beforeRelease,deadline:job.expires}),beforeSend})
       await serial(()=>locked(job,async()=>{
         ensureActive(job)
-        if(!runner.desktop&&(!job.started||job.threadId!==selected))changed()
+        if(!runner.desktop&&!runner.nativeDsh&&(!job.started||job.threadId!==selected))changed()
+        job.started=true
         await lease(job)
         const {file,base,before,ownedHash}=await capture(job)
         const proposal=proposeChanges(base,raw)
         if(proposal.after===before)throw Error('建议和磁盘内容相同，无需写入。')
-        const shape=await implementationShape(proposal.after)
+        const shape=await implementationShape(proposal.after,base)
         if(shape.structure===job.shape.structure)throw Error('建议只涉及普通数值或排版，请使用本地编辑，不通过 AI 写入。')
         if(ownedHash===fingerprint(proposal.after))throw Error('该建议会把手写文件还原为生成基线，请在本地核对，不通过 AI 覆盖。')
         if(shape.identity!==job.shape.identity)
           throw Error('AI 建议改变了类型声明、基类或命名空间，已拦截，请缩小范围。')
         ensureActive(job)
+        if(!matchesCliProfile(job,runner))changed()
         job.proposal={...proposal,file,creating:before===null,token:randomUUID(),
           before:before??'',diff:codeDiff(before??'',proposal.after)}
         job.expires=expiry()
@@ -138,7 +157,7 @@ export function createImplementation({local,runner,serial,verify,inspect,project
       if(job.status==='running'){
         job.status=error.status===409?'stale':'error'
         job.message=error instanceof AiRunnerError||error.status===409||job.started&&!error.code?
-          error.message:'无法完成 AI 辅助写入，请检查工程和实现聊天。'
+          error.message:'无法完成 AI 写入，请检查工程和所选执行方。'
       }
     }finally{
       await serial(()=>release(job)).catch(()=>{}) // bounded lease on a lost workspace
@@ -147,7 +166,7 @@ export function createImplementation({local,runner,serial,verify,inspect,project
   async function start(identity,args){
     const p=plans.get(args.planId)
     check(p,identity)
-    if(args.confirm!==true)throw Error('请先核对材料并确认发送。')
+    if(p.executor!==args.executor||args.confirm!==true)throw Error('请先核对材料并确认发送。')
     plans.delete(args.planId)
     const job={...p,jobId:randomUUID(),status:'running',controller:new AbortController(),expires:Date.now()+20*60_000}
     const prompt=await locked(job,async()=>{
@@ -162,12 +181,17 @@ export function createImplementation({local,runner,serial,verify,inspect,project
     setImmediate(()=>void work(job,prompt))
     return result(job)
   }
-  const batch=createBatchImplementation({local,runner,serial,inspect,locked,ledger,lease,release,remember,check,verify,checkpoint,refresh,feedback})
+  const batch=createBatchImplementation({local,runner,route,serial,inspect,locked,ledger,lease,release,remember,check,verify,checkpoint,refresh,feedback})
   async function run(current,args){
     const {action,jobId,token,undoId}=args
     const identity={root:current.root,modId:current.project.modId}
     if(action.startsWith('entry-impl-batch-'))return batch.run(identity,args)
-    if(!runner)throw Error('此宿主未接入 AI 辅助写入。')
+    if(!runner)throw Error('此宿主未接入 AI 写入。')
+    if(action==='entry-impl-capability'&&runner.nativeDsh){
+      if(!['dsh','cli'].includes(args.executor))throw Error('请先选择执行方。')
+      runner.check?.(args.executor)
+      return {executor:args.executor}
+    }
     if(action==='entry-impl-plan')return plan(identity,args)
     if(action==='entry-impl-start')return start(identity,args)
     if(action==='entry-impl-undo'){

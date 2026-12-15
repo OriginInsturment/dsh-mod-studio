@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto'
+import {matchesCliProfile} from './cli-profile.mjs'
 import {safe} from './entry-materials.mjs'
 import {hash,stale} from './review-store.mjs'
-import {normalizeDesktopSettings} from './shell/recognition-options.mjs'
+import {normalizeDesktopSettings,normalizeCliSettings} from './shell/recognition-options.mjs'
 
 const changed=()=>stale('反馈、修订或材料已变化，请重新核对。')
 const invalid=()=>{throw Error('反馈分析材料或报告格式无效。')}
@@ -21,14 +22,15 @@ function field(value,max=90000){
   return safe(value)
 }
 
-function selection(args){
+function selection(args,cli){
   const {id,revision,settings,includeRule=false,includeFile=false,log='',attachmentIndices=[]}=args
   allowed(settings,['model','effort'])
   if(!present(id)||!present(revision)||!present(settings.model)||!present(settings.effort)||
     typeof includeRule!=='boolean'||typeof includeFile!=='boolean'||typeof log!=='string'||log.length>32000||
     !Array.isArray(attachmentIndices)||attachmentIndices.length>4||new Set(attachmentIndices).size!==attachmentIndices.length||
     !attachmentIndices.every(i=>Number.isInteger(i)&&i>=0&&i<4))invalid()
-  return {id,revision,settings:normalizeDesktopSettings(settings),includeFile,includeRule,log,attachmentIndices:[...attachmentIndices]}
+  if(cli&&settings.model==='dsh-native')invalid()
+  return {id,revision,settings:(cli?normalizeCliSettings:normalizeDesktopSettings)(settings),includeFile,includeRule,log,attachmentIndices:[...attachmentIndices]}
 }
 function imageBytes(data){
   if(typeof data!=='string'||data.length>3000000)invalid()
@@ -100,7 +102,7 @@ export function createFeedbackAI({runner,serial,locked,load,saveReport}){
   const check=j=>{if(!active(j))changed()}
   async function read(p){
     const data=await load(p.identity,p.id,{includeFile:p.includeFile,includeRule:p.includeRule})
-    if(p.epoch!==epoch)changed()
+    if(p.epoch!==epoch||!matchesCliProfile(p,runner))changed()
     return capture(p,data)
   }
   async function verify(job){
@@ -109,14 +111,15 @@ export function createFeedbackAI({runner,serial,locked,load,saveReport}){
     check(job)
   }
   async function plan(identity,args){
-    const p={identity,epoch,...selection(args)}
+    const p={identity,epoch,...selection(args,runner.feedbackCli),
+      ...(runner.feedbackCli?{profile:runner.cliProfile(),executor:'cli'}:{})}
     const {materials,images,stamp}=await locked(identity,()=>read(p))
     if(p.epoch!==epoch)changed()
     for(const [key,item] of plans)if(item.expires<=Date.now()||same(item.identity,identity)&&item.id===p.id)plans.delete(key)
     if(plans.size>=64)plans.delete(plans.keys().next().value)
     const planId=randomUUID()
     plans.set(planId,{...p,expires:Date.now()+600000,stamp})
-    return {planId,...p.settings,materials:materials.map(({label,text})=>({label,text})),images}
+    return {planId,executor:p.executor,...p.settings,materials:materials.map(({label,text})=>({label,text})),images}
   }
   async function start(identity,{confirm,planId}){
     const p=plans.get(planId)
@@ -145,7 +148,7 @@ export function createFeedbackAI({runner,serial,locked,load,saveReport}){
       catch{
         if(active(job)){
           job.status='stale'
-          job.message='反馈或工程已变化，请重新核对。'
+          job.message='反馈、工程或执行配置已变化，请重新核对。'
           controller.abort()
         }
         changed()
@@ -153,9 +156,10 @@ export function createFeedbackAI({runner,serial,locked,load,saveReport}){
     }
     try{
       check(job)
-      const raw=await runner({...identity,jobId,prompt,schema,settings:{...settings},images,signal:controller.signal,
+      const raw=await runner({...identity,jobId,profile:job.profile,prompt,schema,settings:{...settings},images,signal:controller.signal,
         beforeSend:()=>serial(beforeRelease),beforeRelease})
       check(job)
+      if(!matchesCliProfile(job,runner))changed()
       const report=validate(raw,materials,job.revision)
       await serial(()=>locked(identity,async()=>{
         await verify(job)
@@ -167,11 +171,11 @@ export function createFeedbackAI({runner,serial,locked,load,saveReport}){
     }catch(e){
       if(!active(job))return
       job.status=e?.status===409?'stale':'error'
-      job.message=job.status==='stale'?'反馈或工程已变化，请重新核对。':'分析未完成或引文无法核实，请核对材料后重试。'
+      job.message=job.status==='stale'?'反馈、工程或执行配置已变化，请重新核对。':'分析未完成或引文无法核实，请核对材料后重试。'
     }
   }
   async function run({root,modId},args){
-    if(typeof runner!=='function'||runner.desktop!==true)throw Error('请使用桌面新聊天分析反馈。')
+    if(typeof runner!=='function'||runner.desktop!==true&&runner.feedbackCli!==true)throw Error('当前宿主没有可用的反馈分析服务。')
     if(!present(root)||!present(modId)||args.projectRoot!==undefined&&args.projectRoot!==root||args.modId!==undefined&&args.modId!==modId)changed()
     const identity={root,modId}
     const base=['action','projectRoot','modId']

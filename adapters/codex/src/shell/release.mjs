@@ -118,7 +118,7 @@ function Workshop({ctx,root}){
     transition({type:'armed',value:false});setPublishing(true);fail('');inform('')
     try{
       const data=await ctx.api('studio-workshop-publish',{projectRoot:root,confirm:true,account:form.account.trim(),vdf:prepared.vdf,
-        ...(ctx.desktopAI?{preparationId:prepared.preparationId}:{})})
+        preparationId:prepared.preparationId})
       if(!ctx.isCurrentProject())return
       transition({type:'result',value:{root,...data}})
       inform(data.status==='published'?'发布完成。':data.notice||(data.status==='prepared'?'已生成上传文件，但本机条件不足，未上传。':'发布未完成，请查看输出尾部。'))
@@ -223,7 +223,7 @@ function Page(ctx) {
     h('section',{className:'hero'},h('h2',null,git?'Git 仓库':'发布'),
       h('p',null,git?(state&&!state.repo?'此工程还没有 Git 仓库':root):[ctx.state.project.modName,state?.version&&'当前版本 '+state.version,state?.entries?.find(e=>e.version===state.version&&e.library===state.library&&(e.batch??'')===state.batch)?.status||'开发中'].filter(Boolean).join(' · ')),
       h('div',{className:'release-tools'},
-        !git&&ctx.implementationEnabled&&h(FieldSync,{ctx,initial:'history'}),
+        !git&&ctx.fieldSync&&h(FieldSync,{ctx,initial:'history'}),
         button(loading?'正在读取…':'刷新',()=>{inform('');refresh()},locked))),
     error&&h('div',{role:'alert',className:'cs-alert'},error),
     notice&&h('div',{role:'status',className:'rel-success'},notice),
@@ -367,7 +367,7 @@ function Records({s,ctx,ask}) {
     saves:Object.keys(saveLabels).map(key=>saved?.saves?.find(x=>x.key===key)||{key,status:'未验证',note:''}),
     migrationItems:s.migrations.map(m=>saved?.migrationItems?.find(x=>x.at===m.at)||s.entries.flatMap(x=>x.migrationItems||[]).find(x=>x.at===m.at)||{at:m.at,items:{}})}))
   const [e,set]=useState(()=>drafts.get(key)?.value||initial)
-  const required=ctx.desktopAI&&e.status==='已发布'
+  const required=e.status==='已发布'
   const stale=drafts.has(key)&&drafts.get(key).base!==JSON.stringify(initial)
   useEffect(()=>{publishRecords(ctx,key)},[key])
   function changeVersion(v){

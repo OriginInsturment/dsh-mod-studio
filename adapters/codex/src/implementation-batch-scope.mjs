@@ -1,3 +1,4 @@
+import {canCreateMechanism,implementationPaths,projectPathKey,resolveImplementationPath} from '../../../design.js'
 import {safe} from './entry-materials.mjs'
 import {findDesign} from './entry-identity.mjs'
 import {captureImplementation,designFileOwners} from './implementation-scope.mjs'
@@ -94,22 +95,29 @@ function reviewedRules(item,rules,records,ledger){
   })
 }
 
+function batchTarget(value,project){
+  const target=typeof value==='string'?{className:value,directory:'Scripts/Mechanisms',namespace:project.namespace||project.modId}:value
+  if(!target||typeof target.className!=='string'||!target.className)throw Error('请填写机制类名。')
+  return {className:target.className,directory:target.directory,namespace:target.namespace}
+}
 async function captureFiles(tools,item,classes,instruction,collisions){
   const {current}=tools,{id,name,kind,docId,excerpt}=item
-  const targets=list(item.files).map(file=>({mode:'source',file:clean(file),context:excerpt,
+  const bindings=implementationPaths(item)
+  const files=bindings.length?(await tools.reads.fileList()).files:[]
+  const targets=bindings.map(file=>({mode:'source',file:resolveImplementationPath(files,file),context:excerpt,
     binding:{kind,designId:id,docId,excerpt}}))
+  if(targets.some(t=>!t.file))throw Error('关联文件已失效或路径不唯一，请先修复关联。')
   if(new Set(targets.map(t=>t.file.toLowerCase())).size!==targets.length)
     throw Error('一个条目不能重复指定同一文件。')
   if(!targets.length){
-    if(kind!=='mechanism')throw Error('请先关联实现文件。')
-    if(!Object.hasOwn(classes,id)||typeof classes[id]!=='string'||!classes[id])throw Error('请填写机制类名。')
-    if(collisions.has(classes[id].toLowerCase()))throw Error('拟建机制类名重复，请分别命名。')
-    targets.push({mode:'mechanism',className:classes[id],directory:'Scripts/Mechanisms',
-      namespace:current.project.namespace||current.project.modId,mechanism:{id,name,docId,excerpt}})
+    if(!canCreateMechanism(item))throw Error('请先关联实现文件。')
+    const target=batchTarget(classes[id],current.project)
+    if(collisions.has(target.className.toLowerCase()))throw Error('拟建机制类名重复，请分别命名。')
+    targets.push({mode:'mechanism',...target,mechanism:{id,name,docId,excerpt}})
   }
   const snaps=[]
   for(const target of targets){
-    if(/\/(?:Registries|Registry|Registrations)\/|(?:Registry|Registration)\.cs$/i.test(target.file??classes[id]+'.cs'))
+    if(/\/(?:Registries|Registry|Registrations)\/|(?:Registry|Registration)\.cs$/i.test(target.file??target.directory+'/'+target.className+'.cs'))
       throw Error('注册表由本地管理。')
     snaps.push(await captureImplementation(current,{target,instruction,desktop:true},tools))
   }
@@ -132,9 +140,12 @@ export async function captureBatch(tools,value,decisions,{selected,instruction='
   const conflicts=new Set(auditRules(w.docs,[...evidence.values()].flat())
     .filter(x=>x.code==='conflict'||x.code==='duplicate-rule').map(x=>x.ruleId))
   const names=new Set(),collisions=new Set()
-  for(const {id,kind,files} of w.items){
-    if(!chosen.has(id)||kind!=='mechanism'||files?.length||typeof classes[id]!=='string')continue
-    const key=classes[id].toLowerCase()
+  for(const item of w.items){
+    const {id}=item
+    if(!chosen.has(id)||!canCreateMechanism(item))continue
+    const name=typeof classes[id]==='string'?classes[id]:classes[id]?.className
+    if(typeof name!=='string')continue
+    const key=name.toLowerCase()
     if(names.has(key))collisions.add(key)
     names.add(key)
   }
@@ -151,7 +162,7 @@ export async function captureBatch(tools,value,decisions,{selected,instruction='
     // A local preset binding establishes ownership, not permission to edit.
     // A selected owner must explicitly include this path to join the group.
     return shared.get(key).filter(item=>!chosen.has(item.id)||
-      !list(item.files).some(file=>clean(file).toLowerCase()===key))
+      !list(item.files).some(file=>projectPathKey(file)===key))
   }
   const lookup=presetIndex(tools.drafts),presets=new Map(),sources=new Map(),stamps=[],items=[]
   for(const [index,item] of w.items.entries()){
@@ -160,14 +171,15 @@ export async function captureBatch(tools,value,decisions,{selected,instruction='
     const {dependencies,insightDependencies}=linked[index]
     const entry={id,name,kind,docId,alias,aliases,dependencies,insightDependencies,mechanisms,rules,
       details:kind==='monsterRule'?{appliesTo:details?.appliesTo,mechanismIds:details?.mechanismIds}:undefined,
-      files:list(item.files).map(clean),materials:[],ruleIds:[]}
+      files:implementationPaths(item).map(clean),materials:[],ruleIds:[]}
     items.push(entry)
     if(!chosen.has(id))continue
     try{
       findDesign(w,{kind,designId:id,docId})
       safe(name)
       if(issues.has(id))throw Error('跨稿依赖待关联 · '+issues.get(id).name)
-      const targets=entry.files.length?entry.files:kind==='mechanism'&&classes[id]?['Scripts/Mechanisms/'+classes[id]+'.cs']:[]
+      const proposed=canCreateMechanism(item)&&classes[id]&&batchTarget(classes[id],current.project)
+      const targets=entry.files.length?entry.files:proposed?[proposed.directory+'/'+proposed.className+'.cs']:[]
       const peers=targets.flatMap(peersFor).filter(peer=>peer.id!==id)
       if(peers.length){
         entry.filePeers=[...new Set(peers.map(x=>x.id))]

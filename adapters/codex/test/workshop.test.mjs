@@ -39,8 +39,9 @@ async function workshopFixture(t) {
   return { ...files, state, prepare, publish }
 }
 
-test('workshop checks the actual manifest and file list before offering a manual command', async t => {
-  const { prepare, publish, content } = await workshopFixture(t)
+for(const nativeDsh of [false,true])test((nativeDsh?'DSH':'Codex')+' workshop checks the actual manifest and file list before offering a manual command', async t => {
+  const { prepare, publish, content, state } = await workshopFixture(t)
+  state.nativeDsh=nativeDsh
   const result = await prepare({ description: 'Two lines\nand "quotes"', tags: ['Example'] })
   assert.ok(result.preparationId)
   assert.equal(result.releaseCheck.allowed, true)
@@ -49,6 +50,9 @@ test('workshop checks the actual manifest and file list before offering a manual
   const manual = await publish(result)
   assert.equal(manual.status, 'prepared')
   assert.equal(manual.releaseCheck.digest, result.releaseCheck.digest)
+  await assert.rejects(publish({...result,preparationId:'stale'}))
+  await writeFile(path.join(content,'ExampleMod.dll'),'changed')
+  await assert.rejects(publish(result))
 })
 
 test('workshop rejects debug artifacts and unverifiable automatic candidates before writing files', async t => {
@@ -270,16 +274,19 @@ test('the host refreshes active targets under the project lock before final publ
   await assert.rejects(publish(prepared), /部署|测试|正式包/)
 })
 
-test('only the native DSH host retains its previous preparation protocol', async t => {
+test('native DSH requires a release manifest and an exact preparation from the current host', async t => {
   const { prepare, publish, state, content } = await workshopFixture(t)
   state.nativeDsh = true
+  state.workshopPreparations=new Map()
+  const prior=await prepare()
+  state.workshopPreparations=new Map()
+  await assert.rejects(publish(prior),/已过期/)
+  const result=await prepare()
+  assert.equal((await publish(result)).status,'prepared')
+  state.workshopPreparations.clear()
+  await assert.rejects(publish(result),/已过期/)
   await rm(path.join(content, 'ExampleMod.json'))
-  const result = await prepare()
-  assert.equal(Object.hasOwn(result, 'preparationId'), false)
-  assert.equal(Object.hasOwn(result, 'releaseCheck'), false)
-  assert.equal(Object.hasOwn(result, 'uploadFolder'), false)
-  assert.equal(result.vdf, path.join(state.root, '.modstudio', 'workshop', 'item.vdf'))
-  assert.equal((await publish(result)).status, 'prepared')
+  await assert.rejects(prepare(),/缺少同名清单/)
 })
 
 test('workshop preparation writes the VDF, README and preview copy only inside project data', async t => {

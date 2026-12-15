@@ -3,6 +3,7 @@ import {ProtoPage,PI} from './prototype.mjs'
 import {Fragment} from 'react'
 import {currentDesign,assertCurrent,sourceRange,sourceStatus,batchLabel,workspace,serialize,extractable,reviewable,changedRange,batches,names,categories,templates} from './design-model.mjs'
 import {h,el,box,space,tab,row,hint,btn,input,select,stamp,record,compareSaved,source,sourceWarnings,uid} from './design-ui.mjs'
+import {DispatchDialog,portal,selectionRange} from './collaboration.mjs'
 import {CompactTitle} from './compact-controls.mjs'
 import {Recognition,useRecognition,useDocSelection,liveStatus} from './recognition.mjs'
 import {recognitionProgress} from './auto-recognition.mjs'
@@ -462,7 +463,7 @@ function reveal(area,start,end){
   area.scrollTop=Math.max(0,top-area.clientHeight/3)
 }
 
-function WritingBody({ctx,doc,preview,changed,update,area,positions}){
+function WritingBody({ctx,doc,preview,changed,update,area,positions,onContextMenu}){
   useLayoutEffect(()=>{
     const node=area.current
     const saved=positions.get(doc.id)||{}
@@ -478,7 +479,7 @@ function WritingBody({ctx,doc,preview,changed,update,area,positions}){
     }
   },[])
   return preview?h('div',{ref:area,className:'ed dd-preview',tabIndex:0},h(ctx.Markdown,{text:doc.content})):
-    input('自由书写设计，或从工具栏插入模板',doc.content,content=>update({content}),{rows:12,ref:area,className:'ed dd-text'+(changed?' changed':'')})
+    input('自由书写设计，或从工具栏插入模板',doc.content,content=>update({content}),{rows:12,ref:area,onContextMenu,className:'ed dd-text'+(changed?' changed':'')})
 }
 
 export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,ctx.state.root),onTab,api,prepare,refreshAI,onRefresh,onApply}){
@@ -487,6 +488,19 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
   const ref=useRef(null),side=useRef(null)
   const positions=useRef(ctx.view?.positions||new Map()).current
   const doc=w.docs.find(d=>d.id===id)||w.docs[0]
+  const [dispatch,offerDispatch]=useState(null),[menu,setMenu]=useState(null)
+  function collaborate(){
+    setMenu(null)
+    try{
+      const range=selectionRange(doc,ref.current)
+      offerDispatch({...range,title:doc.title})
+    }catch(e){notify(e.message)}
+  }
+  function contextMenu(e){
+    if(e.shiftKey||e.target.selectionStart===e.target.selectionEnd||disabled||doc.referenceOnly||doc.category!=='设计')return
+    e.preventDefault()
+    setMenu({left:Math.max(0,Math.min(e.clientX,window.innerWidth-170)),top:Math.max(0,Math.min(e.clientY,window.innerHeight-94))})
+  }
   // Async handlers must patch the latest workspace, not the snapshot they closed over.
   const latest=useRef({w,doc})
   latest.current={w,doc}
@@ -637,6 +651,13 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
   const newBatch=latestBatch&&batchId&&latestBatch.id!==batchId&&latestBatch.remaining
   const disabled=session.saving||session.refreshingReport||ctx.busy||busy
   return h(Fragment,null,
+    menu&&portal(h('div',{className:'collab-menu',style:menu,onBlur:e=>{if(!e.currentTarget.contains(e.relatedTarget))setMenu(null)},
+      onKeyDown:e=>{if(e.key==='Escape')setMenu(null)}},
+      btn('AI 协作',collaborate,false,disabled,{autoFocus:true}),hint('Shift + 右键打开系统菜单'))),
+    dispatch&&dispatch.docId===doc?.id&&h(DispatchDialog,{ctx,source:dispatch,docs:w.docs,close:()=>offerDispatch(null),save:async()=>{
+      await save(latest.current.w)
+      await prepare(true)
+    }}),
     box('tabs3',tab('文档',()=>onTab('docs'),page==='docs',disabled),
       tab('提取复核'+(batch?' · '+batch.count+' 项 · 待处理 '+batch.remaining:''),()=>onTab('review',perDoc?.id),page==='review',disabled),
       tab('概念参考',()=>onTab('concept'),page==='concept',disabled),
@@ -658,10 +679,11 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
         select('分类',doc.category,categories,category=>update({category})),select('状态',doc.status,['草稿','定稿'],status=>update({status})),space(),doc.updatedAt&&hint(stamp(doc.updatedAt)+' 修改'),btn(preview?'编辑':'预览',()=>toggle(!preview))),
         preview&&wide&&btn('⇔ 展开识别栏',()=>expand(false)),
         !preview&&box('tbar',...[['标题','## '],['加粗','**','**'],['列表','- '],['// 注释','// ']].map(([label,a,b])=>tab(label,()=>insert(a,b))),space(),
+          tab('AI 协作',collaborate,false,disabled||doc.referenceOnly||doc.category!=='设计'),
           h('select',{'aria-label':'插入模板',value:'',onChange:e=>addBlock(e.target.value)},
             h('option',{value:'',disabled:true},'＋ 插入模板'),
             ...templates.map(k=>h('option',{key:k,value:k},k))),tab(wide?'⇔ 展开识别栏':'⇔ 收起识别栏',()=>expand(!wide))),
-        h(WritingBody,{key:doc.id+':'+preview,ctx,doc,preview,changed,update,area:ref,positions}),
+        h(WritingBody,{key:doc.id+':'+preview,ctx,doc,preview,changed,update,area:ref,positions,onContextMenu:contextMenu}),
         box('edf',hint(doc.content.length+' 字'),doc.sourcePath&&hint('外部引用：'+doc.sourcePath),doc.referenceOnly&&hint('仅来源引用，不参与提取'),doc.external&&btn('刷新引用',refreshReference,false,busy),space(),hint(doc.category==='设计'?'可自由书写，也可插入模板':'此分类不参与提取'),btn('复制文档',()=>add(doc.category,true)),btn(remove?'确认删除':'删除',()=>{if(!remove)return confirm(true);save({...w,docs:w.docs.filter(d=>d!==doc)});choose('')}),remove&&btn('取消',()=>confirm(false)))),
       h('div',{className:'ol dd-panel outline',ref:side},wide&&h(CompactTitle),
         !wide&&h(Recognition,{doc,w,session,onLocate:locate,ai,
@@ -682,6 +704,11 @@ function DesignSession({ctx}){
     session.saving=false
     session.refreshingReport=false
     session.stale=true
+    if(editor&&ctx.focus?.reviewId&&ctx.focus!==session.opened){
+      session.active=ctx.focus.reviewId
+      session.tab='review'
+      session.opened=ctx.focus
+    }
     if(ctx.focus?.id&&ctx.focus!==session.opened){
       if(editor)session.tab='docs'
       if(code&&ctx.view)Object.assign(ctx.view,{id:ctx.focus.id,network:'',flow:false,collapsed:false,all:false,query:''})

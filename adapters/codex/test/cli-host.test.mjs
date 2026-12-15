@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {access,writeFile,mkdir} from 'node:fs/promises'
+import {readFile,access,writeFile,mkdir} from 'node:fs/promises'
 import path from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {workflowFixture} from './fixtures.mjs'
 import {docs,answer} from './public-rule-fixture.mjs'
+import {createLocalData} from '../src/local-data.mjs'
 import {createHost} from '../src/host.mjs'
 import {designDigest} from '../src/shell/design-model.mjs'
 import {cliModels,checkCliChoice} from '../src/cli-models.mjs'
@@ -206,7 +207,182 @@ test('审查中断后重开只恢复审查，原稿变化则完全停止',async 
   await save(value)
   await other('review-ai-resume',id)
   const ready=await wait('ready',other)
-  assert.equal(ready.receipt,undefined)
+  assert.equal(ready.receipt.status,'saved')
+  assert.equal(ready.receipt.files.length,1)
+  assert.match(ready.receipt.files[0].name,/\.txt$/)
+  assert.ok((await readFile(ready.receipt.files[0].path,'utf8')).includes(docs[1].title))
+  const cached=await start()
+  assert.deepEqual(cached.plan.sendIds,[])
+  assert.equal(cached.job.receipt.status,'saved')
+  assert.equal(await readFile(cached.job.receipt.files[0].path,'utf8'),await readFile(ready.receipt.files[0].path,'utf8'))
   assert.equal(calls,4)
   assert.ok((await call('review-state')).batches.length)
+})
+
+// Joint protocol. DSH and CLI enter through the same checkpoints, each with its own provider.
+function modelReply({prompt,schema}) {
+  const body=JSON.parse(prompt.split('\n').at(-1))
+  const index=docs.findIndex(d=>d.title===body.title)
+  assert.ok(index>=0)
+  assert.equal(body.lines.length,docs[index].content.split('\n').length)
+  assert.ok(!prompt.includes(docs[1-index].title))
+  if(schema.properties.terms)return {terms:[],categories:[],dependencies:[],themes:[]}
+  if(schema.properties.add)return {remove:[],replace:[],add:[]}
+  const {kind,behaviors:deep}=schema.properties.items.items.properties
+  return {items:answer.documents[index].items.filter(x=>kind.enum.includes(x.kind))
+    .map(({behaviors,...rest})=>deep?{...rest,behaviors}:rest)}
+}
+for(const mode of ['quick','deep'])for(const parallel of ['off','category','document']){
+  test('联合识别 '+mode+' '+parallel+' 独立稿件、请求计数、并发、缓存和本地 TXT',async t=>{
+    let peak=0,current=0,calls=0
+    const provider={login:async()=>{},run:async args=>{
+      calls++
+      peak=Math.max(peak,++current)
+      await delay(75)
+      current--
+      if(parallel==='category'&&args.schema.properties.items){
+        assert.equal(!!args.schema.properties.items.items.properties.behaviors,mode==='deep')
+        assert.equal(args.prompt.includes('全文索引'),mode==='deep')
+      }
+      return modelReply(args)
+    }}
+    const {start,wait,call,startOpts,docIds}=await setup(t,{...provider,native:{...provider,selection:()=>({provider:'local',model:'fixture',reasoningEffort:'high'})}},mode,docs)
+    const config={parallel,settings:mode==='deep'?{...settings,model:'dsh-native'}:settings}
+    const {plan}=await start(config)
+    const done=await wait('ready')
+    assert.equal(done.parallel,parallel)
+    const expected=2*((mode==='deep'?3:1)+(parallel==='category'?2:0))
+    assert.equal(calls,expected)
+    assert.equal(plan.requestCount,expected)
+    assert.equal(peak,parallel==='off'?1:parallel==='document'?2:3)
+    assert.equal(plan.concurrency,peak)
+    assert.equal(done.receipt.files.length,2)
+    assert.equal(done.count,3)
+    assert.deepEqual(done.receipt.files.map(x=>x.docId),docIds)
+    const cached=await start(config)
+    assert.deepEqual(cached.plan.reuseIds,docIds)
+    assert.equal(cached.job.status,'ready')
+    assert.equal(cached.plan.requestCount,0)
+    assert.equal(calls,expected)
+    const switched=await call('review-ai-plan',{...startOpts,...config,parallel:parallel==='off'?'category':'off'})
+    assert.deepEqual(switched.sendIds,docIds)
+  })
+}
+test('联合识别按类别只补失败组，深度复核等待三组齐全',async t=>{
+  const called=[]
+  const {start,wait,call}=await setup(t,{login:async()=>{},run:async args=>{
+    const props=args.schema.properties
+    const key=props.terms?'understand':props.add?'audit':props.items.items.properties.kind.enum[0]
+    called.push(key)
+    if(key==='cards'&&called.filter(k=>k===key).length===1)throw new AiRunnerError('模拟中断')
+    return modelReply(args)
+  }},'deep')
+  const {id}=await start({parallel:'category'})
+  const err=await wait('error')
+  assert.equal(err.resumable,true)
+  assert.equal(err.progress.completedSteps,3)
+  assert.ok(!called.includes('audit'))
+  await call('review-ai-resume',id)
+  assert.equal((await wait('ready')).count,2)
+  assert.equal(called.length,6)
+  assert.deepEqual(called.slice(-2),['cards','audit'])
+})
+test('联合识别单篇不得按文档并行，确认后变更方式不发送',async t=>{
+  const {startOpts,call}=await setup(t,{run:()=>assert.fail(),login:()=>assert.fail()})
+  await assert.rejects(call('review-ai-plan',{...startOpts,parallel:'document'}),/两篇/)
+  const {planId}=await call('review-ai-plan',{...startOpts,parallel:'category'})
+  await assert.rejects(call('review-ai-start',{...startOpts,planId,confirm:true,parallel:'off'}),/重新核对/)
+})
+
+
+test('联合识别按文档部分命中，只把变化的一篇送到原通道',async t=>{
+  const seen=[]
+  const {start,wait,save,value,docIds}=await setup(t,{login:async()=>{},run:async args=>{
+    seen.push(JSON.parse(args.prompt.split('\n').at(-1)).title)
+    return modelReply(args)
+  }},'deep',docs)
+  const parallel='document'
+  await start({parallel})
+  await wait('ready')
+  const updated={...value,docs:[{...docs[0],status:'已修订'},docs[1]]}
+  await save(updated)
+  const {plan}=await start({parallel,designDigest:await designDigest(updated,docIds)})
+  assert.deepEqual(plan.sendIds,[docIds[0]])
+  assert.deepEqual(plan.reuseIds,[docIds[1]])
+  assert.equal(plan.concurrency,1)
+  assert.equal(plan.requestCount,3)
+  const result=await wait('ready')
+  assert.equal(result.count,3)
+  assert.equal(result.receipt.files.length,2)
+  assert.deepEqual(seen.slice(6),Array(3).fill(docs[0].title))
+})
+test('联合识别按文档中断后重开只补失败的阶段，不能接受被改动的阶段输入摘要',async t=>{
+  const visits=[]
+  const {start,wait,open,f}=await setup(t,{login:async()=>{},run:async args=>{
+    const title=JSON.parse(args.prompt.split('\n').at(-1)).title
+    visits.push(title)
+    if(title===docs[1].title&&args.schema.properties.items&&visits.filter(t=>t===title).length===2)throw new AiRunnerError('模拟未交回')
+    return modelReply(args)
+  }},'deep',docs)
+  const {id}=await start({parallel:'document'})
+  const err=await wait('error')
+  assert.deepEqual(err.completedIds,[docs[0].id])
+  assert.equal(err.progress.completedSteps,4)
+  const other=await open()
+  const {review}=createLocalData(f.config.data,async file=>file)
+  const memo=await review.checkpoint(f.project)
+  assert.ok(memo.steps.every(s=>s.inputHash?.length===64))
+  const bad=structuredClone(memo)
+  bad.steps[0].inputHash='0'.repeat(64)
+  await review.remember(f.project,bad)
+  await assert.rejects(other('review-ai-resume',id),/断点/)
+  assert.equal(visits.length,5)
+  await review.remember(f.project,memo)
+  await other('review-ai-resume',id)
+  assert.equal((await wait('ready',other)).count,3)
+  assert.deepEqual(visits.slice(5),[docs[1].title,docs[1].title])
+})
+test('联合识别双篇在途暂停后只能显式续跑，取消后不接收两代迟到回复',async t=>{
+  const pending=[]
+  const {start,call,open}=await setup(t,{login:async()=>{},run:args=>new Promise(resolve=>pending.push({args,resolve}))},'quick',docs)
+  const {id}=await start({parallel:'document'})
+  for(let i=0;i<100&&pending.length<2;i++)await delay(15)
+  assert.equal(pending.length,2)
+  assert.equal((await call('review-ai-pause',id)).paused,true)
+  const other=await open()
+  assert.equal((await other('review-ai-read')).paused,true)
+  await other('review-ai-resume',id)
+  for(let i=0;i<100&&pending.length<4;i++)await delay(15)
+  assert.equal(pending.length,4)
+  assert.equal((await other('review-ai-cancel',id)).status,'cancelled')
+  for(const {args,resolve} of pending){
+    assert.ok(args.signal.aborted)
+    resolve(modelReply(args))
+  }
+  await delay(90)
+  assert.equal((await call('review-ai-read')).status,'cancelled')
+  assert.deepEqual((await call('review-state')).batches,[])
+})
+
+test('按文档失败后重新核对原范围并仅发送失败的一篇',async t=>{
+  const {retryRecognitionPlan}=await import('../src/shell/recognition.mjs')
+  const seen=[]
+  const {start,call,wait,startOpts}=await setup(t,{login:async()=>{},run:async args=>{
+    const {title}=JSON.parse(args.prompt.split('\n').at(-1))
+    seen.push(title)
+    if(title===docs[1].title&&seen.filter(x=>x===title).length===1)return {items:[]}
+    return modelReply(args)
+  }},'quick',docs)
+  await start({parallel:'document'})
+  const partial=await wait('error')
+  assert.deepEqual(partial.failedIds,[docs[1].id])
+  const propose=async(rows,parallel)=>call('review-ai-plan',{...startOpts,parallel,docIds:rows.map(d=>d.id)})
+  const plan=await retryRecognitionPlan(docs,partial.failedIds,'document',propose)
+  assert.equal(plan.parallel,'document')
+  assert.deepEqual(plan.sendIds,[docs[1].id])
+  assert.deepEqual(plan.reuseIds,[docs[0].id])
+  assert.equal(seen.length,2)
+  await call('review-ai-start',{...startOpts,parallel:'document',planId:plan.planId,confirm:true})
+  assert.equal((await wait('ready')).count,3)
+  assert.deepEqual(seen.slice(2),[docs[1].title])
 })

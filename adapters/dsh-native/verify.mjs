@@ -80,6 +80,13 @@ async function probe(dir, home) {
     (await (args.write ? writer : reader).execute(args)).data)
   const current = (await reader.execute({ action: 'status' })).data.project.root
   assert.equal(current, (await dispatch('state')).body.root)
+  const scope={projectRoot:current,modId:(await dispatch('state')).body.project.modId}
+  assert.equal((await dispatch('desktop-rules-read',scope)).status,200)
+  assert.equal((await dispatch('desktop-rules-read',{...scope,modId:'Other'})).status,409)
+  assert.equal((await dispatch('entry-test-read',scope)).status,200)
+  const offline=await dispatch('entry-impl-capability',{...scope,executor:'dsh'})
+  assert.equal(offline.body.ok,false)
+  assert.match(offline.body.error.message,/普通 DSH 会话接口不可用/)
   const state = path.join(data, 'mod-studio', 'state.json')
   assert.equal(JSON.parse(await readFile(state, 'utf8')).root, current)
   await assert.rejects(readFile(path.join(home, 'mod-studio', 'state.json')), { code: 'ENOENT' })

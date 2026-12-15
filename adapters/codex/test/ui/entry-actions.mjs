@@ -83,14 +83,15 @@ export async function run({frame,page,nav,shot,fixture}){
   await d.call('project-design-save',{kind:'design',name:'workspace',value})
   for(const [tab,label] of Object.entries({ancients:'先古',monsters:'怪物',orbs:'充能球',code:'机制'})){
     await nav(tab)
+    if(tab==='code')await btn('星辉机制 · 已关联').click()
     await btn('编辑'+label).first().waitFor()
     await btn('以此新建').first().waitFor()
-    await btn('AI 解析与对照').first().waitFor()
+    await btn('AI 解析').first().waitFor()
     if(tab==='orbs'||tab==='code')await shot('05-'+tab)
   }
   const mock=await open(true)
   await page.evaluate(()=>{window.recognitionContexts=[]})
-  await btn('AI 解析与对照').click()
+  await btn('AI 解析').click()
   await btn('确认分析').waitFor()
   await shot('06-materials')
   await btn('确认分析').click()

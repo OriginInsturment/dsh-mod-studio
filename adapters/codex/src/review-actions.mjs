@@ -67,10 +67,33 @@ async function recognition(root,ledger,{requestId,docId}){
     ...scopeOf(r),docIds:r.docIds,designDigest:r.designDigest,items,remaining:items.filter(i=>!i.processed).length}
   return {status:'ready',requestId:r.requestId,batch,...newer}
 }
-async function listBatches(root,ledger,modId,index){
+// Material already accepted into the shared design file is also reviewable
+// from either host. Never import a proposal or its private service history here.
+function bridgeBatches(w,ledger){
+  const groups=new Map()
+  for(const item of w.items){
+    const key=item.aiTaskId
+    if(!/^[a-f0-9-]{36}$/.test(key)||!item.id.startsWith('bridge-'+key))continue
+    if(!groups.has(key))groups.set(key,[])
+    groups.get(key).push(item)
+  }
+  const batches=[]
+  for(const [key,items] of groups){
+    const docIds=[...new Set(items.map(i=>i.docId))]
+    if(docIds.length!==1)continue
+    let docs
+    try{docs=selectedDesignDocs(w,docIds)}catch{continue}
+    const designDigest=hash(docs.map(({id,title,content,status})=>[id,title,content,status]))
+    const id='bridge-'+key
+    batches.push({id,requestId:id,docIds,source:'bridge',scope:'selected',designDigest,items,
+      createdAt:items[0].bridgeCreatedAt,seq:ledger.seq+1})
+  }
+  return batches.reverse()
+}
+async function listBatches(root,ledger,modId,index,w){
   const history=await readRecord(root,'design','ai-history')
   const byId=new Map((history?.batches||[]).map(b=>[b.id,b]))
-  return ledger.requests.flatMap(r=>{
+  return bridgeBatches(w,ledger).concat(ledger.requests.flatMap(r=>{
     if(!r.batchId||r.source==='model'&&r.modId!==modId)return []
     if(r.source==='model'&&r.inputs){
       const view=index.view(r)
@@ -85,12 +108,12 @@ async function listBatches(root,ledger,modId,index){
       ...scopeOf(r),designDigest:r.designDigest,docIds:r.docIds,items:data.items,
       ...(r.source==='model'?{historyOnly:true}:{}),
       warnings:r.parsed?.warnings||[],duplicateDocs:r.parsed?.duplicateDocs||[]}]
-  }).reverse()
+  }).reverse())
 }
 function summaries(batches,ledger){
   return batches.map(({id,seq,createdAt,source,docIds,items,origins,historyOnly})=>({id,seq,createdAt,source,docIds,
     ...(historyOnly?{historyOnly}:{}),count:items.length,
-    remaining:items.filter(i=>!reviewed(ledger,origins?.[i.id]?.batchId||id,i.id)).length}))
+    remaining:items.filter(i=>!(source==='bridge'&&i.bridgeImported)&&!reviewed(ledger,origins?.[i.id]?.batchId||id,i.id)).length}))
 }
 // A page is a projection of the signed request, never another ledger entry.
 // Derive it again for every inspection and apply, including after a restart.
@@ -171,7 +194,7 @@ function validateDecisions(decisions,preview){
 function signature(row,ctx){
   const uid=row.targetUid
   const existing=ctx.drafts[bucket(row.kind)]?.find(p=>p.uid===uid)
-  return hash([ctx.batch.origins?.[row.id],ctx.batch.source==='model'&&[row.item,row.sources,row.sourceId],row.status,row.designId,uid,row.className,existing,
+  return hash([ctx.batch.origins?.[row.id],ctx.batch.source==='bridge'&&ctx.batch.designDigest,ctx.batch.source==='model'&&[row.item,row.sources,row.sourceId],row.status,row.designId,uid,row.className,existing,
     row.codeSource,row.relations,row.upgradeKey,row.mergedIds,row.poolCandidate,row.poolKey,row.fields.map(f=>[f.key,f.base,f.code,f.uncertain,f.defaultChoice]),
     ctx.ledger.pending.find(p=>p.id===uid),ctx.ledger.bindings.find(b=>b.designId===row.designId),
     ctx.workspace.items.find(i=>i.id===row.designId),ctx.buffers.filter(b=>uid&&b.value?.uid===uid)])
@@ -375,6 +398,15 @@ function applyDecisions(ctx,decisions,preview){
     for(const k of keys)used.add(k)
     results.push(accept(ctx,next,drafts,design,row,d,result))
   }
+  if(batch.source==='bridge'){
+    if(results.some(r=>r.action==='skip'))stale('协作条目已变化，请重新复核。')
+    next.seq++
+    for(const result of results){
+      const item=design.items.find(i=>i.id===result.designId)
+      if(!item||item.bridgeImported||item.id!==result.id)stale('协作条目已处理，请刷新。')
+      item.bridgeImported=randomUUID()
+    }
+  }
   if(batch.source==='model'&&results.some(r=>r.action==='skip'))
     stale('所选来源或目标发生变化，本次均未写入，请刷新后重新复核。')
   if(results.some(r=>r.action!=='skip'&&r.action!=='evidence'))connect(design,next,batch)
@@ -476,7 +508,7 @@ export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,c
     const w=workspace(value,current.drafts.design)
     if(action==='review-state'){
       const index=recognitionIndex(ledger,current.project.modId,w)
-      const batches=await listBatches(root,ledger,current.project.modId,index)
+      const batches=await listBatches(root,ledger,current.project.modId,index,w)
       const {pages,outlines}=ledger.journal?{pages:[],outlines:[]}:reviewPages(index,ledger)
       return {pending:ledger.pending,history:ledger.history,batches:summaries(batches,ledger),
         outlines,pageBatches:summaries(pages,ledger),recognitionStates:ledger.journal?[]:index.recognitionStates,
@@ -547,7 +579,7 @@ export function createReviews({local,engine,checkpoint,invoke,buffers,aiRunner,c
       written:await writtenFields({root,modId:current.project.modId},local.implementationGroups)}
     if(action==='review-complete')return commit(ctx,ledger,rememberReviewUndo(ctx,complete(ctx,args)))
     const index=recognitionIndex(ledger,current.project.modId,w)
-    const batch=(await listBatches(root,ledger,current.project.modId,index)).find(b=>b.id===batchId)
+    const batch=(await listBatches(root,ledger,current.project.modId,index,w)).find(b=>b.id===batchId)
       ??reviewPages(index,ledger).pages.find(b=>b.id===batchId)
     if(!batch)stale('设计文档或批次已改变，请重新提取。')
     if(action==='review-apply'&&batch.historyOnly)stale('批次已过期，仅供历史复核，请重新识别。')

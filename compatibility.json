@@ -16,9 +16,10 @@
   "modelActionsChanged": false,
   "dataMigrationRequired": false,
   "changes": [
-    "设计识别、分阶段复核和导入撤回",
-    "后台 CLI 使用本机配置的模型服务并检查配置变动",
-    "DSH 支持独立识别会话，Codex 支持专用聊天"
+    "工程结构与无注释生成、摘要归属",
+    "独立并行方式与旧分工恢复",
+    "双端写入、规则与正式包核对",
+    "AI Bridge 协作协议 3"
   ],
   "hosts": {
     "dsh": {
@@ -71,5 +72,11 @@
       "expect": 409
     }
   ],
-  "verification": "Use the build report for the exact source fingerprint and archive digests. Native windows and game execution are separate."
+  "verification": "Use the build report for the exact source fingerprint and archive digests. Native windows and game execution are separate.",
+  "collaboration": {
+    "studioRevision": 3,
+    "requires": "AI Bridge 0.2.0",
+    "sharedWrites": "Studio 1.2.1 and matching saved revisions only",
+    "legacy": "keep isolated until tested"
+  }
 }

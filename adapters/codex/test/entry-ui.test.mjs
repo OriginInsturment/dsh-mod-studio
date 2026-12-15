@@ -13,15 +13,15 @@ const ctx={tab:'cards',state:{root:'isolated',project:{modId:'Demo'}},drafts:{},
 test('每个入口均先编辑后以此新建；无源码时禁用外发与编辑器',()=>{
   for(const [kind,type] of Object.entries(kinds)){
     const header=html(h(EntryActions,{ctx,entry:{kind,name:'示例',docId:'d',designId:'s'}}))
-    assert.match(header,new RegExp('编辑'+type+'</button>.*以此新建</button>.*打开.*AI 解析与对照'))
-    assert.match(header,/disabled=""[^>]*>AI 解析与对照/)
+    assert.match(header,new RegExp('编辑'+type+'</button>.*以此新建</button>.*打开.*AI 解析</button>'))
+    assert.match(header,/disabled=""[^>]*>AI 解析<\/button>/)
     assert.doesNotMatch(header,/交给 AI|上下文|聊天|删除/)
   }
 })
 test('卡牌图下不显示仅文案，且未知归属源码不授予删除权',()=>{
   const item={className:'Flash',file:'X.cs',title:'闪',description:'伤害',powers:[]}
   const detail=html(h(ContentDetail,{ctx,row:{item,code:item},keywordIndex:new Map()}))
-  assert.match(detail,/预览图.*升级后.*编辑卡牌.*以此新建.*打开.*AI 解析与对照.*预览工程变更.*disabled=""[^>]*>删除卡牌….*来源/)
+  assert.match(detail,/预览图.*升级后.*编辑卡牌.*以此新建.*打开.*AI 解析.*预览工程变更.*disabled=""[^>]*>删除卡牌….*来源/)
   assert.doesNotMatch(detail,/仅文案|交给 AI|上下文|导入为预设/)
 })
 test('ref 不采用推算文件或浏览中的文件；机制多文件不默认选第一个',()=>{

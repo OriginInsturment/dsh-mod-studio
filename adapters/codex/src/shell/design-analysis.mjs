@@ -177,7 +177,7 @@ export function Analysis({ctx,w,result,notify,tools,loading}){
   return h('section',{className:'wf-analysis'},
     box('ai-subnav',h('div',{className:'dd-seg small',role:'group','aria-label':'AI 分析子页面'},
       ...['问题分析','控制台'].map((name,index)=>h('button',{key:name,type:'button',className:'dd-seg-item'+(consoleOpen===!!index?' on':''),'aria-pressed':consoleOpen===!!index,onClick:()=>toggle(!!index)},h('b',null,name)))),
-      !consoleOpen&&ctx.desktopAI&&h(TestWorkflow,{ctx,seed:{title:issue.title,steps:issue.steps,actual:issue.actual,
+      !consoleOpen&&ctx.testWorkflow&&h(TestWorkflow,{ctx,seed:{title:issue.title,steps:issue.steps,actual:issue.actual,
         expected:issue.expected||'',related:issue.related||'',log:issue.log||'',attachments:issue.attachments||[]}}),
       !consoleOpen&&tools),
     consoleOpen?h(StudioConsole,{ctx,key:root}):!w?loading&&hint('正在读取工程记录…'):box('ag',

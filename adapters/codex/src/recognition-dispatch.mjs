@@ -1,9 +1,15 @@
 import {randomUUID} from 'node:crypto'
-import {teamRoles,teamStage,validateTeam,attachAudit} from './recognition-stages.mjs'
+import {partitioned} from './recognition-batches.mjs'
+import {deepStage,teamRoles,teamStage,validateTeam,attachAudit} from './recognition-stages.mjs'
 import {hash,stale} from './review-store.mjs'
 import {AiRunnerError} from './ai-contract.mjs'
 
 export function dispatchFor(req){
+  if(partitioned(req.parallel)){
+    const roles=req.parallel==='category'?req.stages:[req.mode]
+    return {owner:randomUUID(),paused:false,deadline:Date.now()+30*60000,singleChat:true,
+      tasks:req.sendIds.flatMap(docId=>roles.map(role=>({role,docId,jobId:randomUUID(),taskId:randomUUID(),status:'pending'})))}
+  }
   const roles=req.mode==='team'?[...teamRoles,'audit']:[req.mode]
   return {owner:randomUUID(),paused:false,deadline:Date.now()+30*60000,
     ...(req.automatic?{automatic:true}:{singleChat:true}),
@@ -14,9 +20,10 @@ export function scopeOf(req){
   const d=req.dispatch
   return hash([req.requestId,req.modId,req.mode,req.stages,req.docIds,req.designDigest,req.inputs,req.groups,req.reuse,req.settings,
     req.planId,req.optionsHash,req.transport,req.replaceBusy,req.textReceipt,req.desktop,
-    d?.deadline,d?.tasks.map(({role,jobId,taskId})=>[role,jobId,taskId]),
+    d?.deadline,d?.tasks.map(({role,jobId,taskId,docId})=>[role,jobId,taskId,...(docId?[docId]:[])]),
     ...(d?.singleChat?['single-chat-v1']:[]),
     ...(d?.priorChats?['prior-chats-v1',d.priorChats]:[]),
+    ...(req.parallel?['joint-v1',req.parallel,req.requestCount,req.concurrency,req.chatCount]:[]),
     ...(req.panelOnly?['panel-only-v1']:[]),
     ...(req.transport==='cli'?['cli-v1',req.sendIds,req.reuseIds]:[]),
     ...(req.automatic||d?.automatic?[req.automatic,d?.automatic,d?.tasks.map(t=>t.dispatchKey)]:[])])
@@ -24,7 +31,9 @@ export function scopeOf(req){
 export function snapshot(req,active){
   const d=req.dispatch
   if(!d||req.jobStatus!=='running')return {}
-  const tasks=d.tasks.map(({jobId,role,status})=>({jobId,role,status,
+  const tasks=d.tasks.map(({jobId,role,status,docId,taskId})=>({jobId,role,
+    status:req.parallel&&active?.recover&&status==='running'&&!active.attached.has(taskId)?'pending':status,
+    ...(docId?{docId}:{}),
     phase:status==='complete'?'complete':active?.owner===d.owner&&active.phases?.get(jobId)||'waiting'}))
   return {paused:d.paused,recoverable:!d.paused&&active?.owner!==d.owner,
     ...(d.automatic?{automatic:true}:{}),tasks,phase:overallPhase(tasks)}
@@ -130,8 +139,10 @@ export async function controlTasks(desktop,root,req,action){
 // On reconnect the desktop runner reads the existing committed outputs locally.
 export async function runDispatch(job,args,run,checkpoint){
   const {dispatch,info}=job
+  const docId=partitioned(info.parallel)?args.docs[0].id:undefined
   async function launch(role,payload){
-    const child=dispatch.tasks.find(t=>t.role===role)
+    const child=dispatch.tasks.find(t=>t.role===role&&t.docId===docId)
+    const priorChat=dispatch.priorChats?.[docId?info.docIds.indexOf(docId)+'.'+role:role]
     const mark=status=>checkpoint(job,req=>{
       const record=req.dispatch.tasks.find(t=>t.taskId===child.taskId)
       if(record.status!=='complete')record.status=status
@@ -139,7 +150,8 @@ export async function runDispatch(job,args,run,checkpoint){
     const raw=await run({...args,...payload,mode:info.mode,jobId:child.jobId,
       ...(info.panelOnly?{panelOnly:true}:{}),
       ...(dispatch.singleChat?{singleBatch:info.jobId}:{}),
-      ...(dispatch.priorChats?.[role]?{priorChat:dispatch.priorChats[role]}:{}),
+      ...(priorChat?{priorChat}:{}),
+      ...(info.parallel?{parallel:info.parallel,...(docId?{part:role}:{})}:{}),
       ...(dispatch.automatic?{automatic:{dispatchKey:child.dispatchKey,batchId:info.jobId,
         ...(role==='mechanics'?{auditId:dispatch.tasks.at(-1).taskId}:{})}}:{}),
       taskId:child.taskId,deadline:dispatch.deadline,recover:job.recover,role:info.mode==='team'?role:undefined,
@@ -156,6 +168,18 @@ export async function runDispatch(job,args,run,checkpoint){
     if(info.mode==='team')validateTeam(raw,role,args.docs.length)
     await mark('complete')
     return raw
+  }
+  if(info.parallel==='category'){
+    const quick=info.mode==='quick'
+    const index=quick?undefined:await launch('understand',deepStage(args))
+    const results=await Promise.allSettled(teamRoles.map(role=>launch(role,teamStage(args,role,{},quick,index))))
+    const failed=results.find(r=>r.status==='rejected')
+    if(failed)throw failed.reason
+    const draft={items:results.flatMap(r=>r.value.items).sort((a,b)=>a.line-b.line)}
+    if(quick)return draft
+    const previous=[index,draft]
+    const audited=await launch('audit',deepStage(args,previous))
+    return attachAudit(audited,args,previous)
   }
   if(info.mode!=='team')return launch(info.mode,{})
   try{

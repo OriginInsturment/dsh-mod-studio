@@ -99,3 +99,55 @@ test('missing executable does not expose local paths', async () => {
   const run = createAiRunner({executable:()=>path.join(process.execPath, 'private-path', 'missing-cli')})
   await assert.rejects(run(request), err => err instanceof AiRunnerError && /无法启动|无法确认.*MCP/.test(err.message) && !err.message.includes('private-path'))
 })
+
+test('反馈分析仅将已核准截图以独立临时文件交给 CLI，模型工作目录为空，结束清理',async()=>{
+  const {run,calls}=fake(echo)
+  const image={name:'../original.png',data:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}
+  assert.deepEqual(await run({...request,images:[image,image]}),{text:prompt})
+  const [{args,contents,root,cwdContents}]=calls
+  assert.equal(args.filter(k=>k==='--image').length,2)
+  assert.deepEqual(cwdContents,[])
+  for(const [i,key] of args.entries())if(key==='--image'){
+    assert.equal(path.dirname(args[i+1]),root)
+    assert.ok(contents.includes(path.basename(args[i+1])))
+  }
+  assert.doesNotMatch(JSON.stringify(args),/original|iVBOR/)
+  assert.equal(existsSync(root),false)
+  await assert.rejects(run({...request,images:[image,{data:'file:///invalid'}]}))
+  assert.equal(calls.length,1)
+})
+
+test('CLI 准备好发送后再次验证，临时材料过期时不启动执行进程',async()=>{
+  const {run,calls}=fake(echo)
+  const beforeSend=async()=>{throw Error('预览已过期')}
+  await assert.rejects(run({...request,beforeSend}),/过期/)
+  assert.deepEqual(calls,[])
+})
+
+test('CLI 实际启动参数按识别、解析、单文件、批量和反馈选择固定指令，保留工具隔离',async()=>{
+  const {implementationProvider,feedbackProvider}=await import('../../dsh-native/src/native-host.mjs')
+  const {implementationSchema}=await import('../src/implementation-diff.mjs')
+  const {schema:batchSchema}=await import('../src/implementation-batch-diff.mjs')
+  const {run,calls}=fake(echo)
+  const providers={run,login:async()=>{},verify:async()=>{}}
+  const write=implementationProvider(providers),feedback=feedbackProvider(providers)
+  const args={...request,signal:new AbortController().signal,settings:{model:'gpt-6.2-sol',effort:'medium'},
+    executor:'cli',profile:write.cliProfile(),beforeSend:async()=>{}}
+  await run(request)
+  await run({...request,purpose:'analysis'})
+  await write({...args,schema:implementationSchema})
+  await write({...args,schema:batchSchema})
+  await feedback(args)
+  assert.equal(calls.length,5)
+  for(const [i,expected] of [/Only extract/,/analyze.*code/i,/C#.*replacement/i,/C#.*replacement/i,/feedback/i].entries()){
+    const {args}=calls[i]
+    const instructions=args.filter(x=>x.startsWith('developer_instructions='))
+    assert.equal(instructions.length,1)
+    assert.match(instructions[0],expected)
+    assert.match(instructions[0],/Never use tools or inspect files/)
+    if(i)assert.doesNotMatch(instructions[0],/Only extract/)
+    assert.equal(args[args.indexOf('--sandbox')+1],'read-only')
+  }
+  await assert.rejects(run({...request,purpose:'arbitrary'}))
+  assert.equal(calls.length,5)
+})

@@ -11,7 +11,7 @@ export function ProtoPage({page,className='',wrap=true,children,...props}){
 }
 const targets={doc:'design',ai:'analysis',pw:'powers',rl:'relics',pt:'potions',ev:'events',en:'enchantments',kw:'tips',src:'source',kb:'knowledge',rel:'release',set:'settings',先古:'ancients',怪物:'monsters',充能球:'orbs'}
 export function ProtoNav({ctx,count}){
- const section=(group,n)=>group.items.map(({key,label,icon})=>{
+ const section=(group,n)=>(n===0?[...group.items,{key:'collaboration',label:'AI 协作',icon:'link'}]:group.items).map(({key,label,icon})=>{
    const tab=targets[key==='list'?label:key]||key
    const active=ctx.tab===tab||(tab==='knowledge'&&ctx.tab==='migration-guide')
    const number=n===1?count(tab):null

@@ -260,7 +260,7 @@ test('通读的正文行结论分别比对，未展开暂缓及隔离的越界�
   assert.ok(modelSource(source,item,new Map(),[item]).source)
 })
 
-test('长稿主批摘录短时对齐邻批独有的行为、字段与暂缓结论，在完整原稿再次核验',async()=>{
+test('长稿跨行行为、字段与暂缓结论一次提取，在完整原稿再次核验',async()=>{
   const lines=Array(82).fill('')
   lines[63]='卡牌：薄冰'
   lines[64]='费用：1'
@@ -272,7 +272,7 @@ test('长稿主批摘录短时对齐邻批独有的行为、字段与暂缓结�
     actions:['抽1张牌'],dependencies:[],assets:[],cleanup:''}
   const deferred={kind:'deferred',text:'暂缓实装。',lines:[78],target:'',origin:'explicit'}
   const extra={...main,end:78,fields:[...main.fields,{key:'draw',value:'1',line:77}],behaviors:[behavior],insights:[deferred]}
-  const replies=[{...index,themes:[]},{items:[main]},{items:[extra]},{remove:[],replace:[],add:[]}]
+  const replies=[{...index,themes:[]},{items:[extra]},{remove:[],replace:[],add:[]}]
   const result=await recognizeCliDoc({doc:source,mode:'deep',settings,step:(_key,_label,produce)=>produce(),run:async()=>replies.shift()})
   const [{parsed}]=checkAnswers([source],result,true,true)
   const [item]=parsed.items
@@ -280,4 +280,17 @@ test('长稿主批摘录短时对齐邻批独有的行为、字段与暂缓结�
   assert.deepEqual(item.modelEvidence.fields,extra.fields)
   assert.deepEqual(item.behaviors,[behavior])
   assert.deepEqual(item.insights,[deferred])
+})
+
+test('DSH 新深度任务不复用分批结果，旧记录仍按原协议核对',async()=>{
+  const root='r',modId='m',docIds=[doc.id],mode='deep',w={docs:[doc]}
+  const digest=await designDigest(w,docIds)
+  const {options,inputs}=await selection({root,project:{modId}},{modId,mode,docIds,designDigest:digest,transport:'cli',
+    cliAvailable:true,settings:{model:'dsh-native',effort:'medium',instruction:''}},w,{root,requests:[]})
+  assert.equal(options.settings.fullDocument,1)
+  assert.equal(inputs[0].key,currentPageKey(root,modId,doc,options,w))
+  delete options.settings.fullDocument
+  const legacy=pageKey(root,modId,doc,options.settings,mode,digest)
+  assert.notEqual(legacy,inputs[0].key)
+  assert.equal(legacy,currentPageKey(root,modId,doc,options,w))
 })

@@ -113,3 +113,11 @@ for(const outcome of ['timeout','reject','throw'])test('idle '+outcome+' refuses
     assert.equal(warning.mock.callCount(),1)
     assert.doesNotMatch(warning.mock.calls[0].arguments.join(' '),/host error|虚拟稿件/)
   })
+
+test('AI 写入在隔离工具后重新核对任务，过期不发送',async()=>{
+  const f=fixture()
+  f.spec.purpose='implementation'
+  f.spec.beforeSend=async()=>{throw Error('材料已过期')}
+  await assert.rejects(f.run(),/过期/)
+  assert.deepEqual(f.calls,['create'])
+})

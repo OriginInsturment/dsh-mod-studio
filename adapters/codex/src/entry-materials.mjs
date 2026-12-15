@@ -1,3 +1,4 @@
+import {projectPathKey,resolveImplementationPath} from '../../../design.js'
 import {implementation,identity} from './entry-identity.mjs'
 import {readExact,optionalText,designPath,ownership,fingerprint} from './entry-transaction.mjs'
 import {hash,stale} from './review-store.mjs'
@@ -73,7 +74,7 @@ function designs(w,actual,ref,scan,reviewed){
     if(boundDesign(ref.kind)&&(item.id!==ref.designId||item.docId!==ref.docId))continue
     const preset=item.candidate?.preset?.className
     if([item.className,preset].some(name=>name&&actual.className&&name!==actual.className))continue
-    const linked=list(item.files).some(f=>clean(f)===actual.file)
+    const linked=list(item.files).some(f=>projectPathKey(f)===projectPathKey(actual.file))
     const confirmed=reviewed&&item.id===reviewed.designId&&item.docId===reviewed.docId&&
       item.line===reviewed.line&&item.excerpt===reviewed.excerpt
     if(!linked&&(item.files?.length||!confirmed&&(!preset||preset!==actual.className||scan.filter(x=>x.className===preset).length!==1)))continue
@@ -102,7 +103,7 @@ function referencedFiles(files,scan,actual,main){
   return [...names.values()].flatMap(paths=>paths.size===1?[...paths]:[])
 }
 function dependencyChoices(files,scan,actual,main,linked){
-  const direct=new Set(linked.map(clean))
+  const direct=new Set(linked.map(path=>resolveImplementationPath(files,path)).filter(Boolean))
   // Shared source files can mention types belonging to a different mechanism.
   if(!boundDesign(actual.kind))for(const file of referencedFiles(files,scan,actual,main))direct.add(file)
   return files.filter(f=>f.path!==actual.file&&/\.(cs|gd)$/i.test(f.path)&&direct.has(f.path))

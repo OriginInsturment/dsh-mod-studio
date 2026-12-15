@@ -179,3 +179,40 @@ test('不得把另一种预设当作绑定目标，作者决定也要经过材�
   assert.deepEqual(denied.sources,[])
   assert.deepEqual(denied.items[1].materials,[])
 })
+
+test('批量使用显式命名空间与工程子目录，拒绝受保护类型和关键字',async t=>{
+  const {capture,tools}=await fixture(t)
+  tools.reads.fileList=async()=>({files:[{path:'Scripts/UI/Panel.cs'}]})
+  const target={className:'Tide',namespace:'Sample.UI',directory:'Scripts/UI'}
+  const run=override=>capture(['m'],{classes:{m:{...target,...override}}})
+  const [f]=(await run({})).sources
+  assert.equal(f.file,'Scripts/UI/Tide.cs')
+  assert.match(f.base,/namespace Sample.UI;/)
+  for(const bad of [{directory:'Scripts/Pools'},{namespace:'Sample.class'},{className:'while'},{className:'lamp'}])
+    assert.equal((await run(bad)).sources.length,0)
+})
+
+test('历史大小写及反斜杠绑定在分析、单项和批量均只解析到磁盘唯一形式',async t=>{
+  const {capture,tools,w,decisions,approve}=await fixture(t)
+  const {captureImplementation}=await import('../src/implementation-scope.mjs')
+  const {implementation}=await import('../src/entry-identity.mjs')
+  const item=w.items[0],file='Scripts/Lamp.cs'
+  w.items[1].files=['Scripts/LampHooks.cs']
+  for(const saved of ['Scripts\\Lamp.cs','scripts/lamp.cs']){
+    item.files=[saved]
+    Object.assign(decisions,await approve())
+    const binding={kind:'mechanism',designId:item.id,docId:item.docId,excerpt:item.excerpt}
+    const inspect=()=>captureImplementation(tools.current,{target:{mode:'source',file:saved,binding,context:item.excerpt}},tools)
+    const analyze=()=>implementation(tools.current,{...binding,file:saved},tools.reads,{analysis:true})
+    const original=tools.reads.fileList
+    assert.equal((await inspect()).file,file)
+    assert.equal((await analyze()).file,file)
+    assert.equal((await capture(['m'])).sources[0].file,file)
+    assert.deepEqual(item.files,[saved])
+    tools.reads.fileList=async()=>({files:[{path:file},{path:'Scripts/lamp.cs'}]})
+    await assert.rejects(inspect())
+    await assert.rejects(analyze())
+    assert.deepEqual((await capture(['m'])).sources,[])
+    tools.reads.fileList=original
+  }
+})

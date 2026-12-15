@@ -118,10 +118,10 @@ test('必填齐全的起始牌一次确认直接保存，数量行与定义同�
   assert.equal((await f.read()).pending.length,0)
 })
 
-test('确认前分批估算不计缓存，终审前的公式可见但不是可执行字段',()=>{
+test('确认前按篇估算不计缓存，终审前的公式可见但不是可执行字段',()=>{
   const args={options:{transport:'cli',mode:'deep'},docs:[{id:'a',content:Array(65).fill('甲').join('\n')},
     {id:'b',content:'乙'},{id:'c',content:'未发送'}],sendIds:['a','b'],reuseIds:['c']}
-  assert.equal(recognitionEstimate(args),'预计 7 次模型请求 · 跨稿引用仅在本地核对 · 缓存稿件不发送')
+  assert.equal(recognitionEstimate(args),'预计 6 次模型请求 · 跨稿引用仅在本地核对 · 缓存稿件不发送')
   assert.match(recognitionEstimate({...args,options:{transport:'chat',mode:'deep'}}),/共同终审/)
   assert.match(recognitionEstimate({...args,options:{transport:'chat',mode:'quick'}}),/不做独立终审/)
   assert.deepEqual(auditNotes({previous:token.insights}),token.insights.map(i=>i.text))

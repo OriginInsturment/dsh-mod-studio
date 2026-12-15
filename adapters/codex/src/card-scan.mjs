@@ -240,7 +240,7 @@ export function transformCardScan(source,catalog){
   patch('    const clean=maskCSharp(text)',String.raw`    const clean=maskCSharp(text)
     const sourceDigest=hashOf(text)
     for(const [,name] of clean.matchAll(/\bglobal\s+using\s+@?(\w+)\s*=/g))globalAliases.add(name)`)
-  patch('        isGenerated: isGeneratedSource(relative, text),','        sourceDigest,\n        isGenerated: isGeneratedSource(relative, text),')
+  patch('        isGenerated: isGeneratedSource(relative, text, ownership),','        sourceDigest,\n        isGenerated: isGeneratedSource(relative, text, ownership),')
   patch('const varKeyMatch = /const\\s+string\\s+Key\\s*=\\s*"([^"]+)"/.exec(block)',String.raw`const varKeyMatch = /\bconst\s+string\s+Key\s*=\s*"([\w-]+)"\s*;/.exec(maskCSharp(block,true))`)
   patch('const key = /const\\s+string\\s+Key\\s*=\\s*"([^"]+)"/.exec(item.block)?.[1]','const key = item.varKey')
   const before=source.indexOf("      const base = declaration.includes(':')",source.indexOf(marker))

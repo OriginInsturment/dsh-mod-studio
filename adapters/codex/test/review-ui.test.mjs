@@ -121,11 +121,11 @@ test('review: history has per-item results, return and specific content targets'
   assert.deepEqual(reviewDestination(result),['cards',{pendingId:'uid',section:'pending'}])
   assert.deepEqual(reviewDestination({...result,pendingId:null,uid:'abc',action:'create'}),['cards',{id:'abc'}])
 })
-test('desktop import history exposes item, batch and whole-batch withdrawal, keeping a separate confirmation',()=>{
+for(const desktopAI of [false,true])test(`${desktopAI?'Codex':'DSH'} import history exposes item, batch and whole-batch withdrawal, keeping a separate confirmation`,()=>{
   const {session,slot}=start()
   session.report={batchId:'a',results:[{id:'0',kind:'cards',name:'星火',action:'pending',pendingId:'uid',undoId:'op'}]}
   session.history=[session.report]
-  const html=panel(session,{ctx:{...ctx,desktopAI:true}})
+  const html=panel(session,{ctx:{...ctx,desktopAI}})
   assert.match(html,/批量撤回/)
   assert.match(html,/全部撤回/)
   assert.match(html,/撤回此项/)
@@ -133,7 +133,10 @@ test('desktop import history exposes item, batch and whole-batch withdrawal, kee
   session.report=null
   slot.rows[0].status='finished'
   slot.focus='0'
-  assert.match(panel(session,{ctx:{...ctx,desktopAI:true}}),/撤回此项/)
+  slot.destinations.set('0',{importBatch:'a'})
+  const detail=panel(session,{ctx:{...ctx,desktopAI}})
+  for(const label of ['撤回此项','批量撤回','全部撤回'])assert.ok(detail.includes(label),label)
+  assert.doesNotMatch(detail,/确认撤回/)
 })
 test('model event review shows verified stages and option text before import',()=>{
   const session=reviewSession({},'fixture')

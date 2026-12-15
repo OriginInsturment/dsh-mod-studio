@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import {readdir,readFile,writeFile} from 'node:fs/promises'
+import {readFile,writeFile} from 'node:fs/promises'
 import path from 'node:path'
 import {docs} from '../public-rule-fixture.mjs'
 
 // Real packaged panel and AppBridge, isolated stdio host and Demo project.
-// The second batch contributes a mechanism. The audit adds a missed relic.
+// The full document includes a mechanism past line 64. The audit adds a missed relic.
 export async function run({frame,page,fixture,nav,shot,output}){
   const f=await fixture('empty')
   const doc={...docs[1],title:'潮声与晨钟',content:docs[1].content+'\n'.repeat(55)+docs[0].content}
@@ -29,7 +29,7 @@ export async function run({frame,page,fixture,nav,shot,output}){
     assert.equal(await frame.getByRole('dialog').count(),0)
     if(await rail.count()){
       const text=(await rail.innerText()).replace('聊天识别','')
-      assert.doesNotMatch(text,/TXT|下载|本地路径|聊天|放行|自动调度|停止等待/)
+      assert.doesNotMatch(text,/下载|本地路径|聊天|放行|自动调度|停止等待/)
     }
   }
 
@@ -73,7 +73,7 @@ export async function run({frame,page,fixture,nav,shot,output}){
   await shot('01-confirm')
   await button('确认发送').evaluate(b=>{b.click();b.click()})
   const progress=rail.locator('.dd-compact-actions [role=status]')
-  await progress.filter({hasText:'分批提取 2/2'}).waitFor()
+  await progress.filter({hasText:'整体提取'}).waitFor()
   assert.ok(await selector('模型').isDisabled())
   assert.ok(await button('聊天识别').isDisabled())
   assert.ok(await button('暂停').isEnabled())
@@ -89,16 +89,16 @@ export async function run({frame,page,fixture,nav,shot,output}){
     for(const key of ['desktop','replaceBusy','automatic','textReceipt'])assert.ok(!Object.hasOwn(payload,key))
   }
   await noChat()
-  await shot('02-second-batch')
+  await shot('02-full-extract')
   await writeFile(path.join(f.data,'cli-continue'),'ready')
   await button('从断点继续').waitFor()
   const failed=await job()
   assert.equal(failed.status,'error')
   assert.equal(failed.resumable,true)
   assert.deepEqual((await f.call('review-state')).batches,[])
-  assert.deepEqual((await trace()).filter(s=>s!=='login'),['understand','extract-1','extract-2','audit'])
+  assert.deepEqual((await trace()).filter(s=>s!=='login'),['understand','extract','audit'])
   assert.equal(failed.progress.draftCount,2)
-  assert.match(await rail.innerText(),/增量审查.*已保留 3 步.*已提取 2 项/s)
+  assert.match(await rail.innerText(),/全文复核.*已保留 2 步.*已提取 2 项/s)
   await frame.locator('.dd-doc-name').filter({hasText:doc.title}).getByText(/待续/).waitFor()
   await frame.locator('.dd-result-pane').getByText(/本篇识别已中断，可从断点继续/).waitFor()
   await noChat()
@@ -112,8 +112,9 @@ export async function run({frame,page,fixture,nav,shot,output}){
   assert.equal(ready.planId,failed.planId)
   assert.equal(calls('review-ai-start').length,1)
   assert.equal(calls('review-ai-resume').length,1)
-  assert.deepEqual((await trace()).filter(s=>s!=='login'),['understand','extract-1','extract-2','audit','audit'])
+  assert.deepEqual((await trace()).filter(s=>s!=='login'),['understand','extract','audit','audit'])
   await noChat()
+  assert.equal(await rail.getByLabel('识别结果 TXT 路径').inputValue(),ready.receipt.files[0].path)
   await shot('04-complete')
   await button('查看复核结果').click()
   await frame.locator('fieldset.er:enabled').waitFor()
@@ -123,8 +124,20 @@ export async function run({frame,page,fixture,nav,shot,output}){
   assert.deepEqual(state.batches.map(b=>b.count),[3])
   assert.deepEqual(state.pending,[])
   assert.deepEqual((await f.call('project-record-read',{kind:'design',name:'workspace'})).value,workspace)
-  assert.deepEqual((await readdir(path.dirname(f.root),{recursive:true})).filter(name=>/\.txt$/i.test(name)),[])
+  assert.equal(ready.receipt.files.length,1)
   await noChat()
+  const action=name=>frame.getByRole('button',{name,exact:true})
+  await action('全选可导入').click()
+  await action('确认写入内容页').click()
+  await action('继续复核').click()
+  await action('撤回此项').waitFor()
+  await action('批量撤回').waitFor()
+  await action('全部撤回').click()
+  await action('确认撤回').waitFor()
+  await shot('06-withdraw')
+  await action('确认撤回').click()
+  await action('继续复核').click()
+  await action('撤回此项').waitFor({state:'detached'})
   await writeFile(path.join(output,'trace.json'),JSON.stringify({stages:await trace(),starts:calls('review-ai-start').length,
     resumes:calls('review-ai-resume').length,items:state.batches[0].count},null,2))
 }

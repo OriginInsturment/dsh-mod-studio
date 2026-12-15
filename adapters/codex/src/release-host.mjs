@@ -69,7 +69,7 @@ async function releases(root,action,args,current) {
   ensure(args,revision)
   if(!m.file) throw Error('未找到 Mod 清单。')
   let releaseCheck
-  if(!current.nativeDsh&&(action==='studio-release-check'||action==='studio-release-save'&&args.entry?.status==='已发布')){
+  if((action==='studio-release-check'||action==='studio-release-save'&&args.entry?.status==='已发布')){
     const relative=text(args.folder,500).replaceAll('\\','/')
     if(!relative||relative.split('/').some(p=>!p||p==='.'||p==='..'||p.startsWith('.')||/[:\0-\x1f]|[ .]$/.test(p)))
       throw Error('请填写工程内正式包的相对目录。')
@@ -238,7 +238,7 @@ async function state(root,current,args) {
   const rows=refs.split('\n').filter(Boolean).map(line=>line.split('\t'))
   const head=branch?(rows.find(x=>x[0]==='refs/heads/'+branch)?.[1]||''):await git(root,'rev-parse','HEAD')
   const files=await changed(root,repoRoot)
-  if(!current.nativeDsh)for(const file of files)if(/^test-export\//i.test(file.path)){
+  for(const file of files)if(/^test-export\//i.test(file.path)){
     file.selected=false
     file.group='默认不提交'
   }

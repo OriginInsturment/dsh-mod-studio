@@ -1,3 +1,5 @@
+import {confirmedMechanism} from './implementation-scope.mjs'
+import {createCollaboration} from './collaboration.mjs'
 import {createEditBufferStore} from './edit-buffer-store.mjs'
 import {createFieldSync} from './field-sync-host.mjs'
 import {createTestWorkflow} from './test-feedback.mjs'
@@ -134,7 +136,7 @@ export function startupReason(error){
   return '请检查工程路径和访问权限，或重新选择工程。'
 }
 
-export async function createHost({ workspace, data, excludedRoots = [], previewFrames, setDataRoot, reviewCheckpoint, aiRunner, chatRunner, recognitionCli, receiptRunner, implementationRunner, desktopTasks, entryCheckpoint, proposalCheckpoint, testRuntime }, loadStudio) {
+export async function createHost({ collabHome, workspace, data, excludedRoots = [], previewFrames, setDataRoot, reviewCheckpoint, aiRunner, chatRunner, recognitionCli, receiptRunner, implementationRunner, feedbackRunner, desktopTasks, entryCheckpoint, proposalCheckpoint, testRuntime }, loadStudio) {
   const workspaceRoot = await realpath(workspace)
   const dataRoot = await closestReal(path.resolve(data))
   const excluded = excludedRoots.map(value => path.resolve(value))
@@ -201,6 +203,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
   // Only the native adapter supplies a data-root setter. Neither the project
   // manifest nor a panel request can opt out of the Codex release checks.
   const nativeDsh=typeof setDataRoot==='function'&&!desktopTasks
+  const workshopPreparations=new Map()
   const targetGuard=current=>fn=>withReleaseTargets({dataRoot,guardData,local,root:current.root},async(targets,hashes)=>{
     const live=await state()
     if(live.root!==current.root||live.project?.modId!==current.project.modId||
@@ -385,13 +388,21 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     }})
   const fieldSync=createFieldSync({local,reviews,buffers,revisions,scanCurrent,verify:verifyImplementation,
     guard:ensureGroupSettled,checkpoint:proposalCheckpoint})
-  const testing=createTestWorkflow({local,dataRoot,guardData,checkExcluded,runtime:testRuntime,runner:aiRunner,serial,scanCurrent,
+  const testing=createTestWorkflow({local,dataRoot,guardData,checkExcluded,runtime:testRuntime,runner:feedbackRunner??aiRunner,serial,scanCurrent,
     reads:root=>projectReads(root,contentPath,localizationEntries,readStudioOwnership),
     async verify({root,modId}){
       const selected=await state()
       if(selected.root!==root||selected.project?.modId!==modId||await projectPath(root)!==root)stale()
       await checkCardProject(root)
     }})
+  const collaboration=createCollaboration({nativeDsh,home:collabHome,async fresh(root,modId){
+    await verifyImplementation({root,modId})
+    const current=await scanCurrent(root,modId)
+    await ensureGroupSettled(current)
+    return {...current,presetOwner:engine.studioPresetOwner?.(),drafts:await checkCardWrite(current),buffers:await buffers.read(root),
+      revisions:await revisions.read(root),ledger:await reviews.unlocked(root),
+      reads:projectReads(root,contentPath,localizationEntries,readStudioOwnership)}
+  }})
   async function scanCurrent(root,modId){
     const result=await api(new Request('http://studio.invalid/api/mod-studio',{
       method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action:'scan',projectRoot:root})}))
@@ -565,7 +576,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     let buildInfo={}
     const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','delete-character','delete-character-preset','replace-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
     const ruleAction=action==='desktop-rules-read'||action==='desktop-rules-save'
-    if (ruleAction || scopedActions.has(action) || action.startsWith('card-values-') || action.startsWith('entry-') || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
+    if (action.startsWith('collab-') || ruleAction || scopedActions.has(action) || action.startsWith('card-values-') || action.startsWith('entry-') || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
         status: 409, body: { ok: false, error: { code: 'mod-studio/project-changed', message: 'The selected project changed. Reload the studio before retrying.' } },
@@ -574,6 +585,10 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
       const success = data => ({status:200,body:{ok:true,...data}})
       const reads = projectReads(root,contentPath,localizationEntries,readStudioOwnership)
       try {
+        if(action.startsWith('collab-')){
+          if(!root||!current.project?.modId||await projectPath(root)!==root)stale()
+          return success(await collaboration(current,args))
+        }
         if(['sync','sync-apply','sync-recover','compile-project','entry-impl-apply','entry-impl-undo','entry-impl-batch-start',
           'entry-impl-batch-resume','entry-impl-batch-repair','entry-impl-batch-retry','entry-apply','entry-undo','entry-recover',
           'card-values-apply','card-values-undo','review-inspect','review-apply','review-complete','review-undo-apply',
@@ -583,7 +598,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
         if(ruleAction){
           const {modId}=args
           const verify=async()=>{
-            if(!desktopTasks||!modId||current.project?.modId!==modId||await projectPath(root)!==root||
+            if(!(desktopTasks||nativeDsh)||!modId||current.project?.modId!==modId||await projectPath(root)!==root||
               (await readJson(await guardData(selection)))?.root!==root)stale('工程或 Mod 身份已变化。')
           }
           await verify()
@@ -658,6 +673,9 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
           if (await projectPath(root) !== root) throw Error('工程实际路径已改变，请重新打开。')
           if(action!=='delete-character-preset')await guardDestructive(await scanCurrent(root,current.project.modId),args)
         }
+        if((action==='mechanism-plan'||action==='mechanism-write')&&args.mechanism?.docId){
+          args.mechanism=await confirmedMechanism(root,args.mechanism)
+        }
         if(action==='translate-localization'&&args.confirmOnline!==true)throw Error('请先确认将中文本地化内容发送给在线翻译服务。')
         if (action === 'compile-record') return success({record:await local.compile.get(root)})
         if (action.startsWith('studio-') || ['translate-localization','edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','project-design-save','project-file-open','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','compile-project','project-settings','adapt-check','adapt-deps'].includes(action)) {
@@ -703,17 +721,17 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
         if (action === 'adapt-deps') return success(await checkDependencyRepos({root,contentPath}))
         if (action.startsWith('studio-workshop-')) {
           if (action === 'studio-workshop-info') return success(await workshopInfo({state:current}))
-          if(!nativeDsh&&(!current.project?.modJsonFile||!current.project.modId||
+          if((!current.project?.modJsonFile||!current.project.modId||
              typeof current.project.version!=='string'||!current.project.version.trim()))
             throw Error('未识别到有效的工程清单、Mod ID 和版本，请先核对根目录并重新扫描。')
-          const input={root,state:{...current,nativeDsh,withTargetGuard:targetGuard(current)},contentPath,args}
+          const input={root,state:{...current,nativeDsh,workshopPreparations,withTargetGuard:targetGuard(current)},contentPath,args}
           if (action === 'studio-workshop-prepare') return success(await workshopPrepare(input))
           if (action === 'studio-workshop-publish') return success(await workshopPublish(input))
           throw Error('未知的创意工坊操作。')
         }
         if (action.startsWith('studio-git-')||action.startsWith('studio-release-')){
           const input={...current,nativeDsh,compile:await local.compile.get(root)}
-          if(!nativeDsh&&(action==='studio-release-check'||action==='studio-release-save'&&args.entry?.status==='已发布')){
+          if(action.startsWith('studio-release-')){
             if(await projectPath(root)!==root)stale()
             return await withWorkspaceLock(root,()=>targetGuard(current)(async (activeTargets,debugHashes)=>{
               return success(await releaseAction(root,action,args,{...input,activeTargets,debugHashes,contentPath}))
@@ -737,14 +755,15 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
             await saveDesign(current,args)
             // Remember removals even if the author re-adds the same item before
             // opening the rule panel. A private file error must not undo a design save.
-            if(desktopTasks&&current.project?.modId)
+            if((desktopTasks||nativeDsh)&&current.project?.modId)
               await ruleDecisions(local.ruleDecisions,root,current.project.modId,ledger,args.value)
                 .catch(error=>console.error('无法更新本机规则复核状态',error.message))
             return {saved:true,revision:revision(root,args.value)}
           }))
         }
         if (action === 'project-design-save')return success(await saveDesign(current,args))
-        if (action === 'studio-settings'||action==='studio-manifest')return success(await settings(current,reads,args))
+        if(action==='studio-settings')return success(await settings(current,reads,args))
+        if(action==='studio-manifest')return success(await withWorkspaceLock(root,()=>settings(current,reads,args)))
         if(action==='ai-code-read'){
           if(typeof args.path!=='string'||!(/\.(cs|gd)$/i.test(args.path))||args.path.split(/[\\/]/).some(x=>x.startsWith('.')))throw Error('关联代码仅限非隐藏目录中的 C# 或 GDScript。')
           return success(await reads.text(args.path))
@@ -761,7 +780,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
         }
         if (action === 'project-record-append') {
           if (args.kind !== 'records' || !args.entry || typeof args.entry !== 'object' || Array.isArray(args.entry)) throw Error('记录类型或内容无效。')
-          if(!nativeDsh&&args.name==='releases')throw Error('请从发布页核对正式包后保存发布记录。')
+          if(args.name==='releases')throw Error('请从发布页核对正式包后保存发布记录。')
           if(args.name==='resolved-issues'){
             const records=await readRecord(root,'records',args.name)
             if(records?.entries?.some(x=>x.version===args.entry.version&&x.id===args.entry.id))return success(records)
@@ -840,10 +859,25 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     let response
     if (action === 'compile-project') compiling = {root:args.projectRoot,id:args.compileId,controller:new AbortController()}
     try {
-      response = await api(new Request('http://studio.invalid/api/mod-studio', {
+      const execute = () => api(new Request('http://studio.invalid/api/mod-studio', {
         signal: compiling?.controller.signal,
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args),
       }))
+      if(action==='project-settings'){
+        return await withWorkspaceLock(args.projectRoot,async()=>{
+          const live=await state()
+          if(live.root!==args.projectRoot||await projectPath(live.root)!==live.root)stale()
+          if(args.externalDependencies!==undefined){
+            const reads=projectReads(live.root,contentPath,localizationEntries,readStudioOwnership)
+            if((await settings(live,reads,{action:'studio-settings'})).revision!==args.manifestRevision)stale()
+          }
+          const reply=await execute()
+          return {status:reply.status,body:await reply.json()}
+        })
+      }
+      response = ['save-drafts','import-presets','delete-card','delete-character','replace-character','delete-character-preset',
+        'sync','sync-apply','sync-recover','localize','translate-localization','mechanism-write','create-pool','delete-pool','create-enum'].includes(action)
+        ? await withWorkspaceLock(args.projectRoot,execute) : await execute()
     } catch (error) {
       if (action === 'compile-project') await local.compile.save(args.projectRoot,{...buildInfo,compileId:args.compileId,at:new Date().toISOString(),projectRoot:args.projectRoot,passed:false,error:{code:error.code,message:error.message}})
       throw error
@@ -876,6 +910,7 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (body.ok && ['source-clear','source-configure'].includes(action) && startupIssue?.scope === 'mount') startupIssue = null
     if (body.ok && ['set-project','create-project'].includes(action)) await remember(body.project || body.state?.project)
     if(body.ok&&['set-project','create-project','clear-project'].includes(action)){
+      workshopPreparations.clear()
       await implementation.reset()
       fieldSync.reset()
       await testing.reset()
@@ -916,17 +951,21 @@ export async function createHost({ workspace, data, excludedRoots = [], previewF
     if (args.action === 'create') await guardCreate(args)
     if (['parse', 'import', 'concept-import'].includes(args.action) && args.path) args.path = await guardDocument(args.path)
     if (args.action === 'concept-import') await guardConceptInput(args)
+    let writeRoot
     if(['import','sync','localize'].includes(args.action)&&args.write){
       const current=await state()
+      writeRoot=current.root
       if(current.root){await ensureGroupSettled(current);await entryEdit.guard(current);await reviews.unlocked(current.root)}
     }
-    const result = await tool.execute(args, { signal: new AbortController().signal })
+    const execute=()=>tool.execute(args, { signal: new AbortController().signal })
+    const result = writeRoot?await withWorkspaceLock(writeRoot,execute):await execute()
     if (args.action === 'defaults' && result?.data) {
       result.data.defaultParent = workspaceRoot
       result.text = String(result.text || '').replace(/^Default parent:.*$/m, () => 'Default parent: ' + workspaceRoot)
     }
     if (args.action === 'open' && args.source && result.data?.project && startupIssue?.scope === 'mount') startupIssue = null
     if (args.action === 'open' || (args.action === 'create' && result.data?.opened)) {
+      workshopPreparations.clear()
       await implementation.reset()
       fieldSync.reset()
       await testing.reset()

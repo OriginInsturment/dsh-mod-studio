@@ -49,55 +49,51 @@ test('quick 一篇一次，保持旧格式并复用已完成的提取',async()=>
   assert.equal(checkAnswers([docs[0]],reply)[0].parsed.items.length,1)
 })
 
-test('deep 保留原稿空行、上下文与跨批定义，查漏按稳定序号增删改',async()=>{
+test('deep 保留原稿空行、上下文与跨章节定义，查漏按稳定序号增删改',async()=>{
   const lines=Array(130).fill('')
   for(const [line,name] of [[2,'甲'],[64,'乙'],[65,'丙'],[100,'丁'],[129,'戊'],[130,'己']])lines[line-1]=name
   const doc={id:'split',title:'甲\n乙',content:lines.join('\r\n')}
   const f=fixture('deep',doc)
   const delta={remove:[1],replace:[{id:4,item:row(129,'戊')}],add:[row(100,'丁')]}
-  const replies=[index,{items:[row(2,'甲'),row(64,'乙'),row(65,'丙')]},
-    {items:[row(64,'乙',{end:66})]},{items:[row(130,'己')]},delta]
+  const replies=[index,{items:[row(2,'甲'),row(64,'乙'),row(65,'丙'),row(130,'己')]},delta]
   const result=await f.recognize(()=>replies.shift())
-  assert.deepEqual(Object.keys(f.steps),['understand','extract-1','extract-2','extract-3','audit'])
+  assert.deepEqual(Object.keys(f.steps),['understand','extract','audit'])
   assert.deepEqual(result.items.map(r=>r.name),['乙','丙','丁','戊'])
   assert.equal(checkAnswers([doc],result,true)[0].parsed.items.length,4)
   const source=i=>JSON.parse(f.calls[i].prompt.split('\n').at(-1)).lines
-  assert.deepEqual(source(0),source(4))
-  assert.deepEqual(source(1).at(-1),[76,''])
-  assert.deepEqual(source(2)[0],[53,''])
-  assert.deepEqual(source(3).at(-1),[130,'己'])
+  assert.equal(f.calls.length,3)
+  for(let i=0;i<3;i++)assert.deepEqual(source(i),lines.map((v,n)=>[n+1,v]))
   assert.deepEqual(cliDraft(f.steps).items,[row(2,'甲'),row(64,'乙'),row(65,'丙'),row(130,'己')])
   assert.deepEqual(Object.keys(f.calls.at(-1).schema.properties),['remove','replace','add'])
   assert.match(f.calls.at(-1).prompt,/"id":4,"item":\{"line":130/)
   assert.deepEqual(await f.recognize(assert.fail),result)
   assert.equal(deepSchema.properties.items.items.required.includes('behaviors'),false)
-  f.steps['extract-1'].items.shift()
+  f.steps.extract.items.shift()
   await assert.rejects(f.recognize(assert.fail),/审查编号/)
 })
 
-test('deep 拒绝片段外行号，保留前批草稿，恢复后只跑未完成阶段',async()=>{
+test('deep 拒绝全文外行号，恢复后只跑未完成阶段',async()=>{
   const f=fixture('deep',{...docs[0],content:'甲\n'.repeat(70)})
-  const replies=[index,{items:[row(1,'甲')]},{items:[row(1,'甲')]}]
+  const replies=[index,{items:[row(72,'甲')]}]
   await assert.rejects(f.recognize(()=>replies.shift()),/行号/)
-  assert.deepEqual(cliDraft(f.steps),{items:[row(1,'甲')]})
-  assert.equal(cliDraft({understand:index}),null)
+  assert.equal(cliDraft(f.steps),null)
   assert.equal(cliDraft(),null)
-  const rest=[{items:[row(70,'甲')]},unchanged]
+  const rest=[{items:[row(70,'甲'),row(1,'甲')]},unchanged]
   const result=await f.recognize(()=>rest.shift())
-  assert.equal(f.calls.length,5)
+  assert.equal(f.calls.length,4)
   assert.deepEqual(result.items.map(r=>r.line),[1,70])
-  assert.deepEqual(cliDraft({...f.steps,'extract-2':{items:[null]}}),{items:[row(1,'甲')]})
+  assert.deepEqual(cliDraft({...f.steps,'extract-2':{items:[null]}}),result)
 })
 
-test('deep 按字数分批，单条长行仍完整，不能以错误索引跳过原稿',async()=>{
+test('deep 全文一次提取，单条长行仍完整，不能以错误索引跳过原稿',async()=>{
   const content=['甲'.repeat(4000),'乙','丙'.repeat(3499)].join('\n')
   const f=fixture('deep',{...docs[0],content})
   await assert.rejects(f.recognize(()=>({...index,categories:[{number:2,line:1,end:3,kind:'cards'}]})),/行号/)
   assert.deepEqual(f.steps,{})
-  const replies=[index,{items:[]},{items:[]},{items:[]},unchanged]
+  const replies=[index,{items:[]},unchanged]
   assert.deepEqual(await f.recognize(()=>replies.shift()),{items:[]})
-  assert.deepEqual(Object.values(f.steps).filter(s=>s.from).map(s=>[s.from,s.to]),[[1,1],[2,2],[3,3]])
-  assert.equal(JSON.parse(f.calls[2].prompt.split('\n').at(-1)).lines[0][1].length,4000)
+  assert.deepEqual(Object.keys(f.steps),['understand','extract','audit'])
+  assert.equal(JSON.parse(f.calls[2].prompt.split('\n').at(-1)).lines.map(row=>row[1]).join('\n'),content)
 })
 
 test('team 三组并发独立，失败后保留迟到的有效分组，补齐后才审查',async()=>{

@@ -16,6 +16,12 @@
  .dd-recognition-transport+.dd-compact-controls{padding-top:8px}
  .dd-compact-controls{padding:15px 15px 17px;display:grid;grid-template-columns:minmax(0,1fr);gap:14px;font-size:13px;line-height:1.5}
  .dd-compact-controls label{display:grid;gap:6px;color:light-dark(#373e53,#d3d9ea)}
+ .dd-compact-controls label.dd-parallel-check{display:flex;align-items:center;gap:7px}
+ .dd-parallel-check input{margin:0;accent-color:var(--ac)}
+ .dd-ai-task .dd-approved-source{white-space:pre-wrap;overflow-wrap:anywhere;max-height:210px;overflow:auto;font:inherit}
+ .dd-ai-task .dd-team-nav{max-height:210px;overflow:auto}
+ .dd-ai-task .dd-team-nav button{overflow-wrap:anywhere;text-align:left}
+ .dd-ai-task .dd-team-nav span{white-space:nowrap}
  .dd-compact-optional{margin-left:6px;color:light-dark(#555f75,#9da7bf);font-size:12px}
  .dd-compact-select{position:relative;display:block;min-width:0}
  .dd-compact-select svg{width:14px;height:14px;position:absolute;right:10px;top:calc(50% - 7px);pointer-events:none;color:light-dark(#555f75,#b8c1dc)}

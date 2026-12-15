@@ -238,3 +238,23 @@ test('resolving a deferred link never ties an independent item to the linked pai
   assert.deepEqual(pair.workspace.items.map(i=>i.name),['丙机制'])
   assert.equal((await undo(batchId,['m2'])).workspace.items.length,0)
 })
+
+test('DSH reopens an imported batch and requires confirmation before undoing the saved card',async()=>{
+  const {createHost:createNativeHost}=await import('../../dsh-native/src/native-host.mjs')
+  const {f,save,apply}=await fixture()
+  await save(card('雾灯','FogLamp',1))
+  const {report}=await apply()
+  const host=await createNativeHost({...f.config,setDataRoot:()=>{}},f.load)
+  await host.agent({action:'open',project:f.project})
+  const call=(action,payload)=>host.dispatch(action,{projectRoot:f.project,modId:'ExampleMod',...payload})
+  const batchId=report.batchId,ids=[report.results[0].id]
+  const {body:plan}=await call('review-undo-plan',{batchId,ids})
+  assert.ok(plan.token)
+  assert.equal(plan.rows[0].eligible,true)
+  const {token}=plan
+  assert.equal((await call('review-undo-apply',{token})).status,400)
+  assert.equal((await call('review-inspect',{batchId})).body.rows[0].status,'finished')
+  const {body:undone}=await call('review-undo-apply',{token,confirm:true})
+  assert.equal(undone.drafts.cards.length,0)
+  assert.notEqual((await call('review-inspect',{batchId})).body.rows[0].status,'finished')
+})

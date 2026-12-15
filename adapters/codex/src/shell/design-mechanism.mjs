@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react'
-import {box,row,space,hint,btn,input} from './design-ui.mjs'
+import {mechanismTarget,checkMechanismTarget} from '../../../../design.js'
+import {box,row,space,hint,btn,input,select} from './design-ui.mjs'
 import {studioElement as h} from '../client-bridge.mjs'
 
 const SUBTYPES={system:'系统 / 体系',resource:'资源',pipeline:'结算管线',contract:'接口契约',rule:'判定规则',flow:'流程 / 状态机',type:'类型',section:'设计段落'}
@@ -42,32 +43,54 @@ function symbolLine(mechanism){
   return parts.join(' · ')||'仅叙述'
 }
 
+export function proposedTarget(state,item,overrides={}){
+  const edits=typeof overrides==='string'?{className:overrides}:overrides
+  return {...mechanismTarget(item||{},state?.project,state?.designFiles,edits.directory),...edits}
+}
+export function TargetFields({state,item,changes={},edit,prefix=''}) {
+  const target=proposedTarget(state,item,changes)
+  const directories=new Set(['Scripts/Mechanisms','Scripts'])
+  let error=''
+  for(const {path} of state?.designFiles||[]){
+    const parts=path.split('/')
+    if(parts[0]!=='Scripts')continue
+    for(let i=2;i<parts.length;i++){
+      const directory=parts.slice(0,i).join('/')
+      try{checkMechanismTarget({directory,className:'Target',namespace:'Mod'});directories.add(directory)}catch{}
+    }
+  }
+  try{checkMechanismTarget(target)}catch(e){error=e.message}
+  const label=(key,text,maxLength)=>h('label',null,text,input(prefix+text,target[key],v=>edit({[key]:v}),{maxLength}))
+  return h('div',{className:'mechanism-target'},
+    label('className','机制类名',80),label('namespace','命名空间',160),
+    h('label',null,'目标目录',select(prefix+'目标目录',target.directory,[...directories],directory=>edit({directory}))),
+    h('code',null,target.directory+'/'+target.className+'.cs'),
+    error&&h('small',{role:'alert'},error))
+}
 function Skeleton({ctx,entry,onWritten,onBack,notify}){
-  const project=ctx.state.project||{}
-  const [className,setClassName]=useState(entry.m.className||'Mechanism')
-  const [namespace,setNamespace]=useState(project.namespace||project.modId||'ModStudio.Mechanisms')
-  const [directory,setDirectory]=useState('Scripts/Mechanisms')
+  const [changes,edit]=useState({})
+  const {className,namespace,directory}=proposedTarget(ctx.state,entry.mechanism,changes)
   const [plan,set]=useState(null),[busy,lock]=useState(false)
   async function preview(){
     if(busy)return
     lock(true)
-    try{set(await ctx.api('mechanism-plan',{projectRoot:ctx.state.root,mechanism:entry.m,className,namespace,directory}))}
+    try{set(await ctx.api('mechanism-plan',{projectRoot:ctx.state.root,mechanism:entry.mechanism,className,namespace,directory}))}
     catch(error){set(null);notify(error.message)}finally{lock(false)}
   }
   async function write(){
     if(busy||!plan||plan.exists)return
     lock(true)
     try{
-      const result=await ctx.api('mechanism-write',{projectRoot:ctx.state.root,mechanism:entry.m,className,namespace,directory,confirm:true})
+      const result=await ctx.api('mechanism-write',{projectRoot:ctx.state.root,mechanism:entry.mechanism,className,namespace,directory,confirm:true})
       await onWritten(entry,result.path||plan.path)
-      notify('已写入 '+(result.path||plan.path)+'；这是可编译的骨架，请继续补实现。')
+      notify('已写入 '+(result.path||plan.path)+'；这是待补实现的骨架，尚未编译验证。')
       onBack()
     }catch(error){notify(error.message)}finally{lock(false)}
   }
   return box('dd-mech-skeleton',
     h('h3',null,'生成 C# 机制骨架'),
-    hint('骨架只包含设计原文写明的类型、方法、事件与注释；方法体抛出 NotImplementedException，不替设计补逻辑。'),
-    row(input('类名',className,value=>{setClassName(value);set(null)}),input('命名空间',namespace,value=>{setNamespace(value);set(null)}),input('目标目录',directory,value=>{setDirectory(value);set(null)})),
+    hint('骨架只包含设计原文写明的类型、方法与事件；方法体抛出 NotImplementedException，不替设计补逻辑。'),
+    h('fieldset',{disabled:busy},h(TargetFields,{state:ctx.state,item:entry.mechanism,changes,edit:delta=>{edit({...changes,...delta});set(null)}})),
     row(btn('预览骨架',preview,true,busy),space(),plan&&!plan.exists&&btn('写入工程',write,true,busy),plan&&plan.exists&&btn('换个类名再预览',()=>set(null)),
       plan?.exists&&hint(plan.path+' 已存在：创作台不会覆盖已有文件。')),
     plan&&box('dd-mech-plan',h('code',null,plan.path),...(plan.warnings||[]).map((text,index)=>hint(text))),

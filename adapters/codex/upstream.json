@@ -1,12 +1,12 @@
 {
   "repository": "https://github.com/OriginInsturment/dsh-mod-studio.git",
-  "commit": "8c6ad26655087190757b13b54131192e2a60e79a",
+  "commit": "bf8ec8f0323f1c004a3cbb808e8d3f98ab5b8209",
   "version": "1.0.25",
   "files": {
-    "index.js": "45aeed27dfb97546880d783bd402c2357c7f8d43173f951bf2f885f490f8a494",
+    "index.js": "ca6d09ed716e7dc719566b3ce5fe6552021a3ba3ddb8ab36a2c8e15d1f9758a2",
     "client.js": "b56c02f43dd389640c2e27eead0928b21eaaf68ba99e907ab7d1823cbae6b921",
     "semantic.js": "67f1881cdde859e0fc86bb1866ecc0790418cdd4e32f588d19e27175fdd14e9f",
-    "design.js": "8366edbe354dcd8511c172269131fe2814772e0d38c7025f69df12b8967d45a9",
+    "design.js": "40cbd735d485046aed14e46d6f4215e54295732393c09829d44d1cd8c3a8fe50",
     "scaffold.js": "eeeebc8c4badf7910b55135ca81d73a1373172cae313a1309fe5697a8e65278b",
     "docx.js": "1f6ab36cdc2fc85b716959805eb942928706118e38cff7c993723142101c6893"
   }

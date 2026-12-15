@@ -1,7 +1,8 @@
 import {Fragment,useEffect,useRef,useState} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {btn,check,hint} from './content-ui.mjs'
-import {DesktopSettings,settingsTitle,useDesktopSettings} from './desktop-settings.mjs'
+import {settingsTitle} from './desktop-settings.mjs'
+import {ImplementationSettings,useImplementationSettings,implementationTitle} from './implementation-settings.mjs'
 import {DesktopTaskButton,openDesktopTask} from './desktop-ai.mjs'
 
 const present=s=>typeof s==='string'&&!!s.trim()
@@ -9,7 +10,7 @@ const imageData=/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/
 const section=(...children)=>h('section',{className:'batch-section'},...children)
 const row=(...children)=>h('div',{className:'tw-row'},...children)
 const alert=message=>h('p',{className:'impl-alert',role:'alert'},message)
-const messages={running:'正在等待桌面分析结果。',cancelled:'已取消本次分析。',stale:'本次分析已失效，请重新核对。',error:'本次分析失败，请核对后重试。'}
+const messages={running:'正在等待分析结果。',cancelled:'已取消本次分析。',stale:'本次分析已失效，请重新核对。',error:'本次分析失败，请核对后重试。'}
 // Retain only an in-flight request or its job ID, never the reviewed materials.
 const jobs=new Map()
 export async function checkScreenshots(images){
@@ -60,7 +61,7 @@ export function repairTarget(issue){
 }
 export function FeedbackMaterials({plan}){
   return h(Fragment,null,
-    h('b',null,'核对本次分析材料 · '+settingsTitle(plan)),
+    h('b',null,'核对本次分析材料 · '+(plan.executor?implementationTitle(plan):'Codex 桌面聊天 · '+settingsTitle(plan))),
     plan.materials.map(({label,text},i)=>h('section',{className:'batch-section',key:i},h('strong',null,label),h('pre',null,text))),
     plan.images.map(({name,data},i)=>h('div',{className:'tw-attachment',key:i},h('b',null,name),h('img',{src:data,alt:name}))),
     hint('仅发送以上材料，分析不会写入源码。请先检查截图和日志中的个人信息。'))
@@ -81,7 +82,7 @@ export function FeedbackAI(props){
   return h(AnalysisSession,{...props,identity,key:JSON.stringify([identity,revision])})
 }
 function AnalysisSession({ctx,issue,identity,revision,onChange,onNavigate}){
-  const preferences=useDesktopSettings(ctx)
+  const preferences=useImplementationSettings(ctx,{feedback:true})
   const [job,show]=useState(()=>jobs.get(identity))
   const [selection,select]=useState({attachmentIndices:[]})
   const [plan,review]=useState(null),[error,warn]=useState(''),[busy,lock]=useState(false)
@@ -129,6 +130,7 @@ function AnalysisSession({ctx,issue,identity,revision,onChange,onNavigate}){
         const body=feedbackScope(issue,revision,preferences.settings,selection)
         const result=await call('plan',body)
         if(!live())return
+        if(result.executor!==preferences.executor)throw Error('分析执行方变化，请重新核对。')
         checkAnalysisPlan(issue,body,result)
         await checkScreenshots(result.images)
         if(!live())return
@@ -144,7 +146,7 @@ function AnalysisSession({ctx,issue,identity,revision,onChange,onNavigate}){
         const result=await promise
         if(!live())return
         show(result)
-        if(result.status==='running'){
+        if(ctx.desktopAI&&result.status==='running'){
           const scoped={...ctx,isCurrentProject:()=>current()&&jobs.get(identity)?.jobId===result.jobId}
           openDesktopTask(scoped,result.jobId).catch(e=>{if(scoped.isCurrentProject())warn(e.message)})
         }
@@ -173,7 +175,7 @@ function AnalysisSession({ctx,issue,identity,revision,onChange,onNavigate}){
     report&&h(FeedbackDiagnosis,{report,revision}),
     link&&row(btn(issue.designId?'前往修复计划':'前往实现文件',()=>onNavigate?onNavigate(link):ctx.navigate(link.page,link.args),'tiny',
       {disabled:waiting||busy})),
-    ctx.desktopAI&&h(Fragment,null,
+    (ctx.desktopAI||ctx.dshRecognition)&&h(Fragment,null,
       h('b',null,'AI 只读分析'),
       (job?.message||messages[job?.status])&&hint(job.message||messages[job.status]),
       error&&alert(error),
@@ -183,8 +185,7 @@ function AnalysisSession({ctx,issue,identity,revision,onChange,onNavigate}){
       plan?h(Fragment,null,h(FeedbackMaterials,{plan}),
         row(btn('修改分析范围',()=>{review(null);warn('')},'tiny',{disabled:busy}),run('确认发送并分析','start',true))):
       h('fieldset',{disabled:busy},
-        h(DesktopSettings,{settings:preferences.settings,onChange:preferences.update,disabled,label:'反馈分析模型设置'}),
-        preferences.error&&hint(preferences.error),
+        h(ImplementationSettings,{preferences,disabled:busy||!!ctx.busy,label:'反馈分析模型设置'}),
         hint('默认仅核对问题描述和复现步骤。源码、规则、日志与附件按本次选择提供。'),
         row(issue.file&&check('实现文件 · '+issue.file,selection.includeFile,on=>patch({includeFile:on})),
           issue.designId&&check('关联规则',selection.includeRule,on=>patch({includeRule:on}))),
@@ -193,5 +194,5 @@ function AnalysisSession({ctx,issue,identity,revision,onChange,onNavigate}){
           h('textarea',{'aria-label':'待发送日志',rows:4,maxLength:32000,value:selection.log,onChange:e=>patch({log:e.target.value})})),
         !!issue.attachments?.length&&hint('附件可选，截图合计最多 2 MiB。'),
         issue.attachments?.map(({name},i)=>h('div',{key:i},check(name,selection.attachmentIndices.includes(i),on=>toggle(i,on)))),
-        row(run('核对分析材料','plan')))))
+        row(btn('核对分析材料',()=>request('plan'),'tiny',{disabled:disabled||!!(preferences.executor&&preferences.error)})))))
 }

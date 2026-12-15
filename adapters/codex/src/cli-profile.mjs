@@ -24,6 +24,18 @@ export function cliProfile(){
   return hash.digest('hex')
 }
 
+// A proposal is valid only under the configuration approved for its plan.
+// A deleted, unreadable or switched profile cannot authorize a later write.
+export function matchesCliProfile(plan,runner){
+  if(plan.executor==='dsh'&&runner.nativeSelection){
+    try{return JSON.stringify(plan.nativeSelection??null)===JSON.stringify(runner.nativeSelection()??null)}
+    catch{return false}
+  }
+  if(plan.executor!=='cli')return true
+  try{return !!plan.profile&&plan.profile===runner.cliProfile()}
+  catch{return false}
+}
+
 export function checkProfile(expected){
   if(!expected||expected!==cliProfile())
     throw new CliProfileError('本机 Codex CLI 配置已变化，请重新核对发送范围。')

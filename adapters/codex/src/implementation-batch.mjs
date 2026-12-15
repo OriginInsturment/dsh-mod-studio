@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto'
+import {matchesCliProfile} from './cli-profile.mjs'
 import {hash,readWorkspace,stale} from './review-store.mjs'
 import {ruleDecisions} from './rule-decisions.mjs'
-import {normalizeDesktopSettings} from './shell/recognition-options.mjs'
 import {captureBatch} from './implementation-batch-scope.mjs'
 import {planGroups} from './implementation-plan.mjs'
 import {batchDiff,batchPrompt,schema} from './implementation-batch-diff.mjs'
@@ -48,7 +48,7 @@ function createStages({groups,stops,edges,tiers},snapshot){
 
 // A stage receipt is usable once, only in the originating host session.
 // Never accept a path, replacement or copy of a previous proposal from the UI.
-export function createBatchImplementation({local,runner,serial,inspect,locked,ledger,lease,release,remember,check,verify,checkpoint,refresh,feedback}){
+export function createBatchImplementation({local,runner,route,serial,inspect,locked,ledger,lease,release,remember,check,verify,checkpoint,refresh,feedback}){
   const plans=new Map(),jobs=new Map()
   async function capture(p){
     if(p.options.repair){
@@ -61,16 +61,16 @@ export function createBatchImplementation({local,runner,serial,inspect,locked,le
     if(!value)changed()
     const decisions=await ruleDecisions(local.ruleDecisions,p.root,p.modId,tools.ledger,value,{action:'desktop-rules-read'})
     const snapshot=await captureBatch(tools,value,decisions,p.options)
-    const stamp=hash([snapshot.stamp,p.options,p.settings])
-    if(p.stamp&&p.stamp!==stamp)changed()
+    const stamp=hash([snapshot.stamp,p.options,p.settings,p.executor,p.profile,p.nativeSelection])
+    if(!matchesCliProfile(p,runner)||p.stamp&&p.stamp!==stamp)changed()
     return {...snapshot,stamp}
   }
-  async function plan(identity,{selected,policy,classes={},instruction='',settings,repairLimit,repair}){
+  async function plan(identity,{executor,selected,policy,classes={},instruction='',settings,repairLimit,repair}){
     if(!Array.isArray(selected)||!selected.length||new Set(selected).size!==selected.length||
       !['item','phase','final'].includes(policy)||![0,1,2].includes(repairLimit)||!settings||
       JSON.stringify([selected,classes]).length>60000)throw Error('请核对所选条目、审阅方式和修复上限。')
     const options=structuredClone({selected,classes,instruction,policy,repairLimit,repair})
-    const p={...identity,options,settings:normalizeDesktopSettings(settings)}
+    const p={...identity,options,...route({executor,settings},true)}
     const snapshot=await locked(identity,()=>capture(p))
     const {items,stamp,presetRevisions,sources}=snapshot
     const shapes=new Map()
@@ -93,7 +93,7 @@ export function createBatchImplementation({local,runner,serial,inspect,locked,le
     }
     const stages=createStages(order,snapshot)
     const planId=randomUUID()
-    const view={...order,...p.settings,planId,policy,repairLimit,stages,repairIssue:repair?.id,
+    const view={...order,...p.settings,executor:p.executor,nativeSelection:p.nativeSelection,planId,policy,repairLimit,stages,repairIssue:repair?.id,
       items:items.filter(i=>selected.includes(i.id)||order.missing.includes(i.id))
         .map(({id,name,kind,files,ruleIds,fields,excerpt})=>({id,name,kind,files,ruleIds,fields,excerpt}))}
     if(stages.length){
@@ -115,9 +115,10 @@ export function createBatchImplementation({local,runner,serial,inspect,locked,le
     const beforeRelease=()=>locked(job,()=>validate(job))
     try{
       active(job)
-      const raw=await runner({root:job.root,modId:job.modId,settings:job.settings,jobId:job.jobId,
+      const raw=await runner({executor:job.executor,nativeSelection:job.nativeSelection,profile:job.profile,root:job.root,modId:job.modId,settings:job.settings,jobId:job.jobId,
         prompt,schema,signal:job.controller.signal,deadline:job.expires,beforeRelease,beforeSend:()=>serial(beforeRelease)})
       active(job)
+      if(!matchesCliProfile(job,runner))changed()
       const {receipt,view}=await batchDiff(job,raw)
       await serial(async()=>{
         await beforeRelease()
@@ -133,7 +134,7 @@ export function createBatchImplementation({local,runner,serial,inspect,locked,le
         await release(job).catch(()=>{})
         if(job.status!=='running')return
         job.status=error.status===409?'stale':'error'
-        job.message=error.code?'无法核对本轮文件或编译环境，请重新检查工程。':error.message
+        job.message=error.status===409?error.message:error.code?'无法核对本轮文件或编译环境，请重新检查工程。':error.message
         job.expires=expire()
         if(job.status==='error'&&!job.attempt)job.retryDigest=randomUUID()
       })
@@ -144,6 +145,7 @@ export function createBatchImplementation({local,runner,serial,inspect,locked,le
     const first=action==='start',repair=action==='repair',retry=action==='retry'
     const p=first?plans.get(args.planId):jobs.get(args.jobId)
     check(p,identity)
+    if(p.executor!==args.executor)changed()
     if(retry){
       if(p.status!=='error'||!p.retryDigest||p.retryDigest!==args.digest)changed()
     }else if(!first){
@@ -220,7 +222,7 @@ export function createBatchImplementation({local,runner,serial,inspect,locked,le
     const action=args.action.slice('entry-impl-batch-'.length)
     if(action==='history')return history(identity)
     if(['undo','recover'].includes(action))return commit(identity,action,args)
-    if(!runner?.desktop)throw Error('多文件实现仅支持桌面新聊天。')
+    if(!runner?.desktop&&!runner?.nativeDsh)throw Error('此宿主未接入多文件实现。')
     if(action==='apply')return commit(identity,action,args)
     if(action==='plan')return plan(identity,args)
     if(['start','resume','repair','retry'].includes(action))return launch(identity,args,action)
@@ -236,7 +238,7 @@ export function createBatchImplementation({local,runner,serial,inspect,locked,le
     }else if(action==='read'){
       if(job.proposal||job.retryDigest){
         try{await locked(identity,()=>capture(job))}
-        catch{job.status='stale';delete job.proposal;delete job.retryDigest;job.message='原文件或规则已变化，请重新核对。'}
+        catch{job.status='stale';delete job.proposal;delete job.retryDigest;job.message='原文件、规则或执行配置已变化，请重新核对。'}
       }
     }else changed()
     return result(job)

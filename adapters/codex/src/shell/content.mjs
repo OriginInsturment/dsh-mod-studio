@@ -4,6 +4,7 @@ import {fileKey} from './model.mjs'
 import {titles} from './content-model.mjs'
 import {ProtoPage,PI} from './prototype.mjs'
 import {segment,btn,hint,bar,input,select} from './content-ui.mjs'
+import {DispatchDialog} from './collaboration.mjs'
 import {Character} from './content-character.mjs'
 import {Terms} from './content-terms.mjs'
 import {timingChange} from './content-fields.mjs'
@@ -140,6 +141,11 @@ function Library(ctx){
   const detail=useRef(null),last=useRef(null),loaded=useRef(false)
   const destination=useRef(null)
   const cards=tab==='cards',key=pools[tab],title=titles[tab]
+  const [batch,mark]=useState(null),[dispatch,offerDispatch]=useState(null)
+  const picked=batch?rows.filter(r=>batch.includes(r.id)):[]
+  const distribute=to=>offerDispatch({to,cards:picked.map(({item,draft})=>({
+    id:draft?.uid||item.className,name:item.title||item.className,className:item.className
+  }))})
   const keywordIndex=tools.keywordLibraryIndex(project,drafts.keywords)
   function resume(record){
     if(record.value?.sourceCard!==true)return open({...record,mode:'resume'})
@@ -231,6 +237,10 @@ function Library(ctx){
     }
   },[id,focus.id,focus.pendingId])
   const choose=(row,e)=>{
+    if(batch){
+      mark(batch.includes(row.id)?batch.filter(id=>id!==row.id):[...batch,row.id])
+      return
+    }
     last.current=e.currentTarget
     setId(row.id);notice('')
     if(e.currentTarget.closest('.libg').clientWidth<=900)requestAnimationFrame(()=>{
@@ -274,6 +284,7 @@ function Library(ctx){
   const names=Object.keys(props.presets||{})
   const poolLabels=Object.fromEntries([...directory].map(([id,x])=>[id,x.label||id]))
   return h(ProtoPage,{page:cards?'cards':'content',className:'ct-page ct-library'},
+    dispatch&&h(DispatchDialog,{ctx,source:dispatch,docs:workspace?.docs||ctx.designDocs,close:()=>offerDispatch(null),onSent:()=>mark(null)}),
     h('section',{className:'hero'},h('h2',null,title),
       h('p',null,[counts.total+(cards?' 张':' 项'),'代码 '+counts.code,'预设 '+counts.draft,counts.conflict?'冲突 '+counts.conflict:'',drafts.character?.title&&'角色 '+drafts.character.title].filter(Boolean).join(' · '))),
     h('div',{className:'bar3'},
@@ -290,7 +301,11 @@ function Library(ctx){
       cards&&btn(filters.descending?'稀有度 ↓ 降序':'稀有度 ↑ 升序',flipOrder,'tiny ct-rank-order',{
         'aria-label':filters.descending?'稀有度降序':'稀有度升序',title:filters.descending?'切换为升序':'切换为降序'}),
       h('span',{className:'sp'}),cards&&mode==='library'&&select('卡牌模板','',['',...names],k=>{if(k)edit(props.presets[k].card,'template')},{'':'从模板新建',...Object.fromEntries(names.map(k=>[k,props.presets[k].label]))}),
+      cards&&btn(batch?'退出多选':'批量协作',()=>mark(batch?null:[]),'tiny',{'aria-pressed':!!batch,disabled:!ready}),
       btn('完整工具',()=>setMode('advanced'),'tiny',{disabled:protectTools,title:protectTools?'请先保存或取消当前类型的预设编辑。':''}),btn('从设计生成',()=>props.onGenerateFromDesign(tab),'tiny')),
+    mode==='library'&&picked.length>0&&bar(h('strong',null,'已选 '+picked.length+' 张'),
+      btn(ctx.dshRecognition?'交给 Codex':'交给 DSH',()=>distribute(ctx.dshRecognition?'codex':'dsh'),'tiny accent'),btn('分配任务…',()=>distribute(ctx.dshRecognition?'codex':'dsh'),'tiny'),
+      btn('清空选择',()=>mark([]),'tiny'),hint(picked.map(r=>r.item.title||r.item.className).join('、'))),
     !ready&&bar(hint(edits.error||'正在读取暂存草稿…'),edits.error&&btn('重试读取',()=>edits.load())),
     buffers.length>0&&bar(h('strong',null,'未完成 · '+buffers.length),buffers.map(r=>btn('继续编辑 '+r.title,()=>resume(r),'tiny',{key:r.id,title:r.value.className}))),
     unsaved.length>0&&bar(h('strong',null,'未保存的描述或数值'),unsaved.map(({session,row})=>row?
@@ -308,6 +323,10 @@ function Library(ctx){
           const changed=(ctx.changedItems||[]).some(entry=>entry.kind===tab&&entry.type!=='remove'&&String(entry.className).toLowerCase()===String(x.className).toLowerCase())
           const attrs={type:'button',className:'ct-tile '+(cards?'gc '+({Attack:'atk',Skill:'skl',Power:'pow'}[x.type]||'other'):tab==='events'?'er':'tl')+(selected===row?' on':''),key:row.id,'data-id':row.id,'aria-pressed':selected===row,'data-type':x.type,'data-conflict':row.conflict||undefined,onClick:e=>choose(row,e)}
           if(row.id===focus.id)attrs.ref=destination
+          if(batch){
+            attrs['aria-pressed']=batch.includes(row.id)
+            attrs.className=attrs.className.replace(/ on$/,'')+' collab-pick'+(attrs['aria-pressed']?' on':'')
+          }
           if(cards)return h('button',{...attrs,'aria-label':[x.title||x.className,meta(ctx,x),source(row)].filter(Boolean).join(' · ')},
             h('span',{className:'ct-cardSource','aria-hidden':true},source(row)),
             changed&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'}),

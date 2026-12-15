@@ -82,12 +82,14 @@ export function FileActions({ctx,file,generated,request,conflict=false,implement
 const labels={conflict:'冲突',create:'新建',update:'更新',remove:'删除'}
 const reasonLabels={
   'user-edited':'你改过','file-exists':'已有同名文件','class-already-exists':'已有同名类',
-  'stale-but-edited':'旧文件或键已修改','recovery-user-edited':'恢复后已修改',
+  'unverified-profile':'旧版预设归属待核对，已保留','other-profile':'另一端的预设，已保留','stale-but-edited':'旧文件或键已修改','recovery-user-edited':'恢复后已修改',
   'localization-exists':'已有同名键','legacy-localization-ownership':'缺少基准',
   'invalid-class-name':'类名无效','base-character-needs-pools':'缺少内容池',
   'base-potion-manual':'需手写药水','base-enchantment-manual':'需手写附魔','vanilla-manual':'需手写代码'}
 export const conflictLabel=reason=>Object.hasOwn(reasonLabels,reason)?reasonLabels[reason]:'需核对'
 const reasons={
+  'other-profile':'该内容由另一端的预设生成，本次保留。请回原端核对预设后再同步。',
+  'unverified-profile':'本端缺少这个旧版预设，无法确定归属。已保留文件和本地化，请核对原端记录。',
   'class-already-exists':'同名类已经存在，未生成新版本。请先核对类名和来源。',
   'invalid-class-name':'类名无效，请先在预设里修正。',
   'base-character-needs-pools':'角色缺少可用的卡牌、遗物或药水池。',
@@ -122,9 +124,9 @@ function Difference({ctx,item,back,syncToken,onChanged}){
     return ()=>{live=false}
   },[item.path,item.key,item.type,ctx.state.root])
   const proposed=item.generated??'没有生成版本'
-  const behavior=ctx.desktopAI&&syncToken&&(item.behavior||localBehavior(item))
+  const behavior=ctx.ruleReview&&syncToken&&(item.behavior||localBehavior(item))
   const linked=ctx.designWorkspace?.items?.filter(i=>i.files?.some(f=>fileKey(f)===fileKey(item.path)))
-  const implementation=!item.unresolved&&item.type!=='remove'&&/\.cs$/i.test(item.path)?
+  const implementation=!item.unresolved&&item.type!=='remove'&&item.type!=='create'&&/\.cs$/i.test(item.path)?
     syncToken?{mode:'sync',file:item.path,syncToken}:{mode:'source',file:item.path}:null
   return div('pane',div('wf-file-head',h('h3',{tabIndex:-1},item.path),btn('返回变更列表',back,'sm')),h('code',null,labels[item.type]+(item.type==='conflict'?' · 不会被写入或覆盖':'')),
     item.key&&h('code',null,item.key),
@@ -163,7 +165,7 @@ export function Preview(ctx){
   const root=ctx.state.root
   const [designWorkspace,loadDesign]=useState(null)
   useEffect(()=>{
-    if(!ctx.desktopAI||!ctx.implementationEnabled)return
+    if(!ctx.ruleReview)return
     let live=true
     loadDesign(null)
     ctx.api('project-record-read',{projectRoot:root,kind:'design',name:'workspace'})
@@ -240,8 +242,8 @@ export function Preview(ctx){
   const summary=count+' 个文件 · '+keys+' 个键，冲突 '+blocked.files+' 个文件 · '+blocked.keys+' 个键'+(unresolved?' · '+unresolved+' 项无文件':'')+' · '+diagnostics
   return h(ProtoPage,{page:'preview',wrap:false,className:'wf-preview'},div('wrap',
     h('h2',null,report?'写入报告':'预览并写入'),div('sub',report?'已变更 '+summary:'仅写入已保存的正式预设。确认前不会修改生成文件，冲突项会自动跳过。',
-      ctx.implementationEnabled&&h(FieldSync,{ctx:{...ctx,refreshPending:n=>{ctx.refreshPending(n);inspect()}}}),
-      ctx.implementationEnabled&&h(FieldSync,{ctx:{...ctx,refreshPending:n=>{ctx.refreshPending(n);inspect()}},initial:'balance'})),warn(error),
+      ctx.fieldSync&&h(FieldSync,{ctx:{...ctx,refreshPending:n=>{ctx.refreshPending(n);inspect()}}}),
+      ctx.fieldSync&&h(FieldSync,{ctx:{...ctx,refreshPending:n=>{ctx.refreshPending(n);inspect()}},initial:'balance'})),warn(error),
     drafts.length>0&&box('未纳入本次写入的草稿',...drafts.map(d=>h('div',{className:'wf-bar',key:d.id},h('span',null,d.title||d.kind),btn('恢复编辑',()=>ctx.edits.resume(d.id),'',busy)))),
     error.includes('上次写入中断')&&box('恢复写入记录',note('按上次写入日志核对文件所有权，保留手动修改。'),btn('恢复记录并重新预览',recover,'',busy)),
     visible&&focus&&!conflicts.some(x=>matchesFocus(x,focus))&&note('原冲突已消失，以下是最新结果。'),
@@ -467,7 +469,7 @@ function SettingsForm(ctx){
     readOnly:!info||busy,value:form[key]||'',onChange:e=>changeField(key,e.target.value)}):h('span',{className:'ro'},value||'—'))
   const group=(i,...items)=>h('section',{className:'sc2',id:'wf-section-'+i,tabIndex:-1,'data-section':sectionNames[i]},div('sh',h('b',null,sections[i]),h('small',null,[project.modJsonFile||'未检测到清单','修改后写入清单','本地化目录中的语言','本机检测结果','保留工程目录','本机偏好'][i])),...items)
   return h(ProtoPage,{page:'set',className:'wf-settings'},h('section',{className:'hero'},h('h2',null,'工程设置'),h('p',null,project.modId+' · '+root),
-    ctx.implementationEnabled&&h(FieldSync,{ctx,initial:'settings'})),
+    ctx.fieldSync&&h(FieldSync,{ctx,initial:'settings'})),
     div('sg',h('div',{className:'toc wf-index'},...sections.map((name,i)=>h('a',{href:'#wf-section-'+i,role:'button',className:active===i?'on':'',key:name,'aria-current':active===i?'location':undefined,onClick:event=>{event.preventDefault();locate(i)},onKeyDown:event=>{if(event.key===' '){event.preventDefault();locate(i)}}},name))),
     div('settings-body',warn(error),message&&note(message),
       readError&&div('wf-bar',warn(readError),btn('重新读取设置',()=>refresh(false))),

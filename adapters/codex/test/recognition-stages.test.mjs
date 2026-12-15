@@ -162,3 +162,20 @@ test('单篇分工拒绝错组、旧清单格式和额外字段，原有单稿�
   assert.throws(()=>validateTeam(raw,'cards',0))
   assert.throws(()=>validateTeam({...raw,number:1},'cards',1))
 })
+
+test('联合识别只按同篇已收齐的组计数，深度必须先通读，快速不另加终审',()=>{
+  for(const mode of ['quick','deep']){
+    let state={...job(mode),parallel:'category',stages:recognitionStages(mode,'category')}
+    if(mode==='deep'){
+      assert.equal(advance(state,done('cards')),state)
+      state=advance(state,done('understand'))
+    }
+    for(const role of ['other','mechanics'])state=advance(state,done(role))
+    assert.equal(advance(state,done('audit')),state)
+    assert.deepEqual(state.completedIds,[])
+    assert.equal(advance(state,done(mode==='deep'?'understand':'other','b')),state)
+    state=advance(state,done('cards'))
+    if(mode==='deep')state=advance(state,done('audit'))
+    assert.deepEqual(state.completedIds,['a'])
+  }
+})

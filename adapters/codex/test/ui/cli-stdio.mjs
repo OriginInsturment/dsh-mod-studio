@@ -48,25 +48,22 @@ async function run({prompt,schema,settings,signal}){
     return {terms:[],categories:[],dependencies:[]}
   }
   if(shape.items){
-    if(lines[0][0]===1){
-      await record('extract-1')
-      return {items:[card]}
-    }
+    assert.equal(lines[0][0],1)
     assert.equal(lines.at(-1)[0],68)
-    await record('extract-2')
+    await record('extract')
     // Hold until the suite has observed the live progress label.
     for(let i=0;!existsSync(path.join(config.data,'cli-continue'));i++){
-      if(i>=600)throw Error('CLI fixture did not release the second batch')
+      if(i>=600)throw Error('CLI fixture did not release the full extraction')
       await delay(50,null,{signal})
     }
-    return {items:[rule]}
+    return {items:[card,rule]}
   }
   assert.ok(shape.remove&&shape.replace&&shape.add)
   assert.equal(lines.length,68)
   const draft=JSON.parse(prompt.split('\n').find(line=>line.startsWith('待审草稿 ')).slice(5))
   assert.deepEqual(draft.map(row=>row.item.name),['潮声','双印共鸣'])
   await record('audit')
-  if(++audits===1)throw new AiRunnerError('模拟增量审查中断。')
+  if(++audits===1)throw new AiRunnerError('模拟全文复核中断。')
   // Only the audited result should contain the intentionally missed relic.
   return {remove:[],replace:[],add:[relic]}
 }

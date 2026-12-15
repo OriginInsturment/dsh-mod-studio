@@ -191,8 +191,8 @@ function RevisionPreview({ctx,entry,preview,busy,onChanged}){
     ...preview.changes.map((d,i)=>h('section',{key:'direct'+i,className:'entry-diff'},
       h('b',null,d.file+' · 第 '+d.line+' 行'),h('pre',null,'− '+d.before),h('pre',null,'+ '+d.after))),
     h('h3',null,'需手动合并 · '+preview.manual.length+' 项'),
-    ctx.implementationEnabled&&h(FieldSync,{ctx,file:entry.file}),
-    ctx.desktopAI&&ctx.implementationEnabled&&related?.length===1&&bar(
+    ctx.fieldSync&&h(FieldSync,{ctx,file:entry.file}),
+    ctx.ruleReview&&ctx.implementationEnabled&&related?.length===1&&bar(
       btn('查看联动预览',()=>ctx.navigate('code',{section:'rules',ruleItem:related[0].id,batch:true}),'tiny',{disabled:busy}),
       hint('使用已保存的规则和文件，当前修改稿不会随提案写入。')),
     preview.manual.length>0&&hint('以下改动不会自动写入。可以在「内嵌源码」或工程编辑器中合并。'),

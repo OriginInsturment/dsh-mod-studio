@@ -1,3 +1,4 @@
+import {checkMechanismTarget,canCreateMechanism,resolveImplementationPath,projectPathKey} from '../../../design.js'
 import {basename} from 'node:path/posix'
 import {safe} from './entry-materials.mjs'
 import {parseClass} from './entry-csharp.mjs'
@@ -31,14 +32,14 @@ export function designFileOwners(current,tools,w,file,generated=false){
   for(const row of ledger?.pending??[])if(row.id&&matches(row.preset?.className))uids.add(row.id)
   const bound=new Set((ledger?.bindings??[]).filter(b=>matches(b.className)||b.uid&&uids.has(b.uid)).map(b=>b.designId))
   return w.items.filter(i=>bound.has(i.id)||matches(i.className)||matches(i.candidate?.preset?.className)||
-    i.files?.some(f=>clean(f).toLowerCase()===path))
+    i.files?.some(f=>projectPathKey(f)===path))
 }
 function affectedTarget(current,tools,w,affected,target,file){
-  if(target.mode==='mechanism'&&affected.has(target.mechanism.id))return true
+  if(target.mode==='mechanism'&&affected.has(target.mechanism?.id))return true
   return designFileOwners(current,tools,w,file,target.mode==='sync').some(i=>affected.has(i.id))
 }
-export async function implementationShape(text){
-  const shape=await parseClass(text,{kind:'implementationDiff',className:''})
+export async function implementationShape(text,previous){
+  const shape=await parseClass(text,{kind:'implementationDiff',className:''},previous===undefined?[]:[previous])
   if(shape.error||!shape.name||!shape.header||!shape.structure)throw Error(shape.error||'无法核对目标 C# 类型。')
   const {structure,...identity}=shape
   return {structure:hash(structure),identity:hash(identity)}
@@ -74,49 +75,41 @@ async function generatedReference(current,target,tools){
   return one(compare.files.filter(r=>basename(r.path)===conflict.path+'.cs')).content
 }
 
-async function skeleton(current,target,tools){
-  const {className,namespace,mechanism:m,directory}=target
-  if(!m?.id||!m.docId||directory!=='Scripts/Mechanisms'||typeof className!=='string'||
-    !/^[A-Za-z_]\w{0,79}$/.test(className)||typeof namespace!=='string'||namespace.length>160||
-    !/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(namespace))unavailable()
-  const {item}=await designBinding(current.root,{kind:'mechanism',designId:m.id,docId:m.docId})
-  if(item.files?.length||!item.excerpt||m.name!==item.name||m.excerpt!==item.excerpt||
-     /[\r\n]/.test(item.name)||filtered(current.scan.items,className).length)unavailable()
-  const file=implementationFile(directory+'/'+className+'.cs')
+export async function confirmedMechanism(root,m){
+  if(!m?.id||!m.docId)unavailable()
+  const {item,doc}=await designBinding(root,{kind:'mechanism',designId:m.id,docId:m.docId})
+  if(!canCreateMechanism(item)||!item.excerpt||m.name!==item.name||m.excerpt!==item.excerpt||
+      /[\r\n]/.test(item.name))unavailable()
+  // Only the saved design supplies signatures, steps and provenance.
+  const {name,excerpt,line,steps,symbols,types,methods,events,properties,fields}=item
+  return {name,excerpt,line,docTitle:doc.title,steps,symbols,types,methods,events,properties,fields}
+}
+async function skeleton(current,target,tools,file){
+  const {className,namespace,directory}=target
+  const mechanism=await confirmedMechanism(current.root,target.mechanism)
+  if(current.scan.items.some(i=>i.className?.toLowerCase()===className.toLowerCase()))unavailable()
+  const {files}=await tools.reads.fileList()
+  if(files.some(f=>f.path.toLowerCase()===file.toLowerCase()||
+    f.declarations?.some(d=>d.className.toLowerCase()===className.toLowerCase())))
+    throw Error('存在同名类型或文件，请先核实候选并关联。')
+  if(directory!=='Scripts/Mechanisms'&&directory!=='Scripts'&&!files.some(f=>f.path.startsWith(directory+'/')))
+    throw Error('请选择可读的工程 Scripts 子目录。')
   if(await currentCode(current.root,file)!==null)unavailable()
-  const args={className,namespace,directory,mechanism:{name:item.name,excerpt:item.excerpt},projectRoot:current.root}
+  const args={className,namespace,directory,mechanism,projectRoot:current.root}
   const plan=await tools.invoke('mechanism-plan',args)
   if(plan.exists||plan.path!==file||!plan.content)unavailable()
-  return {file,base:plan.content,context:item.excerpt}
+  return {file,base:plan.content,context:mechanism.excerpt,notes:plan.warnings?.join('\n'),linked:hash(mechanism)}
 }
 
 export async function captureImplementation(current,{target,instruction,desktop=false},tools){
   const {root,project}=current
   const materials=[]
-  let file,base,before,context,reference,linked
-  if(target?.mode==='mechanism'){
-    ;({file,base,context}=await skeleton(current,target,tools))
-    before=null
-  }else{
-    if(!['source','sync'].includes(target?.mode))unavailable()
-    file=implementationFile(target.file)
-    before=await currentCode(root,file)
-    if(before!==null&&!(await tools.reads.fileList()).files.some(x=>x.path===file))unavailable()
-    if(target.mode==='source'){
-      if(target.binding){
-        const {item,doc}=await designBinding(root,target.binding)
-        if(item.excerpt!==target.binding.excerpt||!item.files?.map(clean).includes(file))unavailable()
-        linked=hash([item,doc])
-      }
-      context=excerpt(target.context,12000)
-      if(!context&&!instruction)throw Error('请填写需要实现的效果或冲突取舍。')
-      if(before===null)unavailable()
-    }else reference=await generatedReference(current,target,tools)
-    base=before??reference
-    if(!base)unavailable()
-    if(!instruction&&!context&&(!reference||reference===before||before===null))
-      throw Error('请说明需要 AI 实现的特殊逻辑。普通改动请直接使用本地写入。')
-  }
+  let file,base,before,context,reference,linked,notes,listed
+  if(!['mechanism','source','sync'].includes(target?.mode))unavailable()
+  if(target.mode==='source'){
+    listed=(await tools.reads.fileList()).files
+    file=implementationFile(resolveImplementationPath(listed,target.file))
+  }else file=implementationFile(target.mode==='mechanism'?checkMechanismTarget(target):target.file)
   if(!tools.reviewedBatch){
     const w=await readWorkspace(root)
     const complex=w?.items?.filter(hasInsights)??[]
@@ -129,18 +122,41 @@ export async function captureImplementation(current,{target,instruction,desktop=
         throw Error('此文件关联复杂规则，请从机制复核的 AI 实现计划核对后发送。')
     }
   }
+  if(target?.mode==='mechanism'){
+    ;({file,base,context,notes,linked}=await skeleton(current,target,tools,file))
+    before=null
+  }else{
+    before=await currentCode(root,file)
+    if(before===null)throw Error('仅已确认且未关联代码的机制可用 AI 新建文件。')
+    if(!listed)listed=(await tools.reads.fileList()).files
+    if(resolveImplementationPath(listed,file)!==file)unavailable()
+    if(target.mode==='source'){
+      if(target.binding){
+        const {item,doc}=await designBinding(root,target.binding)
+        if(item.excerpt!==target.binding.excerpt||!item.files?.some(f=>resolveImplementationPath(listed,f)===file))unavailable()
+        linked=hash([item,doc])
+      }
+      context=excerpt(target.context,12000)
+      if(!context&&!instruction)throw Error('请填写需要实现的效果或冲突取舍。')
+    }else reference=await generatedReference(current,target,tools)
+    base=before
+    if(!base)unavailable()
+    if(!instruction&&!context&&(!reference||reference===before))
+      throw Error('请说明需要 AI 实现的特殊逻辑。普通改动请直接使用本地写入。')
+  }
   if(current.scan.items.some(i=>clean(i.file)===file&&['pool','cardPool','relicPool','potionPool'].includes(i.kind)))
     throw Error('池类由本地管理，不能通过 AI 写入。')
   const add=(label,text)=>materials.push({label,text:safe(text)})
   add(before===null?'待新建 · 本地生成的 C# 基础代码':'现有 C# 源码 · 以此为准',base)
   if(reference&&reference!==base)add('本地预设生成版本 · 仅作合并参考',reference)
   if(context)add(target.mode==='mechanism'?'机制设计原文':'本次参考内容',context)
+  if(notes)add('机制骨架说明',notes)
   const meta='Mod: '+project.modId+'；框架: '+(project.library||'未知')+'；版本: '+(project.gameVersion||'未知')
   add('工程信息',meta)
   if(instruction)add('本次实现要求',instruction)
   if(materials.reduce((sum,m)=>sum+m.text.length,0)>150000)throw Error('材料总计超过 15 万字，请缩小范围。')
   const manifest=await ownership(root)
-  if(before===null&&Object.hasOwn(manifest.files,file))stale('该文件原由创作台管理，请先恢复已删除的原件。')
+  if(before===null&&(Object.hasOwn(manifest.files,file)||manifest.standalone?.[file]))stale('该文件原由创作台管理，请先恢复已删除的原件。')
   const definition=project.modJsonFile?await optionalText(root,clean(project.modJsonFile)):null
   const stamp=hash([root,project.modId,project.namespace,definition,manifest,tools.drafts,file,before,materials,target,tools.revisions,linked])
   return {file,base,before,materials,stamp,ownedHash:manifest.files[file],prompt:implementationPrompt(materials,desktop)}

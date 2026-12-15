@@ -73,6 +73,10 @@ function EntryReportSession({ctx,entry,designLink,close,identity:key}){
     try{
       const result=await call('plan',{...options,...(ctx.desktopAI?{settings:chosen}:{})})
       if(ctx.desktopAI&&(result.model!==chosen.model||result.effort!==chosen.effort))throw Error('分析设置已变化，请重新核对范围。')
+      if(ctx.dshRecognition&&!result.cached){
+        const capability=await ctx.api('entry-impl-capability',{projectRoot:ctx.state.root,modId:ctx.state.project.modId,executor:'cli'})
+        if(capability.executor!=='cli')throw Error('无法核实本机 Codex CLI，未发送。')
+      }
       if(live.current&&id===serial.current)set(result)
     }catch(e){if(live.current&&id===serial.current)warn(e.message)}
     finally{if(live.current&&id===serial.current)lock(false)}
@@ -136,8 +140,9 @@ function EntryReportSession({ctx,entry,designLink,close,identity:key}){
     desktopSettings.update(next)
     prepare(selection,next)
   }
-  return h(ctx.Modal,{title:'AI 解析与对照 · '+entry.name,onClose:close,wide:true},
+  return h(ctx.Modal,{title:'AI 解析 · '+entry.name,onClose:close,wide:true},
     h('div',{className:'entry-stack'},
+      hint(ctx.desktopAI?'执行方 · Codex 桌面聊天（识别区）':'执行方 · 本机 Codex CLI'),
       error&&h('p',{role:'alert'},error),
       ctx.desktopAI&&h(Fragment,null,
         h(DesktopSettings,{settings:unresolved&&plan?.model?plan:desktopSettings.settings,onChange:changeAiSettings,disabled:unresolved||busy||desktopSettings.loading,label:'详情分析模型设置'}),

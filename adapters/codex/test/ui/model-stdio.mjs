@@ -153,5 +153,8 @@ const receiptRunner=async args=>{
   await args.onStarted(id)
   return args.link
 }
-const studio=await createHost({...config,aiRunner,chatRunner:aiRunner,receiptRunner},()=>import('../../../../index.js'))
+const entryReplay=process.env.STUDIO_ENTRY_REPLAY==='1'
+if(entryReplay)aiRunner.desktop=true
+const studio=await createHost({...config,aiRunner,chatRunner:aiRunner,receiptRunner,
+  ...(entryReplay?{desktopTasks:{next:async()=>({id:'entry-replay',automatic:true,launchMode:'dispatch',requested:true,released:true,threadId:'replay'})}}:{})},()=>import('../../../../index.js'))
 await createServer({studio,html:'',modelCatalog:async()=>recognitionModels}).connect(new StdioServerTransport())
