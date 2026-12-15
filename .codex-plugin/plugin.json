@@ -1,0 +1,13 @@
+{
+  "name": "ai-bridge",
+  "version": "0.1.3",
+  "description": "通过本机 DSH 发送和跟踪单轮聊天、Skill 或已开放的工具任务。",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "AI Bridge",
+    "shortDescription": "从 Codex 委派任务给 DSH",
+    "category": "Developer Tools",
+    "defaultPrompt": ["检查本机 DSH 开放了哪些委派能力"]
+  }
+}

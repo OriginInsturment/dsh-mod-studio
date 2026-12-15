@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>AI Bridge · 本机管理</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --bg:#f4f6f8; --card:#fff; --ink:#1c2937; --muted:#58697c; --line:#dce3ea;
+  --accent:#00695f; --soft:#e1f5ef; --warn:#945009; --sand:#fff2d9; --red:#b02b3e;
+}
+@media(prefers-color-scheme:dark) {
+  :root { --bg:#11171d; --card:#1b242d; --ink:#e6edf5; --muted:#a9b9c9; --line:#34414f;
+    --accent:#7be0cc; --soft:#173d39; --warn:#ffc679; --sand:#433321; --red:#ff9b9f }
+}
+* { box-sizing:border-box; min-width:0 }
+body { margin:auto; max-width:1120px; padding:24px; background:var(--bg); color:var(--ink);
+  font:14px/1.6 system-ui,"Microsoft YaHei",sans-serif; overflow-wrap:anywhere }
+h1,h2,p { margin:0 }
+h1 { font-size:22px; letter-spacing:-.6px }
+h2 { font-size:16px }
+small,.muted { font-size:13px; color:var(--muted) }
+.row,header { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.between,header { justify-content:space-between }
+header { margin-bottom:20px }
+.logo { background:var(--accent); color:var(--card); border-radius:10px; padding:6px }
+button,select { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line);
+  border-radius:8px; padding:5px 12px; cursor:pointer }
+button:hover:enabled,select:hover { border-color:var(--accent) }
+button:disabled { opacity:.55; cursor:default }
+.primary { background:var(--accent); color:var(--card); border-color:transparent; font-weight:600 }
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+main,aside,.hosts { display:grid; gap:16px; align-items:start }
+main { grid-template-columns:minmax(0,1fr) 292px }
+.hosts { grid-template-columns:1fr 1fr; margin-bottom:16px }
+section,article { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px }
+.badge { font-size:12px; border-radius:7px; padding:2px 8px; color:var(--muted); background:var(--bg) }
+.good { color:var(--accent); background:var(--soft) }
+.warn { color:var(--warn); background:var(--sand) }
+.bad { color:var(--red) }
+summary { cursor:pointer }
+.hosts details { margin-top:10px }
+.hosts summary { color:var(--muted); font-size:13px }
+ul { display:flex; flex-wrap:wrap; gap:6px; padding:2px; margin:6px 0 0; max-height:160px; overflow:auto; list-style:none }
+label { display:flex; justify-content:space-between; align-items:center; padding:12px 0; gap:8px; border-bottom:1px solid var(--line) }
+input { width:18px; height:18px; margin:0; accent-color:var(--accent); cursor:pointer }
+aside p { margin-top:12px }
+#queue { padding:0; overflow:clip }
+#queue>.row { padding:16px 18px }
+#empty { text-align:center; padding:36px 12px 52px }
+#tasks>details { border-top:1px solid var(--line) }
+#tasks summary { display:block; padding:14px 18px }
+#tasks summary::-webkit-details-marker { display:none }
+#tasks summary:hover { background:var(--bg) }
+#tasks summary strong::before { content:'›'; display:inline-block; margin-right:9px; color:var(--muted) }
+#tasks details[open] summary strong::before { transform:rotate(90deg) }
+.meta { margin:5px 0 0 14px }
+.body { padding:0 18px 16px }
+pre { font:13px/1.65 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere;
+  unicode-bidi:plaintext; background:var(--bg); border-radius:8px; padding:12px; margin:6px 0 12px }
+.note { padding:9px 12px; border-radius:8px; margin-bottom:12px; font-size:13px }
+#message { margin-bottom:14px }
+#message:empty,[hidden] { display:none }
+@media(max-width:760px) {
+  body { padding:14px }
+  main,.hosts { grid-template-columns:1fr; gap:12px }
+  .hosts { margin-bottom:12px }
+  section,article { padding:14px }
+  aside { grid-row:1 }
+  #permissions { display:grid; grid-template-columns:1fr 1fr; column-gap:15px }
+}
+</style>
+<header>
+  <div class="row">
+    <svg class="logo" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 8h17l-5-5m6 13H4l5 5"/>
+    </svg>
+    <h1>AI Bridge</h1><small>本机管理</small>
+  </div>
+  <div class="row"><span class="muted" id="sync" role="status">正在连接…</span><button id="refresh">刷新</button></div>
+</header>
+<p id="message" class="bad" role="alert"></p>
+<div class="hosts" id="hosts"></div>
+<main>
+  <section id="queue">
+    <div class="row between">
+      <div class="row"><h2>任务</h2><span id="count" class="badge" aria-live="polite"></span></div>
+      <select id="filter" aria-label="按任务状态筛选">
+        <option value="all">全部任务</option><option value="pending">待审批</option>
+        <option value="active">执行中</option><option value="other">其余记录</option>
+      </select>
+    </div>
+    <div id="tasks"></div>
+    <p id="empty" class="muted">正在获取任务…</p>
+  </section>
+  <aside>
+    <section>
+      <h2>权限设置</h2>
+      <div id="permissions">
+        <label>启用桥接<input type="checkbox" disabled name="enabled"></label>
+        <label>受限代理<input type="checkbox" disabled name="allowAgent"></label>
+        <label>直接调用工具<input type="checkbox" disabled name="allowTools"></label>
+        <label>使用技能<input type="checkbox" disabled name="allowSkills"></label>
+      </div>
+      <p class="muted">受限代理只可向模型提供配置清单中的文件，写入须另行确认。每项任务仍需展开正文，逐项批准。</p>
+      <p class="note warn">外部工具可能写文件或执行命令。请核对工程、目标和请求内容。Codex CLI 使用本机配置的模型服务。接收端可能保留记录并产生模型费用。</p>
+    </section>
+  </aside>
+</main>
+<script>
+'use strict'
+const panelKey = location.hash.slice(1) || sessionStorage.getItem('panel')
+if (location.hash) {
+  sessionStorage.setItem('panel',panelKey)
+  history.replaceState(null,'',location.pathname)
+}
+const byId = id => document.getElementById(id)
+const inputs = [...document.querySelectorAll('#permissions input')]
+const names = {codex:'Codex', dsh:'DSH'}
+const labels = {
+  chat:'聊天', tool:'工具', skill:'技能', agent:'受限代理', text:'纯文本',
+  direct:'直接调用', background:'后台', visible:'独立聊天',
+  preview:'待确认写入', applying:'写入中',pending:'待审批', running:'运行中', completed:'已完成', rejected:'已拒绝',
+  failed:'失败', cancelling:'取消中', unknown:'结果未知', cancelled:'已取消'
+}
+const title = key => Object.hasOwn(labels,key) ? labels[key] : key
+const show = value => typeof value === 'string' ? value : JSON.stringify(value,null,2)
+const nodes = new Map()
+let state, busy = false, connected = false, reading
+
+function element(tag, content, style) {
+  const el = document.createElement(tag)
+  if (style) el.className = style
+  if (content != null) el.textContent = content
+  return el
+}
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text
+}
+const hosts = Object.entries(names).map(([key,name]) => {
+  const box = element('article')
+  const heading = element('div',null,'row between')
+  const status = element('span')
+  heading.append(element('h2',name),status)
+  box.append(heading)
+  byId('hosts').append(box)
+  const update = [key === 'codex' ? '模型（本地缓存）' : '当前模型','工具','技能'].map(label => {
+    const details = element('details'), summary = element('summary'), list = element('ul')
+    details.append(summary,list)
+    box.append(details)
+    let previous
+    return items => {
+      const key = JSON.stringify(items)
+      if (key === previous) return
+      previous = key
+      summary.textContent = label + ' · ' + items.length
+      list.replaceChildren(...(items.length ? items : ['暂无可列出的项目']).map(s => element('li',s,'badge')))
+    }
+  })
+  return () => {
+    const info = state[key], host = state.hosts[key]
+    status.className = 'badge ' + (info.available || info.background ? 'good' : '')
+    const available = info.available ? '可用' : '不可用'
+    setText(status, key === 'dsh' ? '聊天'+available+' · 后台'+(info.background ? '可用' : '不可用') : 'CLI '+available)
+    update[0](info.models)
+    update[1](host.tools)
+    update[2](host.skills)
+  }
+})
+function blocked(t) {
+  const s = state.settings
+  if (!s.enabled) return '桥接已关闭'
+  if (t.layer !== 'tool' && t.mode === 'agent' && !s.allowAgent) return '受限代理权限已关闭'
+  if (t.layer === 'tool' && !s.allowTools) return '直接调用工具权限已关闭'
+  if (t.layer === 'skill' && !s.allowSkills) return '技能权限已关闭'
+  if (!show(t.request)?.trim()) return '缺少请求正文，无法批准'
+  return ''
+}
+function renderTask(t, details) {
+  const summary = element('summary'), head = element('div',null,'row between')
+  const color = ({pending:'warn',running:'good',completed:'good',unknown:'warn',failed:'bad'})[t.status] || ''
+  head.append(element('strong',names[t.from]+' → '+names[t.to]+' · '+title(t.layer)),
+    element('span',title(t.status),'badge '+color))
+  const time = new Date(t.createdAt).toLocaleString('zh-CN',{hour12:false})
+  summary.append(head, element('div',[title(t.mode),title(t.display),t.target,time].join(' · '),'meta muted'),
+    element('div','工程　'+t.project,'meta'))
+  const body = element('div',null,'body')
+  body.append(element('small','任务编号　'+t.id))
+  for (const [name,value] of [['会话',t.session],['执行范围',t.scope],['请求正文',t.request],['拟写入文件（完整对照）',t.preview],['文件已写入',t.applied?'是':''],['结果',t.result],['错误',t.error]]) {
+    if (value == null || value === '') continue
+    body.append(element('div',name,name === '错误' ? 'bad' : 'muted'),element('pre',show(value)))
+  }
+  const actions = element('div',null,'row')
+  function button(text, action, style, disabled=false) {
+    const btn = element('button',text,style)
+    btn.dataset.blocked = String(disabled)
+    btn.onclick = () => send({action,id:t.id,revision:t.revision})
+    actions.append(btn)
+  }
+  if (t.status === 'preview') {
+    button('确认写入此文件','apply','primary',!!blocked(t))
+    button('放弃修改','reject','bad')
+  } else if (t.status === 'pending') {
+    const reason = blocked(t)
+    if (t.mode === 'agent' || t.layer === 'tool')
+      body.append(element('p','请核对执行范围。外部工具一经批准便会执行，受限代理会把所列文件全文发送给接收端。','note warn'))
+    if (reason) body.append(element('p',reason,'note warn'))
+    button('批准本次','approve','primary',!!reason)
+    button('拒绝','reject','bad')
+  } else if (t.status === 'running') button('请求取消','cancel','bad')
+  else if (t.status === 'unknown') body.append(element('p','无法确认执行结果，请先在接收端核实。','note warn'))
+  body.append(actions)
+  details.replaceChildren(summary,body)
+}
+function render() {
+  hosts.forEach(update => update())
+  for (const input of inputs) input.checked = state.settings[input.name] === true
+  const list = byId('tasks'), filter = byId('filter').value
+  const keep = new Set()
+  let pending = 0, visible = 0, cursor = list.firstChild
+  for (const t of state.tasks) {
+    const group = ['pending','preview'].includes(t.status) ? 'pending' : ['running','cancelling'].includes(t.status) ? 'active' : 'other'
+    if (group === 'pending') pending++
+    keep.add(t.id)
+    const row = nodes.get(t.id) || element('details')
+    nodes.set(t.id,row)
+    const signature = JSON.stringify([t,group === 'pending' ? blocked(t) : null])
+    if (row.signature !== signature) {
+      renderTask(t,row)
+      row.signature = signature
+    }
+    row.hidden = filter !== 'all' && filter !== group
+    if (!row.hidden) visible++
+    if (row !== cursor) list.insertBefore(row,cursor)
+    cursor = row.nextSibling
+  }
+  for (const [id,row] of nodes) if (!keep.has(id)) { row.remove(); nodes.delete(id) }
+  setText(byId('count'), pending+' 项待审批')
+  byId('count').className = 'badge '+(pending ? 'warn' : '')
+  byId('empty').hidden = visible > 0
+  byId('empty').textContent = state.tasks.length ? '没有符合筛选条件的任务' : '暂无任务'
+  controls()
+}
+function controls() {
+  byId('refresh').disabled = busy
+  for (const input of inputs) input.disabled = busy || !connected
+  for (const btn of document.querySelectorAll('#tasks button'))
+    btn.disabled = busy || !connected || btn.dataset.blocked === 'true'
+}
+async function refresh() {
+  if (busy || reading) return
+  const controller = reading = new AbortController()
+  const timeout = setTimeout(() => controller.abort(),10000)
+  try {
+    const res = await fetch('/api/state',{headers:{'X-Bridge-Panel':panelKey},cache:'no-store',signal:controller.signal})
+    if (!res.ok) throw Error()
+    const next = await res.json()
+    if (reading !== controller) return
+    state = next
+    connected = true
+    render()
+    byId('sync').textContent = '已更新 '+new Date().toLocaleTimeString('zh-CN',{hour12:false})
+  } catch {
+    if (reading !== controller) return
+    connected = false
+    controls()
+    byId('sync').textContent = '无法刷新 · 操作已暂停'
+    if (!state) byId('empty').textContent = '请确认本机管理服务正在运行'
+  } finally {
+    clearTimeout(timeout)
+    if (reading === controller) reading = null
+  }
+}
+async function send(payload) {
+  if (busy || !connected) return
+  reading?.abort()
+  reading = null
+  busy = true
+  controls()
+  byId('message').textContent = ''
+  byId('sync').textContent = '正在提交…'
+  try {
+    const res = await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-Bridge':'panel','X-Bridge-Panel':panelKey},
+      body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)})
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) throw Error(data.error || '操作失败，请核对状态')
+  } catch (error) {
+    byId('message').textContent = '未确认操作成功。请先核对最新状态。'+error.message
+    for (const input of inputs) input.checked = state.settings[input.name] === true
+  } finally {
+    busy = connected = false
+    controls()
+    refresh()
+  }
+}
+for (const input of inputs) input.onchange = () =>
+  send({action:'settings',settings:{...state.settings,[input.name]:input.checked}})
+byId('filter').onchange = () => { if (state && !busy) render() }
+byId('refresh').onclick = refresh
+refresh()
+setInterval(() => { if (!document.hidden) refresh() },4000)
+document.addEventListener('visibilitychange',() => { if (!document.hidden) refresh() })
+</script>
+</html>
