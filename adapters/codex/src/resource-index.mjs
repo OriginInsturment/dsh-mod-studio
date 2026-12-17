@@ -1,3 +1,5 @@
+import {organize,readCollections} from './media-collections.mjs'
+import {artRoles} from './art-roles.mjs'
 import {visualRefs} from './visual-slots.mjs'
 import {soundCueRefs} from './sound-cues.mjs'
 import {inspectResource} from './resource-inspection.mjs'
@@ -8,20 +10,20 @@ import {readableProjectPart} from '../../../design.js'
 import {revision,stale,withWorkspaceLock} from './review-store.mjs'
 import {readRecord,writeRecord} from './project-data.mjs'
 const sha=x=>createHash('sha256').update(x).digest('hex')
-const types={'spine-json':'Spine','spine-binary':'Spine',ttf:'字体',otf:'字体',woff:'字体',woff2:'字体',anim:'动画',png:'图片',jpg:'图片',jpeg:'图片',webp:'图片',ogg:'音频',wav:'音频',mp3:'音频',tres:'资源',tscn:'场景',atlas:'Spine',skel:'Spine',gdshader:'着色器',svg:'图片',res:'资源',scn:'场景'}
+const types={'spine-json':'Spine','spine-binary':'Spine',ttf:'字体',otf:'字体',woff:'字体',woff2:'字体',anim:'动画',png:'图片',jpg:'图片',jpeg:'图片',webp:'图片',ogg:'音频',wav:'音频',mp3:'音频',tres:'资源',tscn:'场景',atlas:'Spine',skel:'Spine',gdshader:'着色器',gdshaderinc:'着色器',svg:'图片',res:'资源',scn:'场景'}
 const ext=p=>p.split('.').pop().toLowerCase()
 import {resourceBatch,imageType} from './resource-batch.mjs'
 import {audioType,audioMime} from './resource-audio.mjs'
 const maxAudio=16*1024*1024
 const chunkSize=384*1024 // divisible by three, concatenated base64 needs no intermediate padding
 export async function scan(root,reads){
- const files=[],unreadable=[],refs=[],duplicates=new Map()
+ const files=[],unreadable=[],refs=[],dirs=[],duplicates=new Map()
  async function walk(folder,relative){
   for(const e of await readdir(folder,{withFileTypes:true})){
    if(e.isSymbolicLink()||!readableProjectPart(e.name))continue
    const p=relative+e.name
    if(e.isDirectory()){
-    try{await walk(await reads.resolve(p,true),p+'/')}catch{unreadable.push(p)}
+    try{const dir=await reads.resolve(p,true);dirs.push(p);await walk(dir,p+'/')}catch{unreadable.push(p)}
    }else if(e.isFile()){
     const suffix=ext(p),type=Object.hasOwn(types,suffix)?types[suffix]:/\/localization\/.*\.json$/i.test(p)?'本地化':''
     if(type){
@@ -31,12 +33,12 @@ export async function scan(root,reads){
       files.push({path:p,type,digest,size:data.length,...(imageType(data)==='png'&&data.length>=24?{width:data.readUInt32BE(16),height:data.readUInt32BE(20)}:{})})
      }catch{unreadable.push(p);files.push({path:p,type,unknown:true})}
     }
-    if(['cs','tscn','tres','gd','json','godot','atlas','gdshader'].includes(suffix))refs.push(p)
+    if(['cs','tscn','tres','gd','json','godot','atlas','gdshader','gdshaderinc','anim'].includes(suffix))refs.push(p)
    }
   }
  }
  await walk(root,'')
- return {files:files.map(f=>({...f,duplicate:duplicates.get(f.digest)>1})).sort((a,b)=>a.path.localeCompare(b.path)),refs,unreadable}
+ return {files:files.map(f=>({...f,duplicate:duplicates.get(f.digest)>1})).sort((a,b)=>a.path.localeCompare(b.path)),refs,unreadable,dirs}
 }
 const resourceKey=p=>p.replaceAll('\\','/').replace(/^res:\/\//i,'').replace(/^(?:\.\/|\/)+/,'').normalize('NFC').toLowerCase()
 async function contentRefs(ctx,paths){
@@ -95,7 +97,9 @@ export async function resources(ctx){
   if(raw.version!==1||raw.modId!==modId||!Array.isArray(raw.links))throw Error('资源记录与当前工程不匹配。')
   const lib=await readRecord(root,'design','mechanism-library')
   const items=lib?.modId===modId?lib.library.items.map(({id,name,kind})=>({id,name,kind,kindName:lib.library.types?.find(t=>t.id===kind)?.name||kind})):[]
-  const {files,refs,unreadable}=await scan(root,reads)
+  const {files,refs,unreadable,dirs}=await scan(root,reads)
+  let collections,collectionsError
+  try{collections=await readCollections(root,modId)}catch{collectionsError='素材分组记录不可用。请检查 .modstudio/design/media-collections.json，未覆盖原记录。'}
   const paths=new Map(files.map(f=>[f.path,f]))
   for(const row of raw.links)if(!paths.has(row.path)){
    const missing={path:row.path,missing:true,type:'缺失'}
@@ -116,7 +120,7 @@ export async function resources(ctx){
   }
   const status=await batch.status()
   const used=[...usedMap]
-  return {...status,files,refs,unreadable,items,raw,paths,used:new Map(used),revision:revision(root,[modId,raw,items,files,status.undo,status.pending,used])}
+  return {...status,files,refs,unreadable,items,raw,paths,dirs,collections,collectionsError,used:new Map(used),revision:revision(root,[modId,raw,items,files,status.undo,status.pending,used,dirs,collections,collectionsError])}
  }
  const {action}=args
  if(action==='b2-resource-chunk'){
@@ -132,8 +136,15 @@ export async function resources(ctx){
   return {content:bytes.toString('base64',offset,next),next,done:next===bytes.length}
  }
  if(action==='b2-resource-list'){
-  const {files,items,unreadable,raw,revision,undo,blocked}=await load()
-  return {files,items,unreadable,links:raw.links,revision,undo,blocked}
+  const {files,items,unreadable,raw,revision,undo,blocked,dirs,collections,collectionsError}=await load()
+  return {files,items,unreadable,links:raw.links,revision,undo,blocked,dirs,groups:collections?.groups||[],collectionsError}
+ }
+ if(action==='b2-resource-roles'){
+  const state=await load()
+  if(state.revision!==args.revision)stale()
+  const report=await artRoles(state.files,state.refs,reads)
+  await guard()
+  return {report}
  }
  if(action==='b2-resource-preview'){
   const state=await load()
@@ -180,6 +191,7 @@ export async function resources(ctx){
   const state=await load()
   const {raw,paths,revision,items}=state
   if(args.revision!==revision||args.confirm!==true)stale('请重新核对工程和资源清单。')
+  if(action==='b2-resource-organize')return organize(ctx,state)
   if(action==='b2-resource-retain')return batch.retain(state,true)
   if(action==='b2-resource-import'||action==='b2-resource-undo')return batch.apply(state,action==='b2-resource-undo')
   if(state.pending)stale('请先恢复未完成的资源操作。')

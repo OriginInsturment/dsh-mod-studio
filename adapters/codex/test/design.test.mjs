@@ -141,8 +141,8 @@ test('design UI: templates, read-only source, conflict choices and all six route
   assert.match(review,/多个来源指向同一目标/)
   assert.match(review,/已选 0 项.*确认写入内容页/s)
   assert.match(review,/不进卡池/)
-  assert.match(render(h(Code,props)),/去 AI 识别.*直接浏览文件/s)
-  assert.match(render(h(Code,props)),/class="bar".*id="code".*class="col dd-panel mechanisms".*class="file on".*Example.cs.*class="col viewer/s)
+  assert.match(render(h(Code,props)),/代码文件.*去 AI 识别/s)
+  assert.match(render(h(Code,props)),/class="bar".*id="code".*role="tree".*role="treeitem".*成员与关联.*class="col viewer.*Example.cs/s)
   assert.match(render(h(Analysis,props)),/class="ag".*class="panel il".*class="fq".*class="drop dd-drop".*class="ctx"/s)
   assert.match(render(h(Analysis,props)),/getlogs/)
   for(const [tab,label] of Object.entries({monsters:'怪物规则',ancients:'先古',orbs:'充能球'})){

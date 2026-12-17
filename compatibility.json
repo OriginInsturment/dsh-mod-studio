@@ -76,7 +76,7 @@
   "collaboration": {
     "studioRevision": 3,
     "requires": "AI Bridge 0.2.1",
-    "sharedWrites": "Studio 1.3.0 and matching saved revisions only",
+    "sharedWrites": "Studio 1.3.1 and matching saved revisions only",
     "legacy": "keep isolated until tested",
     "modelRouting": 1
   }

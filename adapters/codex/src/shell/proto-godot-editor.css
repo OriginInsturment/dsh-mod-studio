@@ -1,0 +1,4 @@
+.godot-editor-dialog{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;line-height:1.6;overflow-wrap:anywhere}
+.godot-editor-dialog code{display:block;margin-top:4px;padding:6px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;font-size:13px;white-space:pre-wrap;user-select:text}
+.godot-editor-dialog .godot-trust,.godot-editor-dialog [role=alert]{padding:10px 12px;border-radius:8px;background:color-mix(in srgb,#efae45 14%,transparent)}
+.godot-editor-dialog .ms2-modalActions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}

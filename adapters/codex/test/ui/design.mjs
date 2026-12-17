@@ -46,8 +46,12 @@ export async function run({frame,page,nav,shot,fixture}){
   assert.ok(await button('开始识别').isEnabled())
   assert.match((await read(empty.call)).docs[0].content,/卡牌[\s\S]*End$/)
   await nav('code')
-  await button('直接浏览文件').click()
-  await button('展开目录').click()
+  await button('配置与文本').click()
+  await frame.getByRole('treeitem',{name:'文件 project.godot'}).click()
+  await work.locator('.reader pre').filter({hasText:'config_version=5'}).waitFor()
+  await button('源码').click()
+  await work.locator('.folder-tree').waitFor()
+  assert.equal(await work.getByRole('treeitem',{name:'文件 project.godot'}).count(),0)
   await button('流程图').click()
   await work.getByText(/还没有流程图/).waitFor()
   await shot('flow-empty')
@@ -282,7 +286,7 @@ async function projectIsolation({design,page,frame,nav,body,button,work}){
   try{
     await nav('code')
     await button('工程结构').click()
-    await work.locator('.files').getByRole('button',{name:'全部文件',exact:true}).click()
+    await work.locator('.files').getByRole('button',{name:'源码',exact:true}).click()
     await work.locator('.files').getByText('Extra.cs',{exact:true}).click()
     await Promise.race([reading.promise,page.waitForTimeout(8000).then(()=>{throw Error('Expected delayed file read')})])
     await nav('design')
@@ -337,10 +341,10 @@ async function layouts({page,frame,nav,fixture,shot,button,work}){
         assert.ok(await work.locator('.it').evaluateAll(rows=>rows.length>0&&rows.every(el=>el.scrollWidth<=el.clientWidth+1)),'实体标签不得裁切')
       }
       if(width===440&&['design','code'].includes(tab)){
-        const options=tab==='design'?['目录','识别栏','正文']:['目录','文件','正文']
+        const options=tab==='design'?['目录','识别栏','正文']:['目录','成员','正文']
         for(const label of options){
           await work.locator('.dd-switch').getByRole('button',{name:label,exact:true}).click()
-          const mode=label==='识别栏'?'识别':tab==='code'&&label==='目录'?'机制':label
+          const mode=label==='识别栏'?'识别':tab==='code'?({目录:'文件',成员:'机制',正文:'正文'})[label]:label
           assert.equal(await work.locator('.mode-'+mode+'>.dd-panel:visible').count(),1)
         }
       }

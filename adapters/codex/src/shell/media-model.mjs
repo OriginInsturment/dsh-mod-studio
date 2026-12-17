@@ -9,6 +9,9 @@ export const isAudio=p=>/\.(mp3|wav|ogg)$/i.test(p)
 export const isPicture=p=>/\.(png|webp|jpe?g)$/i.test(p)
 export function categoryOf(file){
  const p='/'+cleanPath(file.path).toLowerCase()
+ const canonical=p.match(/^\/[^/]+\/(audio|images)\/([^/]+)\//)
+ if(canonical?.[1]==='audio'&&isAudio(p)&&['music','sfx'].includes(canonical[2]))return canonical[2]
+ if(canonical?.[1]==='images'&&isPicture(p)&&pictureKinds.includes(canonical[2]))return canonical[2]
  if(file.type==='音频'||isAudio(p)){
   if(/\/(sound_effects?|effects?|sfx|se|voices?|音效|语音)\//.test(p))return 'sfx'
   if(/\/(music|bgm|soundtrack|音乐|配乐)\//.test(p))return 'music'
@@ -27,7 +30,7 @@ export function categoryOf(file){
   if(/\/(ui|interface|frames?|界面)\//.test(p))return 'ui'
   return 'images'
  }
- return ['Spine','动画','场景','着色器','资源'].includes(file.type)?'scene':'other'
+ return ['Spine','动画','场景','着色器','资源'].includes(file.type)||/\.(tscn|tres|gdshader|gdshaderinc|anim|scn|res)$/i.test(p)?'scene':'other'
 }
 export const mediaRows=(files,category,query='',filter='全部')=>files.filter(f=>{
  const role=categoryOf(f)

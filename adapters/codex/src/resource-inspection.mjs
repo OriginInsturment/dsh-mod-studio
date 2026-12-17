@@ -1,3 +1,5 @@
+import {inspectGodot} from './godot-media.mjs'
+import {isGodot} from './shell/import-model.mjs'
 import {parseAtlas} from './spine-read.mjs'
 import {jsonSlots} from './shell/mapped-json.mjs'
 import {fingerprint} from './entry-transaction.mjs'
@@ -18,7 +20,17 @@ export async function inspectResource(file,paths,refs,reads){
  if(['res','scn','skel','spine-binary'].includes(suffix))return ['二进制内容，无法确认运行时依赖。请在对应编辑器核对。']
  if(suffix==='spine-json')return ['可查看骨骼元数据、动画名及同名图集。']
  if(file.type==='音频')return ['原始音频仅供手动试听，未验证循环点或游戏音频事件。']
- if(!['atlas','tres','tscn','gdshader'].includes(suffix)&&file.type!=='本地化')return []
+ if(isGodot(file.path)){
+   try{
+    const bytes=await reads.bytes(file.path,512*1024)
+    if(fingerprint(bytes)!==file.digest)return ['文件已变化，请重新扫描。']
+    const result=inspectGodot(file.path,bytes)
+    notes.push('Godot 文本 · '+result.dependencies.length+' 个静态依赖',...result.notes)
+    for(const dep of result.dependencies)notes.push((paths.get(dep)?.digest?'已索引 · ':'未核实 · ')+dep)
+    return notes
+   }catch(e){notes.push('静态导入检查 · '+e.message)}
+ }
+ if(!['atlas','tres','tscn','gdshader','gdshaderinc','anim'].includes(suffix)&&file.type!=='本地化')return []
  try{
   const text=suffix==='atlas'?(await reads.bytes(file.path,2*1024*1024)).toString('utf8'):(await reads.text(file.path)).text
   if(fingerprint(text)!==file.digest)return ['文件已变化，请重新扫描。']

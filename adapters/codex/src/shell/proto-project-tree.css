@@ -1,0 +1,69 @@
+/* The file dock is independent of both the viewer and the type filters. */
+#studio .fs-browser{display:flex;flex-direction:column;min-width:0;min-height:0;color:var(--tx);font-size:13px;line-height:1.5;overflow:hidden;box-sizing:border-box;container:projectTree / inline-size}
+#studio .fs-browser button{color:inherit;font:inherit;border:0;background:none;box-shadow:none;border-radius:5px;cursor:pointer;margin:0;box-sizing:border-box;min-height:0}
+#studio .fs-browser button:hover:enabled{background:var(--panel2);color:var(--tx)}
+#studio .fs-browser button:disabled{cursor:default}
+#studio .fs-toolbar,#studio .fs-query{display:flex;align-items:center;gap:2px;min-width:0;flex:none}
+#studio .fs-toolbar{padding:8px 8px 5px;min-height:30px}
+#studio .fs-toolbar strong{font-size:13px;font-weight:600;flex:1;white-space:nowrap}
+#studio .fs-toolbar button,#studio .fs-query button{display:grid;place-items:center;width:25px;height:25px;padding:0;color:var(--mu)}
+#studio .fs-toolbar button:disabled{opacity:.35}
+#studio .fs-path{display:block;flex:none;font:12px/20px Consolas,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;direction:rtl;color:var(--mu);background:color-mix(in srgb,var(--panel2) 70%,transparent);margin:0 8px;padding:4px 8px;border-radius:6px;user-select:text}
+#studio .fs-query{margin:6px 8px 8px;padding:0 7px;gap:6px;border-radius:7px;background:var(--bg);border:1px solid var(--line);color:var(--mu)}
+#studio .fs-query:focus-within{border-color:var(--ac)}
+#studio .fs-query input{margin:0;flex:1;min-width:0;color:var(--tx);font:inherit;padding:6px 0;border:0;outline:0;background:none;box-shadow:none;height:32px}
+#studio .fs-query input::-webkit-search-cancel-button{display:none}
+#studio .fs-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 5px 10px;position:relative}
+#studio .fs-browser svg{flex:none;display:block}
+#studio .fs-row{display:block;width:100%}
+#studio .fs-row [role=treeitem]{display:flex;align-items:center;text-align:left;gap:5px;width:100%;max-width:none;min-height:28px;padding:0 5px 0 min(calc(14px * var(--depth)),42%);white-space:nowrap;position:relative}
+#studio .fs-row [role=treeitem]:focus-visible{outline:1px solid var(--ac);outline-offset:-1px}
+#studio .fs-row [role=treeitem][aria-selected=true]{color:var(--tx);background:color-mix(in srgb,var(--ac) 23%,var(--panel));box-shadow:inset 2px 0 var(--ac)}
+#studio .fs-caret{width:17px;align-self:stretch;display:grid;place-items:center;flex:none;font-size:13px;color:var(--mu)}
+#studio .fs-caret:not(:empty):hover{color:var(--tx);background:color-mix(in srgb,var(--ac) 23%,transparent)}
+#studio .fs-label{min-width:0;max-width:32ch;overflow:hidden;text-overflow:ellipsis}
+#studio .fs-row small{font-size:11px;line-height:1.4;margin-left:auto;color:var(--mu);padding:0 4px;font-variant-numeric:tabular-nums}
+#studio .fs-folder,#studio .fs-open{color:light-dark(#206898,#8bc5ea)}
+#studio .fs-folder path,#studio .fs-open path{fill:currentColor;fill-opacity:.22}
+#studio .fs-scene{color:light-dark(#5250b5,#bba8fe)}
+#studio .fs-image{color:light-dark(#8c5407,#f1c381)}
+#studio .fs-code{color:light-dark(#197960,#68d7b2)}
+#studio .fs-sound{color:light-dark(#923578,#f99fd0)}
+#studio .fs-file{color:var(--mu)}
+#studio .fs-scroll>button{padding:6px;color:var(--ac2)}
+@container projectTree (max-width:218px){
+ #studio .fs-toolbar{gap:0;padding-inline:6px}
+ #studio .fs-toolbar button{width:22px}
+ #studio .fs-toolbar strong{font-size:12px}
+}
+#studio .fs-media.media-layout{grid-template-columns:clamp(228px,21%,312px) minmax(0,1fr) clamp(279px,30%,412px)}
+#studio .fs-media.media-layout>.media-nav.fs-art-dock{overflow:hidden;padding:0;gap:0}
+#studio .fs-media>.fs-art-dock{display:flex;flex-direction:column;min-height:0;min-width:0;overflow:hidden;gap:0;padding:0}
+#studio .fs-art-dock .fs-switches{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:9px 8px 6px;flex:none}
+#studio .fs-art-dock .fs-switches button{white-space:nowrap;font-size:12px;min-height:28px;background:none;border:1px solid var(--line);color:var(--mu);padding:4px 8px}
+#studio .fs-art-dock .fs-switches button[aria-expanded=true]{color:var(--tx);background:var(--panel2)}
+#studio .fs-art-dock .fs-switches button:disabled{opacity:1}
+#studio .fs-art-dock .fs-categories{flex:1 1 0;overflow:auto;scrollbar-width:thin;padding:0 8px 8px;overscroll-behavior:contain}
+#studio .fs-art-dock .fs-categories:has(+.fs-browser){max-height:37%;min-height:110px}
+#studio .fs-art-dock .fs-browser{flex:1 1 0;border-top:1px solid var(--line);background:var(--panel)}
+#studio .fs-art-dock .media-section{font-size:13px;padding-block:4px;min-height:28px;margin:1px 0}
+#studio .fs-art-dock .media-section.parent{margin-top:3px;padding-block:6px}
+#studio .fs-art-dock .mg-shortcuts{margin-bottom:0;padding-bottom:3px;border:0}
+#studio .media-nav:not(.fs-art-dock) .fs-categories{display:contents}
+@media(max-width:1000px){
+ #studio .fs-media.media-layout{grid-template-columns:minmax(0,1fr) minmax(260px,40%)}
+ #studio .fs-media>.fs-art-dock{grid-column:1/-1;display:grid;grid-template-columns:94px minmax(0,1fr) minmax(204px,45%);height:clamp(185px,29vh,272px);border-bottom:1px solid var(--line)}
+ #studio .fs-art-dock .fs-categories:has(+.fs-browser){max-height:100%}
+ #studio .fs-art-dock .fs-switches{grid-template-columns:1fr;align-self:start}
+ #studio .fs-art-dock .media-section{width:100%;margin-inline:0}
+ #studio .fs-art-dock .mg-shortcuts{display:block}
+ #studio .fs-art-dock .fs-browser{height:100%;border:0;border-left:1px solid var(--line)}
+ #studio .fs-art-dock>:nth-child(2):last-child{grid-column:2/-1}
+}
+@media(max-width:660px){
+ #studio .fs-media.media-layout{grid-template-columns:minmax(0,1fr)}
+ #studio .fs-media>.fs-art-dock{grid-template-columns:minmax(0,1fr) minmax(180px,60%);grid-template-rows:auto minmax(0,1fr);height:262px}
+ #studio .fs-art-dock .fs-switches{grid-column:1/-1;grid-template-columns:1fr 1fr}
+ #studio .fs-art-dock>:nth-child(2):last-child{grid-column:1/-1}
+ #studio .fs-art-dock .media-section{padding:4px;font-size:12px;white-space:normal}
+}

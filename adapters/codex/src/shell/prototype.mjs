@@ -1,4 +1,5 @@
 import {CollaborationChip} from './collaboration-chip.mjs'
+import {GodotEditorButton} from './godot-editor.mjs'
 import {B2Dialog} from './studio-plans.mjs'
 import {LayoutSettings} from './layout-settings.mjs'
 import {ProjectHistory} from './project-history.mjs'
@@ -56,6 +57,7 @@ export function ProtoHeader(ctx){
  const [configuring,configure]=useState(false)
  const [historyShown,setHistoryShown]=useState(false)
  const [open,toggle]=useState(false),ref=useRef(null)
+ const godot=useRef(null)
  const locked=busy||compiling
  const status=[ctx.scopedSave,ctx.saveState]
  const unsaved=ctx.scopedDirty||[]
@@ -67,6 +69,7 @@ export function ProtoHeader(ctx){
  const item=(icon,title,fn)=>h('button',{className:'btn',type:'button',disabled:locked,onClick:()=>{toggle(false);fn()}},h(PI,{name:icon}),title)
  const project=state?.project
  return h(Fragment,null,
+  project&&h('div',{hidden:true},h(GodotEditorButton,{ctx,triggerRef:godot,disabled:locked})),
   timeline&&project&&h(B2Dialog,{ctx,mode:'history',close:()=>history(false),key:state.root}),
   configuring&&project&&h(LayoutSettings,{ctx,close:()=>configure(false),key:state.root}),
   historyShown&&h(ProjectHistory,{ctx,close:()=>setHistoryShown(false)}),
@@ -79,7 +82,7 @@ export function ProtoHeader(ctx){
    h('span',{className:'chip ms2-saveState '+mode,role:'status'},h('i'),mode==='error'?'保存失败':mode==='dirty'&&message?message:t('sync.'+mode)),
    h('div',{className:'pt-menu',ref,onKeyDown:e=>{if(e.key==='Escape')toggle(false)},onBlur:e=>{if(!ref.current?.contains(e.relatedTarget))toggle(false)}},
     h('button',{type:'button',className:'btn','aria-expanded':open,disabled:locked,onClick:()=>toggle(!open)},'工程 ▾'),
-    open&&h('div',{className:'pt-popup'},item('swap','切换工程',ctx.choose),item('file','工程历史',()=>history(true)),item('code','工程结构设置',()=>configure(true)),item('folder','最近工程',()=>setHistoryShown(true)),item('plus','新建工程',()=>ctx.setNewProjectOpen(true)),item('refresh','重新扫描',ctx.rescan),item('out','移除当前工程',()=>ctx.setConfirmRemove(true)))),
+    open&&h('div',{className:'pt-popup'},item('swap','切换工程',ctx.choose),item('file','工程历史',()=>history(true)),item('code','工程结构设置',()=>configure(true)),item('out','在 Godot 中打开',()=>godot.current?.click()),item('folder','最近工程',()=>setHistoryShown(true)),item('plus','新建工程',()=>ctx.setNewProjectOpen(true)),item('refresh','重新扫描',ctx.rescan),item('out','移除当前工程',()=>ctx.setConfirmRemove(true)))),
    item('check',t('shell.compile'),()=>{ctx.navigate('verify');ctx.compileProject()}),
     h('button',{type:'button',className:'btn ac',disabled:locked,onClick:()=>ctx.openPreview()},h(PI,{name:'arrow'}),t('shell.write'),!!pending?.unwritten&&h('small',{className:'n'},pending.unwritten)))))
 }

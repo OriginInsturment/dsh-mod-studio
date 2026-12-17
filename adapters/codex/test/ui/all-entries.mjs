@@ -145,7 +145,10 @@ export async function run({frame,page,nav,shot,fixture}){
     const item=original.items.find(i=>i.kind===kind)
     const open=mode=>full('.entity-entry-page[data-entry-kind="'+kind+'"][data-entry-mode="'+mode+'"]')
     await nav(tab)
-    if(tab==='code')await button(item.name+' · 已关联').click()
+    if(tab==='code'){
+      await frame.getByRole('treeitem',{name:'文件 Scripts/'+klass+'.cs',exact:true}).click()
+      await button(item.name+' · 已关联').click()
+    }
     await edit(label).click()
     await button('编辑原文件').click()
     const source=await open('source')
@@ -181,7 +184,10 @@ export async function run({frame,page,nav,shot,fixture}){
     assert.deepEqual(after.docs.filter(x=>x.id!==added.id),original.docs)
     assert.deepEqual(after.items,original.items)
     await nav(tab)
-    if(tab==='code')await button(item.name+' · 已关联').click()
+    if(tab==='code'){
+      await frame.getByRole('treeitem',{name:'文件 Scripts/'+klass+'.cs',exact:true}).click()
+      await button(item.name+' · 已关联').click()
+    }
     await edit(label).waitFor()
   }
   assert.deepEqual(await originals(d.root),before)

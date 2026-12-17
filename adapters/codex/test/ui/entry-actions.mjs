@@ -83,7 +83,10 @@ export async function run({frame,page,nav,shot,fixture}){
   await d.call('project-design-save',{kind:'design',name:'workspace',value})
   for(const [tab,label] of Object.entries({ancients:'先古',monsters:'怪物',orbs:'充能球',code:'机制'})){
     await nav(tab)
-    if(tab==='code')await btn('星辉机制 · 已关联').click()
+    if(tab==='code'){
+      await frame.getByRole('treeitem',{name:'文件 Scripts/Extra.cs',exact:true}).click()
+      await btn('星辉机制 · 已关联').click()
+    }
     await btn('编辑'+label).first().waitFor()
     await btn('以此新建').first().waitFor()
     await btn('AI 解析').first().waitFor()

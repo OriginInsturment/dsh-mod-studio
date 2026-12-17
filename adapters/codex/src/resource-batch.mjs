@@ -6,23 +6,20 @@ import {readableProjectPart} from '../../../design.js'
 import {revision,stale} from './review-store.mjs'
 import {readRecord,writeRecord} from './project-data.mjs'
 import {fingerprint as sha,ownership} from './entry-transaction.mjs'
-import {audioType,audioMime} from './resource-audio.mjs'
+import {projectName,isGodot,folderFor,defaultCategory,validFile} from './shell/import-model.mjs'
+import {inspectGodot,inspectGodotBatch} from './godot-media.mjs'
+import {audioProblem,audioMime} from './resource-audio.mjs'
 
 const limit=1048576
 const batchLimit=12*limit
 const extension=file=>path.extname(file).slice(1).toLowerCase().replace(/^jpg$/,'jpeg')
 const isAudio=file=>Object.hasOwn(audioMime,extension(file))
-const maxSize=file=>isAudio(file)?batchLimit:limit
-const imageFolders=new Set(['images','cards','portraits','icons','relics','powers','potions','ui','backgrounds','frames','effects'])
-function destination(modId,filename,category){
- if(isAudio(filename)){
-  category??='music'
-  if(!['music','sfx'].includes(category))throw Error('音频分类仅限音乐或音效。')
-  return modId+'/audio/'+category+'/'+filename
- }
- category??='images'
- if(!imageFolders.has(category))throw Error('请选择有效的图片分类。')
- return modId+'/images/'+(category==='images'?'':category+'/')+filename
+const maxSize=file=>isAudio(file)?batchLimit:isGodot(file)?limit/2:limit
+function destination(modId,filename,category,subfolder=''){
+ const folder=folderFor(filename,category??defaultCategory(filename))
+ if(typeof subfolder!=='string'||subfolder.length>140||subfolder&&subfolder.split('/').some(s=>!validFile(s)||!readableProjectPart(s)||s.includes('.')))
+   throw Error('子目录请用 / 分隔，不能包含盘符、点号或保留名称。')
+ return [modId,folder,subfolder,projectName(filename)].filter(Boolean).join('/')
 }
 const key=p=>p.replaceAll('\\','/').normalize('NFC').toLowerCase()
 function validPng(data){
@@ -74,16 +71,23 @@ export function imageType(data){
 function validate(file,modId){
  if(typeof file!=='string')throw Error('请选择有效的素材路径。')
  const name=path.posix.basename(file)
- if(!/^[a-zA-Z_]\w*$/.test(modId)||!readableProjectPart(modId)||!file.startsWith(modId+(isAudio(file)?'/audio/':'/images/'))||
-    !file.split('/').every(readableProjectPart)||file.length>320||
-    !/^[\p{L}\p{N}_-][\p{L}\p{N}_ .-]{0,100}\.(png|jpg|jpeg|webp|ogg|wav|mp3)$/iu.test(name))throw Error('请选择当前工程 images 目录的图片或 audio 目录的音频，文件名不能含目录或保留字符。')
+ if(typeof modId!=='string'||!/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u.test(modId)||!readableProjectPart(modId))
+   throw Error('当前工程 Mod ID 无法用作素材目录，请检查工程设置。')
+ const dir=isAudio(file)?'audio':extension(file)==='tres'&&file.startsWith(modId+'/animations/')?'animations':isGodot(file)?folderFor(name,'scene'):'images'
+ if(!file.startsWith(modId+'/'+dir+'/')||file.includes('\\')||!file.split('/').every(readableProjectPart))
+   throw Error('目标必须位于当前工程的 '+modId+'/'+dir+'/ 下，且不能含隐藏目录、越界或保留路径。')
+ if(!validFile(name)||file.length>320)throw Error('副本文件名无效或过长，请缩短名称并避开系统保留名。')
+ if(!isAudio(name)&&!isGodot(name)&&!/\.(png|jpe?g|webp)$/i.test(name))throw Error('不支持的目标格式。')
 }
 function decode(content,file){
  const max=maxSize(file)
- if(typeof content!=='string'||content.length>Math.ceil(max/3)*4)throw Error('单张图片限 1 MiB，单个音频限 12 MiB。')
+ if(typeof content!=='string'||content.length>Math.ceil(max/3)*4)throw Error('请选择不超过 '+(max===limit/2?'512 KiB':max/limit+' MiB')+' 的文件。')
  const bytes=Buffer.from(content,'base64')
- if(bytes.length>max||bytes.toString('base64')!==content||(isAudio(file)?audioType(bytes):imageType(bytes))!==extension(file))
-  throw Error('仅支持 PNG、JPEG、WebP、WAV (PCM 或浮点)、OGG (Vorbis 或 Opus)、MP3，文件内容须完整且与扩展名一致。')
+ if(bytes.length>max||bytes.toString('base64')!==content)throw Error('文件传输不完整，请重新选择。')
+ if(isAudio(file)){
+  const issue=audioProblem(bytes,extension(file))
+  if(issue)throw Error(issue)
+ }else if(!isGodot(file)&&imageType(bytes)!==extension(file))throw Error('图片内容与扩展名不符或数据损坏，请重新导出 PNG、JPEG 或 WebP。')
  return bytes
 }
 async function read(reads,file){
@@ -110,7 +114,7 @@ export function resourceBatch({root,modId,reads,local,guard,args}){
  }
  async function plan(state,undo){
   if(state.blocked)throw Error('另一宿主有未完成的资源操作，请先从原宿主恢复。')
-  const rows=[],seen=new Set()
+  const rows=[],seen=new Set(),removedUIDs=new Map()
   if(undo){
    if(!state.last||args.batchId!==state.last.id)stale()
    for(const r of state.last.rows){
@@ -120,6 +124,10 @@ export function resourceBatch({root,modId,reads,local,guard,args}){
     if(digest(after)!==r.before)throw Error('恢复副本摘要不匹配。')
     if(state.pending&&current===r.before)continue
     if(current!==r.after)stale('导入后文件已变化，无法撤销本批次。请核对 '+r.file)
+    if(bytes&&after===null&&isGodot(r.file)){
+     const {uid}=inspectGodot(r.file,bytes)
+     if(uid)removedUIDs.set(r.file,uid.toLowerCase())
+    }
     rows.push({file:r.file,before:current,after:r.before,bytes:after,backup:r.backup})
    }
   }else{
@@ -127,10 +135,13 @@ export function resourceBatch({root,modId,reads,local,guard,args}){
    const inputs=args.files===undefined?[{filename:args.filename,content:args.content,category:args.category}]:args.files
    if(!Array.isArray(inputs)||!inputs.length||inputs.length>16)throw Error('每批选择 1 至 16 个素材。')
    let total=0,images=0,backupSize=0
-   for(const {filename,content,target,category} of inputs){
+   for(const {filename,content,target,category,subfolder} of inputs){
     if(typeof filename!=='string'||/[\\/]/.test(filename))throw Error('文件名不能含目录。')
-    const file=target??destination(modId,filename,category)
+    if(!validFile(filename))throw Error('副本名称无效或含保留字，请改名后重试 · '+filename.slice(0,160))
+    const file=target??destination(modId,filename,category,subfolder)
     validate(file,modId)
+    if(isGodot(file)&&(target!=null||args.bindingId!==undefined||args.copyOnly||args.generated||!args.files))
+      throw Error('Godot 文本资源只支持预览后新增，不支持直接替换或改绑。')
     if(target!=null){
      validate(destination(modId,filename),modId)
      if(extension(filename)!==extension(file))throw Error('替换文件的格式须与原文件一致。')
@@ -142,20 +153,28 @@ export function resourceBatch({root,modId,reads,local,guard,args}){
     const old=await read(reads,file)
     if(target!=null&&!old||digest(old)!==(indexed?.digest??null))stale('无法核实目标 '+file)
     if((args.copyOnly===true||args.generated===true)&&(old||target!=null||indexed||state.raw.links.some(l=>key(l.path)===key(file))))throw Error('副本文件名已占用，请另取名称。')
+    if((isGodot(file)||args.externalCopy===true)&&(old||indexed||target!=null))throw Error('目标已占用，请修改副本名称 · '+file)
     if(old&&args.files===undefined)throw Error('该文件已存在。')
     if(old){
      backupSize+=old.length
      if(backupSize>batchLimit)throw Error('本批次原文件备份超过 12 MiB，请分批替换。')
      decode(old.toString('base64'),file)
     }
-    const bytes=decode(content,file)
+    let bytes
+    try{bytes=decode(content,file)}catch(e){throw Error(filename+' · '+e.message)}
+    if(extension(filename)==='anim'){
+     if(['RSRC','RSCC'].includes(bytes.toString('ascii',0,4))||bytes.includes(0))throw Error(filename+' · 二进制动画请用 Godot 另存为 .tres 文本资源。')
+     inspectGodot(file.slice(0,-5)+'.anim',bytes)
+    }
     total+=bytes.length
-    if(!isAudio(file))images+=bytes.length
+    if(!isAudio(file)&&!isGodot(file))images+=bytes.length
     if(total>batchLimit||images>4*limit)throw Error('每批素材合计限 12 MiB，其中图片合计限 4 MiB。')
     if(digest(old)===sha(bytes))throw Error('目标内容已相同，请移除 '+file)
     rows.push({file,before:digest(old),after:sha(bytes),bytes,backup:old?.toString('base64')??null})
    }
   }
+  const details=undo?new Map():inspectGodotBatch(rows,state.paths)
+  if(details.size&&rows.some(r=>r.before))throw Error('含 Godot 文件的批次只能新增副本，请先处理重名。')
   let binding
   if(!undo&&args.bindingId!==undefined){
    const [row]=rows
@@ -182,29 +201,38 @@ export function resourceBatch({root,modId,reads,local,guard,args}){
   if(undo&&rows.some(r=>r.after===null&&state.used?.get(r.file)?.some(x=>x.cue)))stale('该音频已绑定场景或技能，请先解除绑定。')
   if(undo&&rows.some(r=>r.after===null&&state.used?.get(r.file)?.length))stale('预设、本机草稿或扫描到的模型仍在使用本批素材，请核对关联后再撤销。')
   await allowed(root,rows.map(r=>r.file))
-  const impact=rows.map(({file,before,after})=>({file,before,after,
+  const impact=rows.map(({file,before,after})=>({file,before,after,...details.get(file),
    links:state.raw.links.filter(x=>key(x.path)===key(file)),uses:[...state.used?.get(file)||[]],
    duplicate:!!after&&(state.files.some(f=>f.digest===after)||rows.some(r=>r.file!==file&&r.after===after))}))
+  const existingUIDs=new Map([...details].filter(([,info])=>info.uid).map(([file,info])=>[info.uid,file]))
   const evidence=[],unknown=[...state.unreadable]
+  const deleting=new Set(undo?rows.filter(r=>r.after===null).map(r=>r.file):[])
   for(const p of state.refs){
+   if(deleting.has(p))continue
    try{
     const {text}=await reads.text(p)
     evidence.push([p,sha(text)])
-    const lines=text.toLowerCase().split(/\r?\n/)
+    const decoded=text.replace(/\\u([0-9a-f]{4})/gi,(_,n)=>String.fromCharCode(parseInt(n,16))).replaceAll('\\/','/')
+    if(existingUIDs.size&&isGodot(p)){
+     const uid=decoded.match(/^\s*\[gd_(?:scene|resource)\b[^\]]*?\buid\s*=\s*"(uid:\/\/[a-z\d]+)"/im)?.[1]?.toLowerCase()
+     if(uid&&existingUIDs.has(uid))throw Object.assign(Error('工程中已存在相同的 Godot UID · '+p+'。请先在 Godot 中另存为新资源。'),{code:'duplicate-uid'})
+    }
+    const lines=decoded.normalize('NFC').toLowerCase().split(/\r?\n/)
     for(const row of impact){
-     const name=path.basename(row.file).toLowerCase()
-     const line=lines.findIndex(x=>x.includes(name))
+     const name=key(path.basename(row.file)),uid=removedUIDs.get(row.file)
+     const line=lines.findIndex(x=>x.includes(name)||uid&&x.includes(uid))
      if(line>=0)row.uses.push({file:p,line:line+1})
     }
-   }catch{unknown.push(p)}
+   }catch(e){if(e.code==='duplicate-uid')throw e;unknown.push(p)}
   }
+  if(undo&&[...deleting].some(isGodot)&&unknown.some(isGodot))stale('有无法核对引用的 Godot 文件，请检查后再撤销。')
   if(undo&&impact.some(x=>!x.after&&x.uses.length))stale('新增文件已有引用候选，先核对引用再移除。')
   if(!undo&&args.copyOnly===true){
    const source=state.paths.get(args.source?.path)
    if(!source?.digest||source.digest!==args.source?.digest||source.type!=='图片'||rows.length!==1||isAudio(rows[0].file))stale('原图已经变化，先重新扫描。')
   }
   if(!undo&&args.generated===true&&(rows.length!==1||isAudio(rows[0].file)))throw Error('只允许生成一张独立图片。')
-  const stamp=revision(root,[state.revision,undo,impact,evidence,unknown,binding,args.copyOnly,args.source,args.generated])
+  const stamp=revision(root,[state.revision,undo,impact,evidence,unknown,binding,args.copyOnly,args.source,args.generated,args.externalCopy])
   return {rows,preview:{impact,unknown,stamp,binding}}
  }
  async function replace(row,expected,data,completed){
@@ -226,6 +254,7 @@ export function resourceBatch({root,modId,reads,local,guard,args}){
  async function apply(state,undo){
   const {rows,preview}=await plan(state,undo)
   if((undo||args.files!==undefined)&&args.stamp!==preview.stamp)stale('资源或候选引用已变化，请重新预览。')
+  if(!undo&&rows.some(r=>isGodot(r.file))&&args.trustedSource!==true)throw Error('请先确认这些 Godot 文件来自可信来源。')
   if(!undo&&rows.some(r=>r.before)&&args.replace!==true)throw Error('请单独确认替换同路径文件。')
   await guard()
   if(!undo){

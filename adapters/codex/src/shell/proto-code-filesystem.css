@@ -1,0 +1,40 @@
+@scope (.dd-page[data-proto=code]) {
+  .dd-code .code-tree {display:flex;flex-direction:column;background:var(--panel)}
+  .dd-code .code-tree>.fs-browser {flex:1 1 0;min-height:200px;border:0;border-radius:0}
+  .code-groups,.code-links,.code-buttons {display:flex;align-items:center;gap:4px}
+  .code-groups,.code-links,.code-tools {padding:7px 9px;flex:none}
+  :scope>.bar {flex-wrap:wrap;gap:8px}
+  :scope>.bar .tabs {max-width:100%;flex-wrap:wrap}
+  :scope>.bar .tabs b {padding:6px 10px}
+  .code-groups {border-bottom:1px solid var(--line)}
+  .code-links,.code-tools {border-top:1px solid var(--line)}
+  .code-links {flex-wrap:wrap;max-height:115px;overflow:auto}
+  .dd-code .code-tree :is(.code-groups,.code-tools,.code-links) .btn {
+    min-width:0;font-size:12px;padding:4px 7px;border-radius:5px;min-height:27px
+  }
+  .dd-code .code-tree .btn.ac {color:var(--ac2);background:color-mix(in srgb,var(--ac) 14%,transparent)}
+  .code-tree :is(.code-tools,.code-groups) select {font-size:12px;min-width:0;padding:4px 7px;min-height:27px;flex:1}
+  .code-tools {display:grid;gap:6px;grid-template-columns:minmax(0,1fr)}
+  .code-buttons .btn {flex:auto;justify-content:center}
+  .code-designs {flex:1;min-height:135px;overflow:auto;padding:8px}
+  .code-designs :is(input,select) {width:100%;margin-bottom:6px}
+  .code-designs .file {margin:1px 0}
+  .dd-code .code-outline {border-top:1px solid var(--line);padding-bottom:8px}
+  .code-outline .ch {display:flex;align-items:center;padding:8px 5px;color:var(--mu);font-size:12px}
+  .code-outline summary {cursor:pointer;font-size:12px;color:var(--mu);padding:3px 6px}
+  .dd-code .code-outline details>.btn {
+    display:block;text-align:left;width:100%;white-space:normal;overflow-wrap:anywhere;
+    font-size:12px;background:transparent;border:0;padding:4px 8px 4px 20px
+  }
+}
+@container (min-width:951px) {
+    #studio .dd-page[data-proto=code] #code.dd-code:not(.source-wide) {grid-template-columns:clamp(275px,25%,365px) minmax(0,1fr)}
+    #studio .dd-page[data-proto=code] #code.dd-code.has-outline:not(.source-wide) {grid-template-rows:minmax(0,1fr) minmax(0,26%)}
+    #code.dd-code:not(.source-wide)>.reader {grid-column:2;grid-row:1/-1}
+    #code.dd-code>.code-outline {grid-column:1;grid-row:2}
+    #code.dd-code:not(.has-outline)>.code-outline {display:none}
+  }
+@media (max-width:999px),(max-height:699px) {
+    #studio .dd-page[data-proto=code] #code.dd-code {min-height:480px;grid-template-rows:minmax(480px,1fr)}
+    #studio .dd-page[data-proto=code] #code.dd-code.has-outline:not(.source-wide) {min-height:560px}
+}

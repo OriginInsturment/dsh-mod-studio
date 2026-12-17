@@ -1,3 +1,5 @@
+import {createMediaTransfers} from './resource-transfers.mjs'
+import {createGodotEditor} from './godot-editor.mjs'
 import {createArtBrief} from './art-brief.mjs'
 import {soundOutput} from './sound-output.mjs'
 import {spineRead} from './spine-read.mjs'
@@ -201,6 +203,8 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
   }
   const local = createLocalData(dataRoot, guardData)
   const artBrief=createArtBrief()
+  const transfer=createMediaTransfers()
+  const godotEditor=createGodotEditor({checkExcluded})
   // Only the native adapter supplies a data-root setter. Neither the project
   // manifest nor a panel request can opt out of the Codex release checks.
   const nativeDsh=typeof setDataRoot==='function'&&!desktopTasks
@@ -638,12 +642,17 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
           }
           if(action==='studio-git-restore'||action.startsWith('source-ops-')||action.startsWith('b2-')){
             await guard()
-            if(['b2-visual-save','b2-sound-output','b2-resource-retain','b2-cues-save','b2-object-output','source-ops-batch','studio-git-restore','b2-resource-undo','source-ops-refactor','source-ops-revert','source-ops-constant','source-ops-save','source-ops-undo','source-ops-recover','b2-resource-import','b2-new-folder','b2-resource-bind','b2-restore'].includes(action)){
+            if(action.startsWith('b2-godot-'))return success(await godotEditor({root,modId:current.project.modId,args,guard}))
+            if(['b2-visual-save','b2-sound-output','b2-resource-retain','b2-cues-save','b2-object-output','source-ops-batch','studio-git-restore','b2-resource-undo','b2-resource-organize','source-ops-refactor','source-ops-revert','source-ops-constant','source-ops-save','source-ops-undo','source-ops-recover','b2-resource-import','b2-new-folder','b2-resource-bind','b2-restore'].includes(action)){
               await ensureGroupSettled(current)
               await entryEdit.guard(current)
               await reviews.unlocked(root)
             }
             if(action==='studio-git-restore')return success(await releaseAction(root,action,args,{...current,nativeDsh,compile:await local.compile.get(root),sourceContext:{reads,local,guard}}))
+            if(action.startsWith('b2-resource-')){
+              const result=transfer({root,modId:current.project.modId,args})
+              if(result)return success(result)
+            }
             const handler=action.startsWith('b2-art-')?artBrief:action==='b2-media-integrity'?mediaIntegrity:action==='b2-sound-output'?soundOutput:action==='b2-spine-read'?spineRead:action.startsWith('b2-visual-')?visualSlots:action.startsWith('b2-cues-')?soundCues:action==='b2-object-output'?objectOutput:action.startsWith('source-ops-')?sourceOperations:studioOperations
             return success(await handler({root,modId:current.project.modId,args,reads,guard,local,current,
               readMediaRefs:async()=>[await local.review.drafts(root)??current.drafts,await buffers.read(root),await revisions.read(root)]}))

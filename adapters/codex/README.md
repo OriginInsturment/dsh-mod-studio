@@ -1,6 +1,6 @@
 # Creation Studio for Codex
 
-### Codex 1.3.0 使用说明
+### Codex 1.3.1 使用说明
 
 - 在「设计文档 → AI 识别」选择「后台 CLI」或「聊天识别」。两种方式分别保存模型和推理强度。仅切换选项不会发送材料，必须重新确认所选文档。进行中请先完成或取消，切换不会迁移未完成的工作。
 - 后台 CLI 向本机 Codex 配置的模型服务发送选中材料。配置变动后需重新核对，旧版断点可能无法恢复。额度显示仅供参考，请以实际服务的计费为准。
@@ -67,7 +67,7 @@
 
 双端开发请先读 [根目录 AI-START](../../AI-START.md)。推荐使用根目录的 `npm run build:codex` 或 `npm run build:all`，不会修改本机市场 dist。本文的旧本机安装流程仅供已获确认的本机安装使用。源码 ZIP 中不提供历史原型素材和维护仓库的辅助提取工具。
 
-**Codex 1.3.0** · 基于 DSH v1.1.6 的共享核心，携带双端写入保护。按 [中文安装说明](release/README-zh.md) 配置。不要将自动生成的仓库源码 ZIP 当作插件安装包。
+**Codex 1.3.1** · 基于 DSH v1.1.6 的共享核心，携带双端写入保护。按 [中文安装说明](release/README-zh.md) 配置。不要将自动生成的仓库源码 ZIP 当作插件安装包。
 
 To package a portable copy, build to a fresh --out-dir without --workspace, then copy the three files from release/ to its root and zip the entire directory including .agents/. Refresh the dependency license notices when the lockfile changes.
 
@@ -75,7 +75,7 @@ Codex host adapter for dsh-mod-studio. The original studio UI, parser, semantic
 generator and Host operations are reused; the DSH package remains unchanged.
 
 Current reviewed core package: **1.0.25**, source commit `bf8ec8f`; Codex
-release: **1.3.0**, adapted to DSH `v1.1.6`. The pinned source adds
+release: **1.3.1**, adapted to DSH `v1.1.6`. The pinned source adds
 external document references, DOCX/code-text decoding, mechanism parsing and
 skeleton previews, card deletion, and on-demand concept text. The Codex host
 keeps project identity checks, explicit write confirmation, and separate data
@@ -241,9 +241,15 @@ To refresh after reviewing the workspace notes, run node sync-knowledge.mjs <abs
 - 创意工坊发布必须在界面确认；测试流程不启动 SteamCMD。
 - `node verify-ui.mjs --suite upgrade115` 用隔离工程检查切换恢复、明暗着色、改名后删除预设和逻辑图交互。浏览器测试不替代原生窗口验收。
 
-### 1.3.0 · 可选跨端协作
+### 1.3.1 · 工程文件与外部素材
 
-两端安装创作台 1.3.0，配套服务和桥接插件使用 AI Bridge 0.2.1。先保存本地编辑，确保旧服务没有在途任务，再运行新版服务并重载两个宿主。在「AI 协作」核对路径和 Mod ID 后绑定同一工程。单端功能可独立使用。
+「代码结构」浏览脚本、配置与文档。「素材资源」浏览图片、声音、场景和着色器。可收起分类，按真实路径查找文件。分组不会移动文件。导入外部素材时请核对目标目录和依赖，只使用可信资源。
+
+Windows 版可从「工程」或「素材资源」打开当前 Godot 工程。自动查找支持官方 Godot 4.5.1 .NET win64 编辑器。其他安装可将 STUDIO_GODOT_DIR 指向可信编辑器目录，保留官方文件名和 GodotSharp 文件夹后重启宿主。打开工程可能执行编辑器插件或工具脚本，请先核对来源。
+
+### 1.3.1 · 可选跨端协作
+
+两端安装创作台 1.3.1，配套服务和桥接插件使用 AI Bridge 0.2.1。先保存本地编辑，确保旧服务没有在途任务，再运行新版服务并重载两个宿主。在「AI 协作」核对路径和 Mod ID 后绑定同一工程。单端功能可独立使用。
 
 在「设计文档 → AI 识别」选择执行端或双端协作，勾选文档并查看任务分配。卡牌页可从「更多操作 → 批量协作」进入。展开「模型默认值与分工模板」管理偏好。单项优先于本批、工程、全局和宿主默认值。核对材料、模型和请求数后再确认派发。逐项复核只附带该项材料及回复，整批复核会附带本批全部材料与回复。模型可用性与费用以提供方为准。
 

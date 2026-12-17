@@ -54,6 +54,35 @@ test('工程结构按规范路径去重并分开未实现、辅助资料、失�
   assert.deepEqual(rows.files[0].spaces,['G.UI','G.B'])
 })
 
+test('代码树、配置文本与场景深链互相独立，混合关联只根据实际源码判断失效',async()=>{
+  const {Code,structureRows}=await import('../src/shell/design-code.mjs')
+  const {createElement}=await import('react')
+  const {renderToStaticMarkup}=await import('react-dom/server')
+  const code='Scripts/Foo.cs',config='Demo/localization/zhs/cards.json'
+  const media=['Scripts/Panel.tscn','Scripts/Atlas.tres','Scripts/Ink.GDSHADER']
+  const designFiles=[code,config,...media].map(path=>({path}))
+  const item={id:'ui',name:'面板',kind:'mechanism',files:[code,...media]}
+  const rows=structureRows({designFiles},[item,{...item,id:'lost',files:['Gone.cs',...media]}])
+  assert.deepEqual(rows.files.map(x=>x.path),[code,config])
+  assert.deepEqual(rows.art.map(x=>x.path),media)
+  assert.deepEqual(rows.files[0].entries,[item])
+  assert.deepEqual(rows.broken.map(x=>x.item.id),['lost'])
+  assert.deepEqual(rows.pending,[])
+  const page=(focus={})=>renderToStaticMarkup(createElement(Code,{
+    ctx:{view:{},state:{root:'fixture',project:{modId:'Demo'},designFiles},focus},w:{docs:[],items:[]}}))
+  const source=page()
+  assert.match(source,/文件 Scripts\/Foo.cs/)
+  assert.doesNotMatch(source,/cards.json|Panel.tscn|Ink.GDSHADER|Atlas.tres/)
+  assert.match(page({file:config}),/完整源码 Demo\/localization\/zhs\/cards.json/)
+  for(const file of media){
+    const linked=page({file,line:2,returnTo:'media'})
+    assert.ok(linked.includes('完整源码 '+file))
+    assert.ok(!linked.includes('data-path="'+file+'"'))
+    assert.match(linked,/返回素材资源/)
+    assert.doesNotMatch(linked,/文件操作|AI 写入|文件已失效/)
+  }
+})
+
 test('设计右栏区分机制、失效、词条和 UI 描述，绝不预读无关文件',async()=>{
   const {Code}=await import('../src/shell/design-code.mjs')
   const {createElement}=await import('react')

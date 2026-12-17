@@ -1,7 +1,7 @@
 import {jsonSlots} from './mapped-json.mjs'
 import {WorkButton,contentText} from './work-button.mjs'
 import {SourceBatch} from './source-batch.mjs'
-import {ResourcePage} from './resource-page.mjs'
+import {ProjectTree,isArtFile,parentOf} from './project-tree.mjs'
 import {Members,matchingLine,SourceActions,RefactorHistory,RuleLinks} from './code-browser.mjs'
 import {canCreateMechanism,implementationPaths,normalizeProjectPath as normalize,projectPathKey as canonical,implementationPathIndex,resolveImplementationPath} from '../../../../design.js'
 import {TargetFields,proposedTarget} from './design-mechanism.mjs'
@@ -215,17 +215,16 @@ function Reader({ctx,path,children,line,file,wide,expand,actions,jump,strip}){
   // of React elements, and it keeps the scroll ref and line gutter unchanged.
   const html=useMemo(()=>text==='正在读取…'?null:renderCodeHtml(text,path),[text,path])
   return box('col viewer dd-panel reader',strip,box('vh',h('code',{title:path},path),h('span',{className:'reader-mode'},'只读'),space(),btn(ctx.editor?.label||'打开文件',()=>ctx.openFile(path),false,false)),
-    row(btn(wide?'恢复分栏':'展开源码',()=>expand(!wide)),file.large?hint('超过 512 KiB · 分段只读'):btn('文件操作',()=>actions(file)),btn('换行',()=>setWrap(!wrap),wrap),
+    row(btn(wide?'恢复分栏':'展开源码',()=>expand(!wide)),file.large?hint('超过 512 KiB · 分段只读'):isArtFile(path)?hint('素材文本'):btn('文件操作',()=>actions(file)),btn('换行',()=>setWrap(!wrap),wrap),
       input('查找或 #行号',search,v=>{find(v);report('')},{ref:query,type:'search',title:'Ctrl + F 查找，输入 # 和行号定位',disabled:!!error||text==='正在读取…',onKeyDown:e=>{if(e.key==='Enter')locate()}}),btn('定位',locate,false,!search||!!error||text==='正在读取…'),
       btn('复制全文',async()=>{try{await navigator.clipboard.writeText(text);report('已复制全文')}catch{report('剪贴板不可用，请选中源码复制')}},false,!!error||text==='正在读取…'),
       isCode(path)&&h(WorkButton,{ctx,category:'code',title:'源码审查',disabled:!!error||text==='正在读取…'||!text?.trim(),
         note:'使用已加载的源码并附上路径 '+path+'，不含暂存草稿。',path,text}),
-      ctx.focus?.returnTo==='resourceTab'&&btn('返回素材资源',()=>ctx.navigate('code',{section:'resources'})),
-      ctx.focus?.returnTo==='media'&&btn('返回素材资源',()=>ctx.back()),
+      ['resourceTab','media'].includes(ctx.focus?.returnTo)&&btn('返回素材资源',()=>ctx.back()),
       ctx.focus?.returnTo==='mechanisms'&&btn('返回机制管理',()=>ctx.navigate('mechanisms',{id:ctx.focus.returnId,restoreView:true,fieldId:ctx.focus.field?.fieldId}))),
     feedback&&h('div',{role:'status',className:'reader-feedback'},feedback),
     ctx.focus?.file===path&&ctx.focus.signature&&!matchingLine(file,ctx.focus.signature)&&hint('方法缺失或有多个匹配，请核对完整源码。'),
-    !wide&&h(RuleLinks,{ctx,path}),
+    !wide&&!isArtFile(path)&&h(RuleLinks,{ctx,path}),
     !wide&&!error&&!file.large&&children,
     error?row(hint(error),btn('重试读取',()=>retry(seq+1))):
     h('pre',{tabIndex:0,'aria-label':'完整源码 '+path,className:wrap?'wrap-lines':'',ref:pre,dangerouslySetInnerHTML:{__html:html ?? (progress||'正在读取…')}}))
@@ -331,7 +330,7 @@ export function structureRows(state,items){
     const {path,spaces,declarations,entries,tags}=file
     for(const entry of entries)for(const tag of tagsOf(entry))tags.add(tag)
     if(names[file.kind])tags.add(names[file.kind])
-    if(!isCode(path))tags.add('资源与配置')
+    if(!isCode(path))tags.add('配置与文本')
     if(uiName.test([path,...spaces,...declarations.map(d=>d.className)].join(' ')))tags.add('UI')
     if(!entries.length&&/(?:^|[/.])Mechanisms?(?:[/.]|$)/i.test(path))tags.add('机制')
     if(!tags.size)tags.add('未归类')
@@ -339,7 +338,10 @@ export function structureRows(state,items){
     tags.add(file.origin==='旧版生成'?'生成':file.origin)
     file.search=haystack(path,spaces,declarations.flatMap(d=>[d.className,...(d.members||[]).map(m=>m.signature)]),entries.map(i=>i.name))
   }
-  return {files:[...index.values()],pending,broken}
+  // Resolve associations against the full readable index before splitting the browsers.
+  const files=[],art=[]
+  for(const file of index.values())(isArtFile(file.path)?art:files).push(file)
+  return {files,art,pending,broken}
 }
 
 function FileActions({ctx,file,jump,line,hasLinked=false}){
@@ -398,35 +400,8 @@ function DesignDetails({ctx,w,save,item,invalid,candidates=[],open,rules,onFile}
     h('p',null,item.excerpt))
 }
 
-function FolderTree({files,group,pick,search,dirs=[],newFolder,tools}){
-  const root={name:'工程根目录',path:'',children:new Map(),spaces:new Set(),count:0}
-  for(const f of files){
-    let node=root
-    node.count++
-    for(const name of f.folder.split('/').filter(Boolean)){
-      if(!node.children.has(name))node.children.set(name,{name,path:[node.path,name].filter(Boolean).join('/'),children:new Map(),spaces:new Set(),count:0})
-      node=node.children.get(name)
-      node.count++
-    }
-    for(const ns of f.spaces)node.spaces.add(ns)
-  }
-  for(const dir of dirs){
-    let node=root
-    for(const name of dir.split('/')){
-      if(!node.children.has(name))node.children.set(name,{name,path:[node.path,name].filter(Boolean).join('/'),children:new Map(),spaces:new Set(),count:0})
-      node=node.children.get(name)
-    }
-  }
-  const nodeView=node=>{
-    const key='dir:'+node.path
-    const caption=btn(node.name+' · '+node.count,()=>pick(key),group===key,false,{onContextMenu:e=>{if(dirs.includes(node.path)){e.preventDefault();tools(node.path)}}})
-    return h('details',{key,open:!!search||node===root||node.path==='Scripts'||group.includes(node.path+'/')||group===key||group.startsWith(key+'|')},
-      h('summary',null,caption),
-      ...[...node.spaces].sort().map(ns=>btn(ns,()=>pick(key+'|'+ns),group===key+'|'+ns,false,{key:ns})),
-      ...[...node.children.values()].map(nodeView))
-  }
-  return box('folder-tree',nodeView(root))
-}
+const fileGroup=path=>isCode(path)?'all':'resources'
+const isDesignGroup=key=>key==='pending'||key==='broken'||key.startsWith('doc:')
 
 export function Code({ctx,w,save,result,tools,history,refreshAI,notify,workspaceRevision}){
   const [folders,updateFolders]=useState(null),[parent,targetFolder]=useState(null),[sub,rename]=useState(''),[problem,issue]=useState(''),[adding,lock]=useState(false)
@@ -437,131 +412,150 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify,workspace
     lock(true)
     try{
       const result=await folderApi('new-folder',{name:sub,parent,revision:folders.revision,confirm:true})
-      updateFolders(result);targetFolder(null);chooseGroup('dir:'+[parent,sub].filter(Boolean).join('/'))
+      updateFolders(result);targetFolder(null)
+      chooseGroup('all');resetFilter();selectFolder(true);browse([parent,sub].filter(Boolean).join('/'))
     }catch(e){issue(e.message)}finally{lock(false)}
   }
   const [editing,open]=useState(null)
   const review=ctx.ruleReview??ctx.desktopAI
-  const [network,setNetwork]=useState(()=>ctx.focus?.file?'':review&&ctx.focus?.section==='rules'?'rules':ctx.view?.network||'')
-  const [flow,toggle]=useState(!ctx.focus?.file&&!!ctx.view?.flow),[legacy,scan]=useState(false)
-  const [group,pick]=useState(ctx.focus?.file?'all':ctx.view?.group||'all')
-  const [query,search]=useState(ctx.focus?.file?'':ctx.view?.query||''),[filter,tag]=useState(ctx.focus?.file?'全部':ctx.view?.filter||'全部')
-  const [needle,find]=useState(''),[limit,more]=useState(ctx.view?.limit||80)
-  const [path,show]=useState(ctx.focus?.file||ctx.view?.path||''),[line,jump]=useState(0)
-  const [panel,view]=useState(ctx.focus?.file?'正文':'文件')
-  const [collapsed,collapse]=useState(ctx.view?.collapsed??(typeof window!=='undefined'&&window.innerWidth<1380))
-  const selection=useRef(ctx.view?.fileSelections||new Map()).current
-  const scroll=useRef(ctx.view?.listOffsets||new Map()).current
-  const [wide,expand]=useState(false),[actions,operate]=useState(null),[namespace,byNamespace]=useState(false)
-  const grid=useRef(null)
-  const {files,pending,broken}=useMemo(()=>structureRows(ctx.state,currentDesign(w).items),[w,ctx.state.designFiles,ctx.state.scan])
+  // A resource preview has its own navigation state so that Back can restore
+  // the code tab, its search, and the reader that launched the media page.
+  const transient=['media','resourceTab'].includes(ctx.focus?.returnTo)
+  const saved=useMemo(()=>transient?{}:ctx.view||{},[ctx.view,transient])
+  // Back restores the same focus object. An explicit jump creates a fresh one.
+  const focus=ctx.focus!==saved.codeFocus?ctx.focus:null
+  const initial=normalize(focus?.file)
+  const [network,setNetwork]=useState(()=>initial?'':review&&focus?.section==='rules'?'rules':saved.network||'')
+  const [flow,toggle]=useState(!initial&&!!saved.flow),[legacy,scan]=useState(false)
+  const [group,pick]=useState(initial?isArtFile(initial)?'all':fileGroup(initial):saved.group||'all')
+  const [folder,browse]=useState(initial?parentOf(initial):saved.folder||'')
+  const [atFolder,selectFolder]=useState(!initial&&!!saved.atFolder)
+  const [query,search]=useState(initial?'':saved.query||''),[filter,tag]=useState(initial?'全部':saved.filter||'全部')
+  const [namespace,byNamespace]=useState(initial?'':saved.namespace||'')
+  const [limit,more]=useState(saved.limit||80)
+  const [path,show]=useState(initial||saved.path||''),[line,jump]=useState(initial?0:saved.line||0)
+  const [panel,view]=useState(initial?'正文':saved.panel||'文件')
+  const selection=useRef(saved.fileSelections||new Map()).current
+  const [wide,expand]=useState(false),[actions,operate]=useState(null)
+  const {files,art,pending,broken}=useMemo(()=>structureRows(ctx.state,currentDesign(w).items),[w,ctx.state.designFiles,ctx.state.scan])
   const known=Array.isArray(ctx.state.designFiles)
-  const active=group==='pending'||group==='broken'||group.startsWith('doc:')
+  const active=isDesignGroup(group)
   const matches=row=>(filter==='全部'||row.tags.has(filter))&&row.search.includes(query.trim().toLowerCase())
-  const filtered=files.filter(matches),todo=pending.filter(matches),lost=broken.filter(matches)
-  const [base,ns]=group.slice(4).split('|')
-  const inGroup=f=>group==='all'||(group.startsWith('ns:')&&f.spaces.includes(group.slice(3)))||group==='resources'&&!isCode(f.path)||group.startsWith('dir:')&&(
-    ns?f.folder===base&&f.spaces.includes(ns):!base||f.folder===base||f.folder.startsWith(base+'/'))
+  const filtered=files.filter(f=>fileGroup(f.path)===group&&matches(f)&&(!namespace||f.spaces.includes(namespace)))
+  const todo=pending.filter(matches),lost=broken.filter(matches)
   const designs=group==='broken'?lost:todo.filter(d=>group==='pending'||'doc:'+d.item.docId===group)
-  const rows=(active?designs:filtered.filter(inGroup)).filter(f=>f.search.includes(needle.trim().toLowerCase()))
-  if(active)rows.sort((a,b)=>w.docs.findIndex(d=>d.id===a.item.docId)-w.docs.findIndex(d=>d.id===b.item.docId)||
+  if(active)designs.sort((a,b)=>w.docs.findIndex(d=>d.id===a.item.docId)-w.docs.findIndex(d=>d.id===b.item.docId)||
     titleOf(a.item).localeCompare(titleOf(b.item),'zh')||(a.item.line||0)-(b.item.line||0))
-  const invalid=known&&path&&!active&&!files.some(f=>f.path===path)
-  const current=invalid?null:rows.find(f=>(f.path||f.key)===path)||rows[0]
-  const [dialog,manage]=useState(null),[tabs,tabset]=useState(ctx.view?.readerTabs||[])
+  // Filtering and exploring the tree must not open extra tabs or move the reader.
+  const current=active?designs.find(d=>d.key===path)||designs[0]:
+    path?files.find(f=>f.path===path)||art.find(f=>f.path===path):files.find(f=>fileGroup(f.path)===group)
+  const invalid=known&&path&&!active&&!current
+  const [dialog,manage]=useState(null),[tabs,tabset]=useState(saved.readerTabs||[])
   const visibleTabs=tabs.filter(p=>files.some(f=>f.path===p))
   useEffect(()=>{
-    if(current?.path&&!tabs.includes(current.path))tabset(xs=>[...new Set([...xs,current.path])])
+    if(current?.path&&!isArtFile(current.path)&&!tabs.includes(current.path))tabset(xs=>[...new Set([...xs,current.path])])
   },[current?.path])
-  useEffect(()=>{if(ctx.view)ctx.view.readerTabs=tabs},[tabs])
-  const visibleCount=Math.max(limit,rows.indexOf(current)+1)
-  const chooseGroup=(key,nextPanel='文件')=>{pick(key);show(selection.get(key)||'');find('');jump(0);more(80);view(nextPanel)}
-  const choose=(path,line=0)=>{show(path);selection.set(group,path);jump(line);view('正文')}
-  const onFile=path=>{pick('all');show(path);tag('全部');search('');find('');jump(0);view('正文');toggle(false);scan(false);setNetwork('')}
+  useEffect(()=>{saved.readerTabs=tabs},[saved,tabs])
+  const resetFilter=()=>{search('');tag('全部');byNamespace('')}
+  function chooseGroup(key){
+    const next=selection.get(key)||''
+    pick(key);show(next);browse(parentOf(next));selectFolder(false);jump(0);more(80);view('文件');resetFilter()
+  }
+  function choose(path,line=0){
+    show(path);selection.set(group,path);jump(line);view('正文')
+    if(!active){browse(parentOf(path));selectFolder(false)}
+  }
+  function onFile(file,line=0){
+    const path=normalize(file)
+    if(!isArtFile(path)){
+      const key=fileGroup(path)
+      pick(key);selection.set(key,path);browse(parentOf(path));selectFolder(false)
+    }else if(active)pick('all')
+    show(path);resetFilter();jump(line);view('正文');toggle(false);scan(false);setNetwork('')
+  }
   useEffect(()=>{
-    if(ctx.focus?.section==='resources'){setNetwork('resources');return}
-    if(ctx.focus?.file){
-      onFile(ctx.focus.file)
-      if(Number.isSafeInteger(ctx.focus.line)&&ctx.focus.line>0)jump(ctx.focus.line)
-      if(ctx.focus.signature)jump(matchingLine(files.find(f=>f.path===ctx.focus.file),ctx.focus.signature))
-    }
-  },[ctx.focus?.file,ctx.focus?.signature,ctx.focus?.section,ctx.focus?.line,known])
-  useEffect(()=>{if(ctx.view)Object.assign(ctx.view,{group,query,filter,path,limit,flow,collapsed,network,fileSelections:selection,listOffsets:scroll})},[group,query,filter,path,limit,flow,collapsed,network])
-  useLayoutEffect(()=>{
-    const list=grid.current?.querySelector('.files'),left=grid.current?.querySelector('.mechanisms')
-    if(!list||!left)return
-    left.scrollTop=scroll.get('mechanisms')||0
-    list.scrollTop=scroll.get(group)||0
-    const target=list.querySelector('.file.on')
-    if(target&&ctx.focus?.file===current?.path){
-      const delta=target.getBoundingClientRect().top-list.getBoundingClientRect().top
-      if(delta<0||delta+target.offsetHeight>list.clientHeight)list.scrollTop+=delta-list.clientHeight/2
-    }
-    return ()=>{
-      if(list.offsetParent!==null)scroll.set(group,list.scrollTop)
-      if(!collapsed&&left.offsetParent!==null)scroll.set('mechanisms',left.scrollTop)
-    }
-  },[group,flow,legacy,collapsed,known,panel,ctx.focus?.file,editing,network])
-  const TABS=[{id:'code',label:'工程结构'},{id:'resources',label:'资源'},...(review?[{id:'rules',label:'机制复核'}]:[]),{id:'dataflow',label:'数据流网络'},{id:'hierarchy',label:'结构分层网络'},{id:'flow',label:'流程图'},...(ctx.legacy?[{id:'legacy',label:'扫描列表'}]:[])]
+    if(focus?.section==='resources'){ctx.navigate('media',{section:'code'});return}
+    if(!focus?.file||!known)return
+    const line=focus.signature?matchingLine(files.find(f=>f.path===initial),focus.signature):
+      Number.isSafeInteger(focus.line)&&focus.line>0?focus.line:0
+    onFile(initial,line)
+  },[ctx.focus,known])
+  useEffect(()=>{
+    if(ctx.focus?.file&&!known)return
+    Object.assign(saved,{group,folder,atFolder,query,filter,namespace,path,line,panel,limit,flow,network,fileSelections:selection,codeFocus:ctx.focus})
+  },[saved,ctx.focus,known,group,folder,atFolder,query,filter,namespace,path,line,panel,limit,flow,network])
+  const TABS=[{id:'code',label:'工程结构'},...(review?[{id:'rules',label:'机制复核'}]:[]),{id:'dataflow',label:'数据流网络'},{id:'hierarchy',label:'结构分层网络'},{id:'flow',label:'流程图'},...(ctx.legacy?[{id:'legacy',label:'扫描列表'}]:[])]
   const activeTab=network||(legacy?'legacy':flow?'flow':'code')
   const chooseTab=target=>{
     expand(false)
-    setNetwork(['rules','resources','dataflow','hierarchy'].includes(target)?target:'')
+    setNetwork(['rules','dataflow','hierarchy'].includes(target)?target:'')
     toggle(target==='flow');scan(target==='legacy')
-    if(target==='code'&&panel!=='正文')view('文件')
   }
-  const tabBar=box('bar',h('h2',null,'代码结构'),box('tabs',...TABS.map(entry=>tab(entry.label,()=>chooseTab(entry.id),activeTab===entry.id))),space(),tools)
+  const tabBar=box('bar',h('h2',null,'代码结构'),box('tabs',...TABS.map(entry=>tab(entry.label,()=>chooseTab(entry.id),activeTab===entry.id))),space(),
+    btn('素材资源 ↗',()=>ctx.navigate('media',{section:'code'})),tools)
   if(editing)return h(EntityEntry,{ctx,...editing,close:()=>open(null)})
-  if(network==='resources')return h(Fragment,null,tabBar,h(ResourcePage,{ctx}))
   if(review&&network==='rules')return h(Fragment,null,tabBar,h(RuleWorkbench,{key:workspaceRevision,ctx,w,workspaceRevision}))
   if(network)return h(Fragment,null,tabBar,h(DirectoryStatus,{ctx}),h(NetworkPage,{ctx,w,kind:network,history:history||[],refreshAI,notify}))
   const rules=review?id=>{if(ctx.view)ctx.view.ruleItem=id;chooseTab('rules')}:null
   const details=item=>h(DesignDetails,{key:item.id,ctx,w,save,item,open,rules,onFile,
     invalid:broken.some(d=>d.item.id===item.id),candidates:current.candidates})
-  const common=['全部','UI','机制']
-  const others=unique(['卡牌','词条','器具','公共代码','资源与配置','未归类','生成','手写','AI 确认','待确认',...files.flatMap(f=>[...f.tags]),...pending.flatMap(f=>[...f.tags])]).filter(t=>!common.includes(t))
-  const changeFilter=t=>{tag(t);chooseGroup(active?group:'all','机制')}
-  const side=h('div',{className:'col dd-panel mechanisms',onScroll:e=>scroll.set('mechanisms',e.currentTarget.scrollTop)},
-    box('ch','工程目录与命名空间',space(),btn('收起',()=>{collapse(true);view('文件')})),
-    input('搜索目录、命名空间、类名',query,q=>{search(q);chooseGroup('all','机制')}),
-    row(...common.map(t=>btn(t,()=>changeFilter(t),filter===t,false,{key:t})),
-      select('更多筛选',common.includes(filter)?'':filter,['',...others],t=>changeFilter(t||'全部'),t=>t||'更多')),
-    btn('设计区 · 待实现 '+todo.length,()=>chooseGroup('pending'),group==='pending'),
-    ...w.docs.filter(d=>todo.some(f=>f.item.docId===d.id)).map(d=>btn('↳ '+d.title,()=>chooseGroup('doc:'+d.id),group==='doc:'+d.id,false,{key:d.id})),
-    btn('关联失效 '+lost.length,()=>chooseGroup('broken'),group==='broken'),
-    btn('资源与配置',()=>chooseGroup('resources'),group==='resources'),
-    row(btn('目录',()=>{byNamespace(false);chooseGroup('all','机制')},!namespace),btn('命名空间',()=>{byNamespace(true);chooseGroup('all','机制')},namespace)),
-    h(RefactorHistory,{ctx,key:ctx.state.root}),
-    row(btn('查找替换',()=>manage({mode:'查找替换'})),btn('目录操作',()=>manage({mode:'新建类型',folder:folders?.dirs.includes(base)?base:undefined}))),
-    !namespace&&folders&&btn('＋ 新建目录',()=>newFolder(folders.dirs.includes(base)&&group.startsWith('dir:')?base:folders.dirs.includes('Scripts')?'Scripts':'')),
-    namespace?unique(filtered.flatMap(f=>f.spaces)).map(n=>btn(n,()=>chooseGroup('ns:'+n),group==='ns:'+n,false,{key:n})):h(FolderTree,{files:filtered,group,pick:chooseGroup,search:query,dirs:query||filter!=='全部'?[]:folders?.dirs,newFolder,tools:folder=>manage({mode:'新建类型',folder})}),
-    h(ChangedDesigns,{ctx,w,open}),
-    !pending.length&&!broken.length&&btn('去 AI 识别',()=>ctx.navigate('design')),
-    btn('直接浏览文件',()=>{collapse(true);chooseGroup('all')}))
-  const renderRow=(f,index)=>f.item?h('div',{key:f.key,className:'file'+(f===current?' on':''),...clickable(()=>choose(f.key))},
-    h('span',null,f.item.name,h('small',null,titleOf(f.item)+' · '+source(w,f.item))),h('em',null,subtype(f.item)||titleOf(f.item))):
-    h(Fragment,{key:f.key},rows[index-1]?.folder!==f.folder&&box('dir',f.folder||'工程根目录'),
-      h('div',{className:'file'+(f===current?' on':''),...clickable(()=>choose(f.path)),onContextMenu:e=>{e.preventDefault();if(!f.large)operate(f)}},h('span',null,f.path.split('/').pop()),h('em',null,f.origin)),
-      f===current&&h(Members,{file:f,choose,line}),
-      ...f.entries.map(i=>btn(i.name+' · 已关联',()=>choose(f.path),false,false,{key:i.id})),
-      f.declarations.length>1&&h('details',null,h('summary',null,'定位类型 · '+f.declarations.length),
-        ...f.declarations.map((d,i)=>btn(spaceName(d)+'.'+d.className+' · '+d.line,()=>choose(f.path,d.line),false,false,{key:i}))))
-  const middle=h('div',{className:'col dd-panel files',onScroll:e=>scroll.set(group,e.currentTarget.scrollTop)},
-    box('ch','文件与条目',space(),collapsed&&btn('展开目录',()=>{collapse(false);view('机制')})),
-    box('tabs',tab('当前分组',()=>chooseGroup(group),group!=='all'),tab('全部文件',()=>chooseGroup('all'),group==='all')),
-    input('搜索文件或设计名称',needle,q=>{find(q);more(80)}),
-    ...rows.slice(0,visibleCount).map(renderRow),
-    rows.length>visibleCount&&btn('显示更多文件',()=>more(visibleCount+80)),
-    known&&!rows.length&&hint('暂无符合条件的文件或设计。'))
+  const tags=unique(['全部','UI','机制','卡牌','词条','器具','公共代码','未归类','生成','手写','AI 确认','待确认',...files.flatMap(f=>[...f.tags]),...pending.flatMap(f=>[...f.tags])])
+  const spaces=unique(files.flatMap(f=>f.spaces)).sort()
+  const dirs=folders?.dirs||[]
+  const location=atFolder?folder:current?.folder||''
+  const scriptDir=dirs.includes(location)?location:dirs.includes('Scripts')?'Scripts':''
+  const folderActions=folder=>manage({mode:'新建类型',folder:dirs.includes(folder)?folder:undefined})
+  const fileActions=path=>{
+    const file=files.find(f=>f.path===path)
+    if(file&&!file.large)operate(file)
+  }
+  const visibleCount=Math.max(limit,designs.indexOf(current)+1)
+  const designList=active&&box('code-designs',
+    input('搜索文件或设计名称',query,q=>{search(q);more(80)}),
+    group!=='broken'&&select('按设计文档筛选',group,['pending',...w.docs.filter(d=>pending.some(f=>f.item.docId===d.id)).map(d=>'doc:'+d.id)],
+      chooseGroup,key=>key==='pending'?'所有设计文档':w.docs.find(d=>'doc:'+d.id===key)?.title),
+    ...designs.slice(0,visibleCount).map(d=>h('div',{key:d.key,className:'file'+(d===current?' on':''),...clickable(()=>choose(d.key))},
+      h('span',null,d.item.name,h('small',null,titleOf(d.item)+' · '+source(w,d.item))),h('em',null,subtype(d.item)||titleOf(d.item)))),
+    designs.length>visibleCount&&btn('显示更多条目',()=>more(visibleCount+80)),
+    known&&!designs.length&&hint('暂无符合条件的设计。'))
+  const tree=h(ProjectTree,{kind:'code',files:filtered,dirs:group==='all'&&!query.trim()&&filter==='全部'&&!namespace?dirs:[],
+    folder,selected:atFolder||isArtFile(current?.path)?'':current?.path||'',onReveal:resetFilter,onFolder:p=>{browse(p);selectFolder(true)},onFile:choose,
+    onContextFolder:p=>{if(dirs.includes(p))folderActions(p)},onContextFile:fileActions,
+    disabled:!known||adding,view:saved,query,onQuery:search,placeholder:'搜索目录、命名空间、类名'})
+  const side=box('col dd-panel files code-tree',
+    box('code-groups',btn('源码',()=>chooseGroup('all'),group==='all'),
+      btn('配置与文本',()=>chooseGroup('resources'),group==='resources',false,{title:'工程配置、本地化和文档'}),
+      select('文件筛选',filter,tags,tag,t=>t==='全部'?'全部分类':t)),
+    active?designList:tree,
+    group==='all'&&box('code-tools',
+      select('命名空间',namespace,['',...spaces],byNamespace,n=>n||'全部命名空间'),
+      box('code-buttons',btn('查找替换',()=>manage({mode:'查找替换'})),btn('目录操作',()=>folderActions(scriptDir)),btn('新建目录',()=>newFolder(scriptDir),false,!folders)),
+      h(RefactorHistory,{ctx,key:ctx.state.root})),
+    box('code-links',
+      btn('设计区 · 待实现 '+todo.length,()=>chooseGroup('pending'),active&&group!=='broken'),
+      btn('关联失效 '+lost.length,()=>chooseGroup('broken'),group==='broken'),
+      h(ChangedDesigns,{ctx,w,open}),
+      !pending.length&&!broken.length&&btn('去 AI 识别',()=>ctx.navigate('design'))))
+  const hasOutline=!!(current?.declarations?.length||current?.entries?.length)
+  const outline=box('col dd-panel mechanisms code-outline',
+    box('ch','成员与关联',space(),current?.path&&hint(current.origin)),
+    hasOutline?h(Fragment,null,h(Members,{key:current.path,file:current,choose,line}),
+      ...current.entries.map(i=>btn(i.name+' · 已关联',()=>choose(current.path),false,false,{key:i.id})),
+      current.declarations.length>1&&h('details',null,h('summary',null,'定位类型 · '+current.declarations.length),
+        ...current.declarations.map((d,i)=>btn(spaceName(d)+'.'+d.className+' · '+d.line,()=>choose(current.path,d.line),false,false,{key:i})))):hint('当前条目没有可定位的成员。'))
+  const preview=!!current?.path&&isArtFile(current.path)
   const reader=known&&current?.path?h(Reader,{key:ctx.state.root+current.path+':'+(current.fingerprint||current.size||''),ctx,path:current.path,line,file:current,wide,expand,actions:operate,jump,
-      strip:visibleTabs.length>1&&h('div',{style:{display:'flex',gap:4,overflowX:'auto',flexShrink:0}},...visibleTabs.map(p=>h('div',{key:p,style:{whiteSpace:'nowrap'}},btn(p.split('/').at(-1),()=>onFile(p),current.path===p,false,{title:p}),btn('×',()=>{tabset(tabs.filter(x=>x!==p));if(p===current.path)onFile(visibleTabs.find(x=>x!==p))},false,false,{'aria-label':'关闭 '+p}))))},
-    h(FileActions,{key:current.path,ctx,file:current,line,jump,hasLinked:current.entries.some(i=>i.kind==='mechanism')}),
+      strip:!preview&&visibleTabs.length>1&&h('div',{style:{display:'flex',gap:4,overflowX:'auto',flexShrink:0}},...visibleTabs.map(p=>h('div',{key:p,style:{whiteSpace:'nowrap'}},btn(p.split('/').at(-1),()=>onFile(p),current.path===p,false,{title:p}),btn('×',()=>{tabset(tabs.filter(x=>x!==p));if(p===current.path)onFile(visibleTabs.find(x=>x!==p))},false,false,{'aria-label':'关闭 '+p}))))},
+    !preview&&h(FileActions,{key:current.path,ctx,file:current,line,jump,hasLinked:current.entries.some(i=>i.kind==='mechanism')}),
     current.entries.length?box('structure-actions',...current.entries.map(details)):null):
-    box('col viewer dd-panel reader',current?.item&&known?details(current.item):hint(invalid?'文件已失效或不在当前工程可读范围内。':'选择文件查看只读代码。'))
+    box('col viewer dd-panel reader',current?.item&&known?details(current.item):row(hint(invalid?'文件已失效或不在当前工程可读范围内。':'选择文件查看只读代码。'),
+      ctx.focus?.returnTo==='media'&&btn('返回素材资源',()=>ctx.back())))
   return h(Fragment,null,tabBar,h(DirectoryStatus,{ctx}),parent!==null&&h(ctx.Modal,{title:'新建工程目录',onClose:()=>!adding&&targetFolder(null)},
       h('div',{className:'ms2-form'},hint([parent,sub].filter(Boolean).join('/')),input('目录名称',sub,rename,{disabled:adding||!parent}),
-       problem&&hint(problem),btn('确认新建',addFolder,true,adding||!sub.trim()))),dialog&&h(SourceBatch,{ctx,initial:dialog,files,current:current?.path,dirs:folders?.dirs||[],opened:visibleTabs,choose:(p,n)=>{if(p){onFile(p);jump(n||0)}},close:()=>manage(null),folder:newFolder}),actions&&h(SourceActions,{ctx,onFile,file:actions,close:()=>operate(null)}),
-    !flow&&!legacy&&!(wide&&current?.path)&&el('switch',...['机制','文件','正文'].map(t=>btn(t==='机制'?'目录':t,()=>{expand(false);if(t==='机制')collapse(false);view(t)},t===panel,false,{key:t,'aria-pressed':t===panel}))),
-    legacy?ctx.legacy():h('div',{ref:grid,id:flow?'flow':'code',className:'view on '+(wide&&current?.path?'source-wide ':'')+(flow?'dd-flow':'dd-code mode-'+panel+(collapsed?' collapsed':''))},
-      flow?h(Flow,{ctx,w,save,result}):h(Fragment,null,side,middle,reader)))
+       problem&&hint(problem),btn('确认新建',addFolder,true,adding||!sub.trim()))),
+    dialog&&h(SourceBatch,{ctx,initial:dialog,files,current:current?.path,dirs,opened:visibleTabs,choose:(p,n)=>{if(p)onFile(p,n||0)},close:()=>manage(null),folder:newFolder}),
+    actions&&h(SourceActions,{ctx,onFile,file:actions,close:()=>operate(null)}),
+    !flow&&!legacy&&!(wide&&current?.path)&&el('switch',...[['文件','目录'],['机制','成员'],['正文','正文']].map(([t,label])=>btn(label,()=>{expand(false);view(t)},t===panel,false,{key:t,'aria-pressed':t===panel}))),
+    legacy?ctx.legacy():h('div',{id:flow?'flow':'code',className:'view on '+(wide&&current?.path?'source-wide ':'')+(flow?'dd-flow':'dd-code mode-'+panel+(hasOutline?' has-outline':''))},
+      flow?h(Flow,{ctx,w,save,result}):h(Fragment,null,side,outline,reader)))
 }

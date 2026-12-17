@@ -82,19 +82,31 @@ function ogg(b,meta){
  return false
 }
 
-function mp3(b,meta){
- let i=0,end=b.length,frames=0,rate,samples=0
- if(tag(b,0,3)==='ID3'){
-  if(end<10||b[3]<2||b[3]>4)return false
-  for(const byte of b.subarray(6,10)){
-   if(byte>=128)return false
-   i=i*128+byte
-  }
-  i+=10+(b[3]===4&&(b[5]&16)?10:0)
+function id3End(b,i,appended){
+ const version=b[i+3],flags=b[i+5]
+ if(i+10>b.length||version<2||version>4||b[i+4]===255||(flags&(255>>version)))return -1
+ const footer=version===4&&(flags&16)
+ if(appended&&!footer)return -1
+ let size=0
+ for(const byte of b.subarray(i+6,i+10)){
+  if(byte>=128)return -1
+  size=size*128+byte
  }
- if(end>=128&&tag(b,end-128,3)==='TAG')end-=128
- while(i<end){
-  if(i+4>end||b[i]!==255||(b[i+1]&230)!==226)return false
+ const end=i+10+size
+ if(end>b.length)return -1
+ if(!footer)return end
+ // ID3v2.4's footer mirrors the header except for its reversed signature.
+ if(tag(b,end,3)!=='3DI'||!b.subarray(i+3,i+10).equals(b.subarray(end+3,end+10)))return -1
+ return end+10
+}
+
+function mp3(b,meta){
+ let i=tag(b,0,3)==='ID3'?id3End(b,0,false):0
+ if(i<0)return false
+ const end=b.length
+ let frames=0,rate,samples=0
+ while(i<end&&b[i]===255){
+  if(i+4>end||(b[i+1]&230)!==226)return false
   const version=b[i+1]>>3&3,k=b[i+2]>>4,hz=b[i+2]>>2&3
   if(version===1||!k||k===15||hz===3)return false
   const sample=[44100,48000,32000][hz]/(version===3?1:version===2?2:4)
@@ -106,12 +118,41 @@ function mp3(b,meta){
   samples+=version===3?1152:576
   frames++
  }
+ if(i>end||frames<2)return false
+ // Only tolerate a small zero-filled alignment gap after complete frames.
+ // Never scan past a broken frame, or strip a TAG string inside frame data.
+ const boundary=i
+ while(i<end&&i-boundary<15&&b[i]===0)i++
+ if(tag(b,i,3)==='ID3'){
+  i=id3End(b,i,true)
+  if(i<0)return false
+ }
+ if(end-i===128&&tag(b,i,3)==='TAG')i+=128
+ if(i!==end)return false
  meta.duration=samples/rate
- return i===end&&frames>=2
+ return true
 }
 
 export function audioType(b,meta={}){
  if(wave(b,meta))return 'wav'
  if(ogg(b,meta))return 'ogg'
  if(mp3(b,meta))return 'mp3'
+}
+
+export function audioProblem(bytes,ext){
+ if(!bytes.length)return '音频文件为空，请重新选择。'
+ const actual=audioType(bytes)
+ if(actual){
+  if(actual===ext)return
+  return '文件内容是 '+actual.toUpperCase()+'，与扩展名 .'+ext+' 不符。请使用 .'+actual+' 扩展名。'
+ }
+ const signature=tag(bytes,0)
+ if(signature==='RIFF'&&tag(bytes,8)==='WAVE')return 'WAV 数据不完整或编码不支持，请重新导出为 16 位 PCM WAV。'
+ if(signature==='OggS')return 'Ogg 文件未通过完整性检查或编码不支持，请重新导出为 Ogg Vorbis。'
+ if(tag(bytes,0,3)==='ID3')
+  return '检测到 ID3 标签，但无法确认文件是完整的 MP3。请核对原文件或重新导出为 MP3。'
+ if(bytes[0]===255&&(bytes[1]&230)===226)
+  return 'MP3 音频帧不完整或编码不支持，请重新导出为 MP3。'
+ const reason=signature==='fLaC'?'检测到 FLAC 文件头':tag(bytes,4)==='ftyp'?'检测到媒体容器标记（常见于 M4A、MP4）':'无法识别音频格式'
+ return reason+'。请重新导出为 MP3、Ogg Vorbis 或 PCM WAV，仅修改扩展名无法转换格式。'
 }
