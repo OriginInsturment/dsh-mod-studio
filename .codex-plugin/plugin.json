@@ -1,6 +1,6 @@
 {
   "name": "ai-bridge",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "通过本机 AI Bridge 独立服务向普通版 DSH 委派聊天、Skill 或已开放的工具任务。",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

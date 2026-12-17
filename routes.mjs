@@ -124,21 +124,25 @@ export function routes(ctx, config={}, overrides={}, worker){
     const cwd=await realpath(await mkdtemp(join(tmpdir(),'ai-bridge-job-')))
     try {
       // File scope is enforced by the broker. The model never gets a shell.
-      const opts={profile:task.profile,prompt:workspace?.prompt??prompt,mode:'text',display,cwd,signal,onSession}
+      const opts={profile:task.profile,...(task.executionId?{model:task.model,effort:task.effort}:{}),prompt:workspace?.prompt??prompt,mode:'text',display,cwd,signal,onSession}
       signal.throwIfAborted()
-      let text
+      let text,usage
       if(to==='dsh'&&worker){
         const {id,executionId,project,digest,model}=task
-        const studio=executionId?{id,executionId,project,digest,engine:task.engine,batchId:task.batchId}:undefined
-        text=await worker.run({...opts,model,onAdmission,studio})
+        const studio=executionId?{id,executionId,project,digest,engine:task.engine,batchId:task.batchId,explicitModel:task.explicitModel,effort:task.effort,defaultEffort:task.defaultEffort}:undefined
+        text=await worker.run({...opts,model,onAdmission,studio,onUsage:value=>{usage=value}})
       }else if(to==='codex'&&!overrides.run){
         text=await runCodex({...opts,onAdmission})
       }else{
         onAdmission?.()
-        text=overrides.run?await overrides.run(to,opts):await runDsh(ctx,opts)
+        text=overrides.run?await overrides.run(to,opts):await runDsh(ctx,{...opts,
+          ...(task.executionId?{expectedModel:task.model,explicitModel:task.explicitModel,effort:task.effort||task.defaultEffort,
+            onUsage:value=>{usage=value}}:{})})
       }
       signal.throwIfAborted()
-      if (!workspace) return {text}
+      const reply=typeof text==='string'?{text,...(usage?{usage}:{})}:text
+      if (!workspace) return reply
+      text=reply.text
       const parsed=await workspace.parse(text)
       return {text:parsed.summary,preview:parsed.preview,apply:parsed.apply}
     } finally {

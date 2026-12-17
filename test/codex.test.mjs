@@ -114,6 +114,9 @@ test('后台只读任务使用独立空目录，仅从 stdin 发送正文', asyn
 
 test('可见任务仅上报本次 CLI 线程，等待线程保存完成', async t => {
   const calls = simulate(t)
+  const dir=await scratch(t)
+  configure(t,'CODEX_HOME',dir)
+  await writeFile(join(dir,'models_cache.json'),JSON.stringify({models:[{slug:'model-1',visibility:'list'}]}))
   const sessions = []
   const onSession = async s => {
     await new Promise(resolve => setImmediate(resolve))

@@ -75,6 +75,6 @@ export async function invokeTool({command,args=[],tool},request,signal) {
         }
       } catch {fail()}
     })
-    send(1,'initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'ai-bridge',version:'0.2.0'}})
+    send(1,'initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'ai-bridge',version:'0.2.1'}})
   })
 }

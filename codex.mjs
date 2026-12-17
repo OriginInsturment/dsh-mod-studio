@@ -1,7 +1,7 @@
 import {mcpOverrides,cliProfile} from './cli-profile.mjs'
 import childProcess from 'node:child_process'
 import {existsSync} from 'node:fs'
-import {mkdtemp, readFile, realpath, rmdir, stat} from 'node:fs/promises'
+import {lstat, mkdtemp, readFile, realpath, rmdir, stat} from 'node:fs/promises'
 import {homedir, tmpdir} from 'node:os'
 import {delimiter, isAbsolute, join, parse} from 'node:path'
 
@@ -36,6 +36,32 @@ function environment() {
 }
 
 const modelName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/
+const validModel = value => typeof value === 'string' && modelName.test(value)
+const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+
+// Local suggestions only. A cached model may no longer be available.
+// The catalog's default_reasoning_level does not identify the user's settings.
+async function catalogOptions() {
+  try {
+    const home = process.env.CODEX_HOME || join(homedir(), '.codex')
+    if (!isAbsolute(home)) return []
+    const file = join(home, 'models_cache.json')
+    const info = await lstat(file)
+    if (!info.isFile() || info.nlink !== 1 || info.size > 16 * 1024 * 1024) return []
+    const {models} = JSON.parse(await readFile(file, 'utf8'))
+    const options = new Map()
+    for (const entry of models) {
+      const id = entry?.slug
+      if (entry?.visibility !== 'list' || entry.hidden === true || !validModel(id) || options.has(id)) continue
+      const name = entry.display_name
+      const label = typeof name === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9 ._()-]{0,127}$/.test(name) ? name : id
+      const levels = entry.supported_reasoning_levels
+      const supported = Array.isArray(levels) ? efforts.filter(e => levels.some(level => level?.effort === e)) : []
+      options.set(id, {id, label, efforts: supported})
+    }
+    return [...options.values()]
+  } catch { return [] }
+}
 
 export async function codexStatus() {
   const unavailable = {available: false, models: []}
@@ -50,22 +76,20 @@ export async function codexStatus() {
     if (!loggedIn) return unavailable
   } catch { return unavailable }
 
-  // Local suggestions only. A cached model may no longer be available.
-  try {
-    const home = process.env.CODEX_HOME || join(homedir(), '.codex')
-    const catalog = JSON.parse(await readFile(join(home, 'models_cache.json'), 'utf8'))
-    const names = catalog.models.filter(m => m.visibility === 'list' && typeof m.slug === 'string' &&
-      modelName.test(m.slug)).map(m => m.slug)
-    return {available: true, models: [...new Set(names)]}
-  } catch { return {available: true, models: []} }
+  const modelOptions = await catalogOptions()
+  const status = {available: true, models: modelOptions.map(row => row.id)}
+  // Preserve the legacy response for caches with only model slugs.
+  if (modelOptions.some(row => row.efforts.length || row.label !== row.id)) status.modelOptions = modelOptions
+  return status
 }
 
-function options(text, background, model) {
+function options(text, background, model, effort) {
   const args = ['--ask-for-approval', 'never', 'exec', '--json', '--skip-git-repo-check',
     '--strict-config', '--sandbox', text ? 'read-only' : 'workspace-write',
     '--enable', 'skip_host_skill_discovery']
   if (background) args.push('--ephemeral', '-c', 'history.persistence="none"')
   if (model) args.push('--model', model)
+  if (effort) args.push('-c', 'model_reasoning_effort="' + effort + '"')
   const disable = ['plugins', 'apps', 'hooks', 'memories', 'browser_use', 'browser_use_external',
     'computer_use', 'in_app_browser', 'multi_agent', 'multi_agent_v2', 'image_generation',
     'shell_snapshot', 'workspace_dependencies', 'code_mode', 'code_mode_host', 'daemon_auto_start']
@@ -86,12 +110,22 @@ function options(text, background, model) {
   return [...args, '-']
 }
 
+function reportedUsage(usage) {
+  const count = n => Number.isSafeInteger(n) && n >= 0
+  if (!count(usage?.input_tokens) || !count(usage.output_tokens)) return
+  const result = {inputTokens: usage.input_tokens, outputTokens: usage.output_tokens}
+  if (count(usage.cached_input_tokens) && usage.cached_input_tokens <= usage.input_tokens)
+    result.cachedInputTokens = usage.cached_input_tokens
+  return result
+}
+
 function execute(args, cwd, prompt, signal, onSession, text, onAdmission) {
   return new Promise((resolve, reject) => {
     const cli = childProcess.spawn(executable(), args, {
       cwd, env: environment(), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore']
     })
     let failure, session, notified, stopTimer, closed = false
+    const receipt = {}
     let started = false, completed = false, answer = '', buffer = '', bytes = 0
     const stop = error => {
       if (failure) return
@@ -111,6 +145,11 @@ function execute(args, cwd, prompt, signal, onSession, text, onAdmission) {
       try { event = JSON.parse(raw) } catch { return stop(invalid) }
       if (!event?.type || completed || (session && event.thread_id && session !== event.thread_id))
         return stop(invalid)
+      // Never infer the actual model from a request, a warning or generated prose.
+      if (['thread.started', 'turn.started', 'turn.completed'].includes(event.type)) {
+        const model = event.model ?? event.model_slug
+        if (validModel(model)) receipt.reportedModel = model
+      }
       switch (event.type) {
         case 'thread.started':
           if (session || typeof event.thread_id !== 'string' ||
@@ -144,10 +183,13 @@ function execute(args, cwd, prompt, signal, onSession, text, onAdmission) {
             answer = item.phase === 'commentary' || typeof item.text !== 'string' ? '' : item.text
           break
         }
-        case 'turn.completed':
+        case 'turn.completed': {
           if (!started || !answer.trim()) return stop(invalid)
+          const usage = reportedUsage(event.usage)
+          if (usage) receipt.usage = usage
           completed = true
           break
+        }
         case 'turn.failed':
         case 'error':
           stop(Error('Codex 执行失败，未自动重试'))
@@ -173,7 +215,7 @@ function execute(args, cwd, prompt, signal, onSession, text, onAdmission) {
       if (notified && !failure) await notified
       signal.removeEventListener('abort', abort)
       if (failure || code !== 0 || !completed) reject(failure || invalid)
-      else resolve(answer)
+      else resolve(receipt.reportedModel || receipt.usage ? {text: answer, ...receipt} : answer)
     })
     signal.addEventListener('abort', abort, {once: true})
     try {
@@ -188,14 +230,20 @@ function execute(args, cwd, prompt, signal, onSession, text, onAdmission) {
 // cwd is a trusted host grant to the entire scratch workspace. Codex's
 // workspace-write restricts writes, not reads or the set of shell commands.
 // Do not use agent mode for untrusted jobs requiring stronger isolation.
-export async function runCodex({prompt, mode, display, cwd, signal, onSession, onAdmission, model, profile=cliProfile()}) {
+export async function runCodex({prompt, mode, display, cwd, signal, onSession, onAdmission, model='', effort='', profile=cliProfile()}) {
   const timeout = AbortSignal.timeout(15 * 60_000)
   const cancellation = signal ? AbortSignal.any([signal, timeout]) : timeout
   cancellation.throwIfAborted()
   if (process.env.AI_BRIDGE_DEPTH) throw Error('不允许递归委派')
   if (typeof prompt !== 'string' || !prompt.trim() || !['text', 'agent'].includes(mode) ||
       !['background', 'visible'].includes(display) ||
-      (model && (typeof model !== 'string' || !modelName.test(model)))) throw Error('无效的 Codex 任务参数')
+      (model !== '' && !validModel(model)) || (effort !== '' && !efforts.includes(effort)))
+    throw Error('无效的 Codex 任务参数')
+  if (model) {
+    const rows = await catalogOptions()
+    if (!rows.some(row => row.id === model && (!effort || row.efforts.includes(effort))))
+      throw Error('当前 Codex 模型列表不支持所选模型与推理强度，请刷新并重新选择。')
+  }
   const text = mode === 'text', background = display === 'background'
   if (!text) {
     if (!cwd || !isAbsolute(cwd) || await realpath(cwd) !== cwd || cwd === parse(cwd).root ||
@@ -206,7 +254,7 @@ export async function runCodex({prompt, mode, display, cwd, signal, onSession, o
     cancellation.throwIfAborted()
     const flags=await mcpOverrides({launch:childProcess.spawn,binary:executable(),cwd:dir,env:environment(),signal:cancellation,profile})
     cancellation.throwIfAborted()
-    const args=options(text,background,model)
+    const args=options(text,background,model,effort)
     args.splice(-1,0,...flags)
     return await execute(args, dir, prompt, cancellation, background ? null : onSession, text, onAdmission)
   } finally {

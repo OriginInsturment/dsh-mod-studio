@@ -78,7 +78,7 @@ export async function serveMcp(input, output, call = callBridge) {
       if (initialized || typeof params?.protocolVersion !== 'string') return error(id, -32602, 'Invalid initialize')
       initialized = true
       return send({protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0],
-        capabilities: {tools: {}}, serverInfo: {name: 'ai-bridge', version: '0.2.0'}})
+        capabilities: {tools: {}}, serverInfo: {name: 'ai-bridge', version: '0.2.1'}})
     }
     if (method === 'ping') return send({})
     if (!initialized) return error(id, -32002, 'Not initialized')

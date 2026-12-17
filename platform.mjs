@@ -3,7 +3,7 @@ import {realpath,stat} from 'node:fs/promises'
 import {isAbsolute} from 'node:path'
 import {openStore} from './store.mjs'
 import {planBatch,digest} from './scheduler.mjs'
-import {cliProfile,checkProfile} from './cli-profile.mjs'
+import {preferences,savePreferences,catalog,routeChoice,assertRoute,receiptInfo} from './model-routing.mjs'
 
 const hostIds=['codex','dsh']
 const brief=({snapshot,request,undo,claim,profile,result,executionId,extra,interfaceText,...rest})=>({...rest,purpose:snapshot?.purpose})
@@ -19,10 +19,10 @@ async function identity({root,modId,from}){
   return digest([process.platform==='win32'?path.toLowerCase():path,modId,String(info.dev),String(info.ino)])
 }
 const hostInfo=({codex,dsh})=>({
-  codex:{...codex,visible:false,background:!!codex?.available},
+  codex:{...codex,modelOptions:catalog(codex),visible:false,background:!!codex?.available},
   // Until the model on a new native session can be pinned, only the
   // explicit model call can enforce a Studio batch approval.
-  dsh:{...dsh,available:!!(dsh?.background&&dsh?.models?.[0])&&dsh.online!==false,visible:false}
+  dsh:{...dsh,modelOptions:catalog(dsh).filter(m=>dsh?.modelOptions?.some(o=>o.id===m.id)),defaultModel:dsh?.models?.[0],available:!!(dsh?.background&&dsh?.models?.[0])&&dsh.online!==false,visible:false}
 })
 function capability(t,hosts){
   const host=hosts[t.to]
@@ -32,8 +32,7 @@ function capability(t,hosts){
 function selection(t,hosts){
   if(!capability(t,hosts)||t.engine!==undefined&&!['subagent','workflow','direct'].includes(t.engine))
     throw Error(t.to+' 暂不支持所选方式，未发送')
-  if(t.to==='codex')return {profile:cliProfile()}
-  return {model:hosts.dsh.models[0]}
+  return routeChoice(t,hosts)
 }
 export function createPlatform({root,adapters,queue,store}){
   const db=store??openStore(root)
@@ -48,6 +47,7 @@ export function createPlatform({root,adapters,queue,store}){
   function settle(project,id,status,patch={}){
     if(closed)return
     const t=db.get(project,id)
+    if(t.startedAt)patch.durationMs=Math.max(0,Date.now()-t.startedAt)
     if(t.status==='cancelling')return change(db,t,'unknown',{error:'已丢弃后续回复，需核实执行端是否停止。'})
     if(t.status!=='running')return
     change(db,t,status,patch)
@@ -69,8 +69,17 @@ export function createPlatform({root,adapters,queue,store}){
       signal.throwIfAborted()
       if(typeof reply.text!=='string'||!reply.text.trim()||Buffer.byteLength(reply.text)>900000)
         throw Error('回复为空或超出复核大小限制')
-      settle(t.project,t.id,'review',{result:reply.text,error:null})
+      const measured=receiptInfo(reply,t)
+      if(t.explicitModel&&measured.reportedModel&&measured.reportedModel!==t.model){
+        settle(t.project,t.id,'stale',{...measured,error:'回报模型与指定模型不符。已隔离结果，请重新核对，未自动重试。'})
+        return
+      }
+      settle(t.project,t.id,'review',{result:reply.text,error:null,...measured})
     }catch(e){
+      if(e?.constructor?.name==='DshSelectionError'){
+        settle(t.project,t.id,'stale',{error:'DSH 模型或推理强度已变化，请重新核对。'})
+        return
+      }
       const uncertain=admitted||!adapters.tracksAdmission
       if(!closed&&!uncertain&&db.get(t.project,t.id).status==='cancelling')
         change(db,db.get(t.project,t.id),'cancelled')
@@ -106,8 +115,7 @@ export function createPlatform({root,adapters,queue,store}){
       if(!capability(job,hosts))continue
       if([...active.values()].filter(v=>v.to===job.to).length>=2)continue
       try{
-        if(job.profile)checkProfile(job.profile)
-        if(job.model && job.model!==hosts.dsh.models?.[0])throw Error()
+        assertRoute(job,hosts)
       }catch{
         change(db,job,'stale',{error:'模型配置已变化，请重新核对。'})
         continue
@@ -118,7 +126,7 @@ export function createPlatform({root,adapters,queue,store}){
       if(Buffer.byteLength(prompt)>900000){
         change(db,job,'blocked',{error:'复核材料超限，请拆分任务。'});continue
       }
-      const task=change(db,job,'running',{executionId:randomUUID(),startedAt:Date.now(),attempt:(job.attempt||0)+1})
+      const task=change(db,job,'running',{executionId:randomUUID(),startedAt:Date.now(),usage:null,reportedModel:null,durationMs:null,attempt:(job.attempt||0)+1})
       void launch(task,prompt)
     }
   }
@@ -144,12 +152,14 @@ export function createPlatform({root,adapters,queue,store}){
     const {action,from,id,modId}=args
     const project=await identity(args)
     const bound=db.bound(project,from)
-    if(action==='status')return {online:enabled(),bound,hosts:hostInfo(await adapters.inspect()),studioRevision:3}
+    if(action==='status')return {online:enabled(),bound,hosts:hostInfo(await adapters.inspect()),studioRevision:3,
+      modelRouting:1,...(bound?{settings:preferences(db,project)}:{})}
     if(action==='bind'&&args.confirm===true){
       db.bind(project,from)
       return {bound:true}
     }
     if(!bound)throw Error('请先绑定本端工程')
+    if(action==='model-save'&&args.confirm===true)return {settings:savePreferences(db,project,args)}
     if(action==='list')return {tasks:list(project)}
     if(action==='get'){
       const task=db.get(project,id)
@@ -160,25 +170,30 @@ export function createPlatform({root,adapters,queue,store}){
     if(action==='plan'){
       if(plans.size>=100)throw Error('待确认计划过多')
       const hosts=hostInfo(await adapters.inspect())
+      const settingsRevision=args.settingsRevision
+      if(settingsRevision!==undefined&&settingsRevision!==preferences(db,project).revision)throw Error('默认配置已更新，请刷新连接后重新核对。')
       const children=args.children?.map(c=>({...c,...selection(c,hosts)}))
       const plan=planBatch(project,children,args.limits)
       const planId=randomUUID()
-      plans.set(planId,{...plan,from,expires:Date.now()+600000})
+      plans.set(planId,{...plan,from,settingsRevision,expires:Date.now()+600000})
       return {planId,digest:plan.digest,engine:children.find(c=>c.engine)?.engine,requests:children.length,timeoutMs:plan.timeoutMs,
-        providers:[...new Set(children.map(c=>c.to==='codex'?'Codex CLI（本机配置）':c.model||'DSH 默认模型'))]}
+        modelRouting:1,routes:children.map(c=>({title:c.title,to:c.to,model:c.model,effort:c.effort||c.defaultEffort,
+          explicitModel:c.explicitModel,role:c.kind==='audit'||c.snapshot.purpose==='review'?'review':'execute',characters:c.request.length})),
+        providers:[...new Set(children.map(c=>c.model||(c.to==='codex'?'Codex CLI（本机配置）':'DSH 默认模型')))]}
     }
     if(action==='submit'&&args.confirm===true){
       const hosts=hostInfo(await adapters.inspect())
       const plan=plans.get(args.planId)
       if(!plan||plan.from!==from||plan.project!==project||Date.now()>=plan.expires||!enabled())throw Error('请重新核对分工计划')
+      if(plan.settingsRevision!==undefined&&plan.settingsRevision!==preferences(db,project).revision)throw Error('默认配置已更新，请刷新连接后重新核对。')
       for(const c of plan.children){
-        const now=selection(c,hosts)
-        if(c.profile!==now.profile||c.model!==now.model)throw Error('执行端或配置已变化，请重新确认')
+        assertRoute(c,hosts)
+        selection(c,hosts)
       }
       const batchId=randomUUID()
       const tasks=db.transaction(()=>plan.children.map(c=>{
-        const {id,kind,title,to,request,display,snapshot,dependsOn,targetKey,model,profile,waitFor,engine}=c
-        return brief(db.create({project,modId,id,batchId,from,kind,title,to,request,display,snapshot,dependsOn,targetKey,model,profile,waitFor,engine,
+        const {id,kind,title,to,request,display,snapshot,dependsOn,targetKey,model,profile,waitFor,engine,choice,effort,explicitModel,defaultEffort}=c
+        return brief(db.create({project,modId,id,batchId,from,kind,title,to,request,display,snapshot,dependsOn,targetKey,model,profile,waitFor,engine,choice,effort,explicitModel,defaultEffort,
           digest:plan.digest,timeoutMs:plan.timeoutMs,status:dependsOn.length||waitFor?'waiting':'queued'}))
       }))
       plans.delete(args.planId)
@@ -257,13 +272,13 @@ export function createPlatform({root,adapters,queue,store}){
     }
     throw Error('当前状态无法执行此操作')
   }
-  function receipt({id,project,executionId,digest:stamp,text,session}){
+  function receipt({id,project,executionId,digest:stamp,text,session,usage}){
     if(closed||!executionId||typeof text!=='string'||!text.trim()||Buffer.byteLength(text)>900000)return false
     const t=db.get(project,id)
     if(t.to!=='dsh'||t.cancelRequested||t.operation||t.executionId!==executionId||t.digest!==stamp)return false
     if(t.status==='running')return null
     if(t.status!=='unknown')return false
-    change(db,t,'review',{result:text,error:null,session:session||t.session})
+    change(db,t,'review',{result:text,error:null,session:session||t.session,...receiptInfo({usage},t)})
     wake()
     return true
   }

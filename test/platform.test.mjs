@@ -218,3 +218,42 @@ test('expiry deletes stored content and preserves minimal accounting',async t=>{
   assert.equal((await f.a('get',{id:c.id})).task.result,undefined)
   db.close()
 })
+test('模型偏好双端共享，项目隔离，旧设置与计划失效',async t=>{
+ const f=await demo(t)
+ const empty=(await f.a('status')).settings
+ assert.equal((await f.d('status')).settings,undefined)
+ await f.d('bind',{confirm:true})
+ const plan=await f.a('plan',{children:[child()],settingsRevision:empty.revision})
+ const profile={dsh:{model:'test/model',effort:''}}
+ const {settings}=await f.a('model-save',{confirm:true,settings:{...empty,project:profile,templates:[{name:'文档识别',profile}]}})
+ assert.deepEqual((await f.d('status')).settings,settings)
+ await assert.rejects(f.a('model-save',{confirm:true,settings:empty}))
+ await assert.rejects(f.a('submit',{confirm:true,planId:plan.planId}))
+ await f.a('bind',{modId:'Sample',confirm:true})
+ const other=(await f.a('status',{modId:'Sample'})).settings
+ assert.deepEqual(other.project,{})
+ assert.deepEqual(other.templates,settings.templates)
+ await f.restart()
+ assert.deepEqual((await f.d('status')).settings,settings)
+})
+test('确认前模型失效被阻止，明确回报不符隔离、后续复核阻塞，用量采纳合法字段',async t=>{
+ const executed=[]
+ const f=await demo(t,async c=>{executed.push(c);return {text:'不可用于后续',reportedModel:'wrong',usage:{inputTokens:32,outputTokens:4,cachedInputTokens:7,private:'ignored'}}})
+ const spec={id:'fake',label:'Fake',efforts:['high']}
+ f.hosts.codex={available:true,models:['fake'],modelOptions:[spec]}
+ const a=child({to:'codex',choice:{model:'fake',effort:'high'}})
+ const b=child({kind:'audit',dependsOn:[a.id]})
+ const p=await f.a('plan',{children:[a,b]})
+ spec.efforts=[]
+ await assert.rejects(f.a('submit',{planId:p.planId,confirm:true}))
+ assert.equal(executed.length,0)
+ spec.efforts=['high']
+ await f.start([a,b])
+ const task=await f.wait(a.id,'stale')
+ await f.wait(b.id,'blocked')
+ assert.equal(executed.length,1)
+ assert.equal(task.result,undefined)
+ assert.equal(task.reportedModel,'wrong')
+ assert.ok(task.durationMs>=0)
+ assert.deepEqual(task.usage,{inputTokens:32,outputTokens:4,cachedInputTokens:7})
+})

@@ -42,7 +42,7 @@ def packages():
     shared = ['README.md', 'NOTICE.md', 'client.mjs']
     service = {name: data(name) for name in shared + [
         'daemon.mjs', 'server.mjs', 'chat-store.mjs', 'store.mjs', 'scheduler.mjs',
-        'platform.mjs', 'broker.mjs', 'routes.mjs', 'core.mjs', 'cli-profile.mjs',
+        'platform.mjs', 'model-routing.mjs', 'broker.mjs', 'routes.mjs', 'core.mjs', 'cli-profile.mjs',
         'codex.mjs', 'worker.mjs', 'native.mjs', 'dsh.mjs', 'workspace.mjs', 'external.mjs',
         'panel.html', 'config.example.json', 'start.cmd', 'login-start.ps1'
     ]}

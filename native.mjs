@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {mkdtemp,rmdir} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
-import {runDsh} from './dsh.mjs'
+import {runDsh,dshSelection} from './dsh.mjs'
 
 // Use DSH's managed external-provider seam, not spawn/fork. The only
 // permission a child receives is a one-use reference to a confirmed job.
@@ -28,7 +28,8 @@ export function createNative(ctx){
       const result=Promise.resolve().then(async()=>{
         combined.throwIfAborted()
         const text=await runDsh(ctx,{prompt:entry.prompt,signal:combined,mode:'text',
-          display:'background',expectedModel:entry.model})
+          display:'background',expectedModel:entry.model,effort:entry.effort,explicitModel:entry.explicitModel,
+          onUsage:entry.onUsage})
         combined.throwIfAborted()
         entry.text=text
         return {stopReason:'completed',output:[{type:'text',text}]}
@@ -55,11 +56,10 @@ export function createNative(ctx){
     }catch{return []}
   }
   async function run(jobs){
-    const {engine,model}=jobs[0]||{}
+    const {engine,model,effort,explicitModel}=jobs[0]||{}
     if(!available().includes(engine)||!jobs.length||jobs.length>(engine==='workflow'?2:1)||
-      jobs.some(j=>j.engine!==engine||j.model!==model||!j.prompt?.trim()||!j.signal))unavailable()
-    const selected=service(ctx,'agentDefaultModel')?.currentSelection?.()
-    if(!selected||!model||selected.provider+'/'+selected.model!==model)unavailable()
+      !model||jobs.some(j=>j.engine!==engine||j.model!==model||j.effort!==effort||
+        j.explicitModel!==explicitModel||!j.prompt?.trim()||!j.signal))unavailable()
     const stop=new AbortController()
     const ended=()=>{if(jobs.every(j=>j.signal.aborted))stop.abort()}
     for(const j of jobs)j.signal.addEventListener('abort',ended)
@@ -72,11 +72,13 @@ export function createNative(ctx){
     const abort=()=>{void dispose().catch(()=>{})}
     try{
       signal.throwIfAborted()
+      const selected=await dshSelection(ctx,{expectedModel:model,effort,explicitModel},signal)
+      signal.throwIfAborted()
       dir=await mkdtemp(join(tmpdir(),'studio-parent-'))
       const agents=service(ctx,'agents')
       const sessionId=randomUUID()
       handle=await agents.create({sessionId,meta:{cwd:dir},signal,
-        agentOptions:{provider:selected.provider,model:selected.model},
+        agentOptions:selected,
         setup(scope){
           scope.tools.restrict({allow:[]})
           scope.tools.guard(()=>'协作父代理不执行工具。')

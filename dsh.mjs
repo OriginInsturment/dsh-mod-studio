@@ -22,13 +22,110 @@ function modelSelection(ctx) {
   return { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }
 }
 
-export async function dshStatus(ctx) {
-  const selection = modelSelection(ctx)
-  return {
-    available: Boolean(visibleServices(ctx)),
-    models: selection ? [selection.provider + '/' + selection.model] : [],
-    background: Boolean(selection && has(service(ctx, 'llm'), 'prepareCall'))
+const modelId = ({provider,model}) => provider + '/' + model
+const supportsCatalog = llm => has(llm, 'listProviders', 'listModels', 'resolveModelInfo')
+const textCapable = model => model.inputModalities === undefined || model.inputModalities.includes('text')
+const routeId = value => nonempty(value) && value === value.trim() && !/[\x00-\x1f\x7f]/.test(value)
+
+async function readModel(llm, provider, row, signal) {
+  if (!routeId(row?.id) || row.provider !== provider || !textCapable(row)) return
+  const info = await abortable(llm.resolveModelInfo(provider, row.id, signal), signal)
+  if (info?.provider !== provider || info.id !== row.id || !textCapable(info)) return
+  const id = provider + '/' + row.id
+  const efforts = (info.reasoning?.efforts ?? []).map(item => item.id).filter(routeId)
+  const label = nonempty(row.name) ? row.name : row.id
+  const defaultEffort = info.reasoning?.defaultEffort
+  return {id, label, efforts, defaultEffort}
+}
+
+// Catalog calls may depend on a remote listing. A stalled provider must not
+// block the bridge heartbeat, cancellation or the other providers' options.
+async function catalog(llm) {
+  const signal = AbortSignal.timeout(1500)
+  const providers = llm.listProviders().map(p => p.id).filter(id => routeId(id) && !id.includes('/'))
+  const groups = await Promise.all(providers.map(async provider => {
+    try {
+      const rows = await abortable(llm.listModels(provider), signal)
+      return await Promise.all(rows.map(row => readModel(llm, provider, row, signal).catch(() => undefined)))
+    } catch { return [] }
+  }))
+  return groups.flat().filter(Boolean)
+}
+
+const catalogs = new WeakMap()
+export async function dshStatus(ctx, {cached = false} = {}) {
+  const llm = service(ctx, 'llm')
+  let rows
+  if (supportsCatalog(llm)) {
+    let entry = cached && catalogs.get(ctx)
+    if (!entry || entry.expires <= Date.now()) {
+      entry = {expires: Date.now() + 30000, rows: catalog(llm).catch(() => [])}
+      if (cached) catalogs.set(ctx, entry)
+    }
+    rows = await entry.rows
   }
+  const selection = modelSelection(ctx)
+  const status = {
+    available: Boolean(visibleServices(ctx)),
+    models: selection ? [modelId(selection)] : [],
+    background: Boolean(selection && has(llm, 'prepareCall'))
+  }
+  if (rows && selection) {
+    const current = rows.find(row => row.id === status.models[0])
+    const ordered = rows.filter(row => row !== current)
+    status.models.push(...ordered.map(row => row.id))
+    if (current) ordered.unshift(current)
+    status.modelOptions = ordered.map(({id,label,efforts,defaultEffort}) => ({
+      id, label, efforts:[...efforts], ...(efforts.includes(defaultEffort) ? {defaultEffort} : {})
+    }))
+    const effort = selection.reasoningEffort ?? current?.defaultEffort
+    if (current?.efforts.includes(effort)) status.defaultEffort = effort
+  }
+  return status
+}
+
+export class DshSelectionError extends Error {
+  constructor() { super('DSH 模型已变化或不支持选择的推理强度，未发送。') }
+}
+
+// Recheck the exact route at execution. Never authorize an arbitrary model
+// merely because the adapter can prepare calls to uncatalogued endpoints.
+export async function dshSelection(ctx, {expectedModel, explicitModel, effort}, signal) {
+  const llm = service(ctx, 'llm')
+  const current = modelSelection(ctx)
+  if (!current || !has(llm, 'prepareCall')) throw Error('DSH 后台模型接口不可用，未发送。')
+  if (!explicitModel && expectedModel && modelId(current) !== expectedModel) throw new DshSelectionError()
+  if (!explicitModel && !effort) return current
+  if (!routeId(expectedModel) || !supportsCatalog(llm)) throw new DshSelectionError()
+  const separator = expectedModel.indexOf('/')
+  const provider = expectedModel.slice(0, separator), model = expectedModel.slice(separator + 1)
+  if (separator < 1 || !model) throw new DshSelectionError()
+  try {
+    const lookup = AbortSignal.any([signal, AbortSignal.timeout(15000)])
+    if (!llm.listProviders().some(item => item.id === provider)) throw new DshSelectionError()
+    const rows = await abortable(llm.listModels(provider), lookup)
+    const row = rows.find(r => r.id === model)
+    const option = await readModel(llm, provider, row, lookup)
+    if (!option || (effort && !option.efforts.includes(effort))) throw new DshSelectionError()
+  } catch {
+    signal.throwIfAborted()
+    throw new DshSelectionError()
+  }
+  const latest = modelSelection(ctx)
+  const same = latest && modelId(latest) === expectedModel
+  if (!explicitModel && !same) throw new DshSelectionError()
+  if (effort) return {provider,model,reasoningEffort:effort}
+  return same ? latest : {provider,model}
+}
+
+function tokenUsage(raw) {
+  const count = n => Number.isSafeInteger(n) && n >= 0
+  if (!count(raw?.inputTokens) || !count(raw.outputTokens)) return
+  const {inputTokens, outputTokens, totalTokens, cacheReadTokens} = raw
+  // DeepSeek reports cache reads and writes separately from uncached input.
+  const input = count(totalTokens) && totalTokens >= inputTokens + outputTokens
+    ? totalTokens - outputTokens : inputTokens
+  return {inputTokens:input, outputTokens, ...(count(cacheReadTokens) ? {cachedInputTokens:cacheReadTokens} : {})}
 }
 
 function requireText(text) {
@@ -55,15 +152,15 @@ async function abortable(operation, signal) {
 }
 
 // A model call has no Session, agent loop, history, tool registry or tool dispatcher.
-async function background(ctx, prompt, signal, expectedModel) {
+async function background(ctx, prompt, signal, options) {
   const llm = service(ctx, 'llm')
-  const selection = modelSelection(ctx)
-  if (!selection || !has(llm, 'prepareCall')) throw Error('DSH 后台模型接口不可用，未发送。')
-  if (expectedModel && selection.provider+'/'+selection.model!==expectedModel) throw Error('DSH 模型已变化，未发送。')
-  const call = await llm.prepareCall(selection, signal)
+  const selection = await dshSelection(ctx, options, signal)
   signal.throwIfAborted()
-  if (call?.config?.provider !== selection.provider || call.config.model !== selection.model)
-    throw Error('DSH 模型与默认选择不符，未发送。')
+  const call = await llm.prepareCall({...selection}, signal)
+  signal.throwIfAborted()
+  if (call?.config?.provider !== selection.provider || call.config.model !== selection.model ||
+      (selection.reasoningEffort !== undefined && call.config.reasoningEffort !== selection.reasoningEffort))
+    throw new DshSelectionError()
   const stream = call.stream({
     ...call.config, signal, system: instruction, tools: [],
     messages: [{ id: randomUUID(), role: 'user', source: { kind: 'ai-bridge' },
@@ -71,11 +168,11 @@ async function background(ctx, prompt, signal, expectedModel) {
   })
   // Some adapters send both deltas and an authoritative block-end.
   const blocks = new Map()
-  let finished = false
+  let finished = false, usage
   for await (const chunk of stream) {
     signal.throwIfAborted()
     if (finished) throw Error('DSH 后台结束后仍有数据。')
-    if (chunk.type === 'usage') continue
+    if (chunk.type === 'usage') { usage = tokenUsage(chunk.usage); continue }
     if (chunk.type === 'finish') {
       if (chunk.reason?.kind !== 'stop') throw Error('DSH 后台任务未正常完成。')
       finished = true
@@ -98,7 +195,9 @@ async function background(ctx, prompt, signal, expectedModel) {
   }
   signal.throwIfAborted()
   if (!finished) throw Error('DSH 后台回复中断。')
-  return requireText(Array.from(blocks.values(), block => block.text).join(''))
+  const text = requireText(Array.from(blocks.values(), block => block.text).join(''))
+  if (usage) options.onUsage?.(usage)
+  return text
 }
 
 function userInputs(events) {
@@ -206,14 +305,15 @@ async function visible(ctx, prompt, cwd, signal, onSession) {
   }
 }
 
-export async function runDsh(ctx, { prompt, mode, display, cwd, signal, onSession, expectedModel }) {
+export async function runDsh(ctx, { prompt, mode, display, cwd, signal, onSession, expectedModel, explicitModel, effort, onUsage }) {
   if (mode !== 'text') throw Error('DSH 无法按任务隔离代理的工程、命令和工具，未发送。')
   if (!nonempty(prompt)) throw Error('任务正文不能为空。')
   const timeout = AbortSignal.timeout(15 * 60_000)
   const stop = signal ? AbortSignal.any([signal, timeout]) : timeout
   stop.throwIfAborted()
-  if (display === 'background') return abortable(background(ctx, prompt, stop, expectedModel), stop)
+  if (display === 'background') return abortable(background(ctx, prompt, stop, {expectedModel, explicitModel, effort, onUsage}), stop)
   if (display !== 'visible') throw Error('未知的 DSH 展示方式，未发送。')
+  if (explicitModel || effort || expectedModel) throw Error('DSH 可见会话不支持固定任务模型或推理强度，未发送。')
   const result = await visible(ctx, prompt, cwd, stop, onSession)
   stop.throwIfAborted()
   return result

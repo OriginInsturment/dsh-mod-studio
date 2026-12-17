@@ -10,6 +10,9 @@ export function openStore(root,clock=Date.now){
   db.exec('CREATE TABLE IF NOT EXISTS members(project TEXT, host TEXT, PRIMARY KEY(project,host));'+
     'CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,project TEXT,revision TEXT, data TEXT NOT NULL);'+
     'CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project)')
+  db.exec('CREATE TABLE IF NOT EXISTS model_profiles(scope TEXT PRIMARY KEY, data TEXT NOT NULL)')
+  const readProfile=scope=>JSON.parse(db.prepare('SELECT data FROM model_profiles WHERE scope=?').get(scope)?.data||'{}')
+  const saveProfile=(scope,value)=>db.prepare('INSERT OR REPLACE INTO model_profiles VALUES(?,?)').run(scope,JSON.stringify(value))
   const exec=(sql,...args)=>db.prepare(sql).run(...args)
   const rows=(project)=>db.prepare('SELECT data FROM tasks'+(project?' WHERE project=?':'')+' ORDER BY rowid')
     .all(...(project?[project]:[])).map(r=>JSON.parse(r.data))
@@ -57,7 +60,7 @@ export function openStore(root,clock=Date.now){
       exec('UPDATE tasks SET data=?,revision=? WHERE id=? AND revision=?',JSON.stringify(record),record.revision,t.id,t.revision)
     }
   }
-  return {create,transition,rows,get,transaction,purge,reconcile,
+  return {create,transition,rows,get,transaction,purge,reconcile,readProfile,saveProfile,
     bind:(project,host)=>exec('INSERT OR IGNORE INTO members VALUES(?,?)',project,host),
     bound:(project,host)=>!!db.prepare('SELECT 1 FROM members WHERE project=? AND host=?').get(project,host),
     close:()=>db.close()}
