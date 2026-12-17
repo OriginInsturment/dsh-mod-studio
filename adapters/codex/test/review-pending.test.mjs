@@ -40,6 +40,10 @@ test('不会把旧输入覆盖在新记录上，切工程或传入跨类记录�
   const {PendingList,savePending}=await import('../src/shell/review-pending.mjs')
   const ctx=context(),entry={id:'spark',kind:'cards',name:'星火',revision:2,
     item:{docId:'doc',excerpt:'星火'},missing:['费用'],values:{className:'Spark',cost:'',type:'Attack'}}
+  const direct=render(h(PendingList,{ctx,kind:'cards',entries:[entry],compact:true}))
+  assert.match(direct,/aria-expanded="true" aria-controls="ct-pending-body"/)
+  assert.doesNotMatch(direct,/id="ct-pending-body" hidden/)
+  assert.match(direct,/ct-pendingForm/)
   const patch={cost:'0'}
   ctx.view={pendingEdits:new Map([['spark',{revision:1,patch}]])}
   const html=render(h(PendingList,{ctx,kind:'cards',entries:[entry,{...entry,id:'hero',kind:'character',name:'不应出现'}],query:''}))

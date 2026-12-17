@@ -1,0 +1,65 @@
+.ca-model-settings,.ca-model-picker {
+  min-width:0; max-width:100%; box-sizing:border-box; color:var(--tx,CanvasText);
+  font-size:13px; line-height:1.5; overflow-wrap:anywhere
+}
+.ca-model-settings {
+  margin-block:5px; border:1px solid var(--line,#8886); border-radius:12px;
+  background:var(--panel,Canvas); padding:9px 13px
+}
+.collab .ca-model-settings>summary {
+  cursor:pointer; margin:0; color:var(--tx,CanvasText); font-size:14px; font-weight:600
+}
+.ca-model-settings>summary::marker { color:var(--ac2) }
+.ca-model-settings>summary:hover { color:var(--ac2) }
+.ca-model-body,.ca-model-grid,.ca-model-host,.ca-model-template {
+  display:grid; min-width:0; gap:10px
+}
+.ca-model-body { margin-block:12px 3px; grid-template-columns:minmax(0,1fr) }
+.ca-model-grid { grid-template-columns:repeat(auto-fit,minmax(min(350px,100%),1fr)); align-items:start }
+.ca-model-host {
+  border-radius:10px; padding:10px 12px; grid-template-columns:minmax(0,1fr);
+  background:var(--panel2,light-dark(#f2f4f8,#1c2030))
+}
+.ca-model-host>strong { display:flex; align-items:center; gap:7px; font-size:14px }
+.ca-model-host>strong::before { content:''; width:7px; height:7px; border-radius:50%; background:var(--ac2) }
+.ca-model-host[data-host=dsh]>strong::before { background:var(--ok,light-dark(#117556,#67dcb4)) }
+.ca-model-template { grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)) }
+.ca-model-tabs,.ca-model-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px }
+.ca-model-settings .btn { white-space:normal; font-size:13px; padding:6px 11px }
+.ca-model-settings .ca-model-tabs .btn { background:transparent; border-color:transparent; color:var(--mu); box-shadow:none }
+.ca-model-tabs .btn:hover { background:var(--panel2); color:var(--tx) }
+.ca-model-settings .btn:is([aria-pressed=true],[data-primary=true]) {
+  background:color-mix(in srgb,var(--ac2) 10%,var(--panel)); color:var(--ac2);
+  border-color:color-mix(in srgb,var(--ac2) 45%,var(--line))
+}
+.ca-model-settings .btn[data-delete=true] { margin-left:auto; color:var(--bad,var(--warn)) }
+.ca-model-picker {
+  display:flex; gap:5px 9px; align-items:center; flex-wrap:wrap; flex:1 1 330px
+}
+.ca-model-picker>span { font-weight:500 }
+.ca-model-picker>small { flex-basis:100% }
+.ca-model-controls {
+  display:flex; flex:1 1 260px; flex-wrap:wrap; min-width:0; gap:6px
+}
+.ca-model-controls select:first-child { flex:2 1 148px }
+.ca-model-controls select:last-child { flex:1 1 96px }
+.collab .ca-model-controls select,.collab .ca-model-template :is(select,input[type=text]) {
+  min-width:0; width:100%; font-size:13px; padding:6px 8px; text-overflow:ellipsis
+}
+.ca-model-controls select[aria-invalid=true] { border-color:var(--warn) }
+.ca-model-controls select:disabled { opacity:.75 }
+.ca-model-picker [role=alert],.ca-model-settings [role=alert] { color:var(--warn) }
+.ca-model-settings :is(summary,button,input,select):focus-visible,.ca-model-controls select:focus-visible {
+  outline:2px solid var(--ac2); outline-offset:2px
+}
+/* The dispatch portal is outside the prototype shell's scoped theme. */
+.ms2-modalBackdrop :is(.ca-model-settings,.ca-model-picker) {
+  --bg:var(--dsw-alias-bg-base,Canvas); --panel:var(--dsw-alias-bg-layer-1,Canvas);
+  --panel2:var(--dsw-alias-bg-layer-2,light-dark(#f2f4f8,#1c2030)); --line:var(--dsw-alias-border-l1,#8886);
+  --tx:var(--dsw-alias-label-primary,CanvasText); --mu:var(--dsw-alias-label-secondary,GrayText);
+  --ac2:light-dark(#305fbf,#78b6ff); --warn:light-dark(#885e0c,#f2b84b); --bad:light-dark(#a72642,#ff8a8a)
+}
+.ms2-modalBackdrop :where(.ca-model-settings) .btn {
+  border:1px solid var(--line); border-radius:8px; background:var(--panel); color:inherit
+}
+.ms2-modalBackdrop .ca-model-settings .btn:enabled:hover { border-color:var(--ac2); cursor:pointer }

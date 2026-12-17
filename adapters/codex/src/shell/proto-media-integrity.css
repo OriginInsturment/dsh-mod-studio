@@ -1,0 +1,12 @@
+.mi-report{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;font-size:14px;line-height:1.6}
+.mi-summary,.mi-evidence,.mi-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px}
+.mi-actions{justify-content:flex-end;margin-top:14px}
+.mi-evidence{padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.mi-evidence>div,.mi-evidence>small{flex-basis:100%}
+.mi-report small{font-size:13px;color:var(--mu)}
+.mi-report .mi-list{margin:0;padding:0;list-style:none;max-height:38vh;overflow:auto;overscroll-behavior:contain}
+.mi-list>li{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:16px;padding:12px 4px;border-top:1px solid var(--line)}
+.mi-list b{padding:2px 8px;border-radius:6px;font-size:13px;background:color-mix(in srgb,#efae45 18%,transparent)}
+.mi-list b[data-level="errors"]{background:color-mix(in srgb,#eb6574 20%,transparent)}
+.mi-list code{white-space:normal;overflow-wrap:anywhere;font-size:13px}
+.mi-list button{max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-top:4px}

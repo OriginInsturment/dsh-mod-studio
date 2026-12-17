@@ -273,7 +273,7 @@ test('integrated content prototype renders the library, editor and terminology s
     const ctx=sample(tab)
     const html=renderToStaticMarkup(h(ContentPage,ctx))
     assert.doesNotMatch(html,/class="diffs"/)
-    for(const marker of ['class="hero"','class="bar3"','class="seg2"','class="libg','class="dp','class="dsec"',tab==='events'?'panel evl':'cgrid'])assert.ok(html.includes(marker),tab+': '+marker)
+    for(const marker of ['class="hero ct-libraryTitle"','class="bar3 ct-primary"','class="seg2"','id="ct-filters"','id="ct-tools"','class="libg','class="dp','class="dsec"',tab==='events'?'panel evl':'cgrid'])assert.ok(html.includes(marker),tab+': '+marker)
     const form=renderToStaticMarkup(h(Editor,{ctx,draft:ctx.drafts[tab][0],props:{},keywordIndex:new Map()}))
     assert.match(form,/ct-editor.*ct-full/)
     assert.ok(form.toLowerCase().includes('data-upstream="'+tab.slice(0,-1)+'"'),tab)

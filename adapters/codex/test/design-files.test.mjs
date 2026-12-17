@@ -20,10 +20,11 @@ test('list unclassified files within current project only',async()=>{
   const {body}=await host.dispatch('project-file-list',{projectRoot:project})
   assert.equal(body.ok,true)
   assert.deepEqual(body.files.filter(f=>f.path.startsWith('Scripts/')),[
-    {path:'Scripts/Extra.cs',origin:'手写',declarations:[]},
-    {path:'Scripts/Orb.cs',origin:'手写',declarations:[]},
-    {path:'Scripts/Other.cs',kind:'orb',className:'A',origin:'手写',namespace:'',
-      declarations:[{className:'A',namespace:'',line:1,partial:false,kind:'ClassDeclaration'}]}])
+    {path:'Scripts/Big.cs',size:524289,large:true,origin:'分段只读',parseFailed:true},
+    {path:'Scripts/Extra.cs',fingerprint:fingerprint('// class Foo : MonsterModel {}'),origin:'手写',declarations:[]},
+    {path:'Scripts/Orb.cs',fingerprint:fingerprint('string fake = "class Fake : CustomOrbModel {}";'),origin:'手写',declarations:[]},
+    {path:'Scripts/Other.cs',fingerprint:fingerprint('public class A : CustomOrbModel {}'),kind:'orb',className:'A',origin:'手写',namespace:'',
+      declarations:[{className:'A',namespace:'',line:1,members:[],partial:false,kind:'ClassDeclaration'}]}])
   const cached=await host.dispatch('project-file-list',{projectRoot:project})
   assert.deepEqual(cached.body.files,body.files)
   assert.ok(!body.files.some(f=>f.path.startsWith('linked/')||f.path.startsWith('.modstudio/')))

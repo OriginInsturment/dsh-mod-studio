@@ -482,22 +482,28 @@ function WritingBody({ctx,doc,preview,changed,update,area,positions,onContextMen
     input('自由书写设计，或从工具栏插入模板',doc.content,content=>update({content}),{rows:12,ref:area,onContextMenu,className:'ed dd-text'+(changed?' changed':'')})
 }
 
-export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,ctx.state.root),onTab,api,prepare,refreshAI,onRefresh,onApply}){
+export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,ctx.state.root),onTab,api,prepare,refreshAI,onRefresh,onApply,needsWorkspaceSave}){
   const [id,pick]=useState(ctx.focus?.id||ctx.view?.id||''),[preview,toggle]=useState(false),[wide,expand]=useState(false)
   const [busy,lock]=useState(false),[remove,confirm]=useState(false),[externalOpen,openExternal]=useState(false)
   const ref=useRef(null),side=useRef(null)
   const positions=useRef(ctx.view?.positions||new Map()).current
   const doc=w.docs.find(d=>d.id===id)||w.docs[0]
   const [dispatch,offerDispatch]=useState(null),[menu,setMenu]=useState(null)
+  const [target,setTarget]=useState(ctx.dshRecognition?'dsh':'codex')
+  function openDispatch(source){
+    if(recognitionDisabled||session.composing||ctx.isCurrentProject?.()===false)return
+    offerDispatch({source,w,identity})
+  }
   function collaborate(){
     setMenu(null)
+    if(!eligible.has(doc?.id)||preview)return
     try{
       const range=selectionRange(doc,ref.current)
-      offerDispatch({...range,title:doc.title})
+      openDispatch({...range,title:doc.title,to:ctx.dshRecognition?'codex':'dsh'})
     }catch(e){notify(e.message)}
   }
   function contextMenu(e){
-    if(e.shiftKey||e.target.selectionStart===e.target.selectionEnd||disabled||doc.referenceOnly||doc.category!=='设计')return
+    if(e.shiftKey||e.target.selectionStart===e.target.selectionEnd||recognitionDisabled||!eligible.has(doc.id))return
     e.preventDefault()
     setMenu({left:Math.max(0,Math.min(e.clientX,window.innerWidth-170)),top:Math.max(0,Math.min(e.clientY,window.innerHeight-94))})
   }
@@ -506,11 +512,15 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
   latest.current={w,doc}
   useEffect(()=>{if(ctx.view)Object.assign(ctx.view,{id,positions})},[id])
   const {docs,selected,eligible,identity,toggle:checkDoc,shortcut}=useDocSelection({ctx,w,session,doc})
+  // A draft or selection change invalidates the entire material preview.
+  const stale=dispatch&&(dispatch.w!==w||session.tab!=='docs'||(dispatch.source.documents?
+    dispatch.identity!==identity:dispatch.source.docId!==doc?.id))
+  useEffect(()=>{if(stale){offerDispatch(null);notify('文档或范围已变化，请重新核对。')}},[stale])
   const activeIds=new Set(extractable(w).map(d=>d.id))
   const inactive=w.items.filter(i=>!activeIds.has(i.docId))
   const [panel,view]=useState('正文')
   const ai=useRecognition({ctx,w,session,docs,identity,currentDoc:doc?.id,prepare,api,onRefresh,refreshAI,
-    editing:()=>externalOpen||busy||remove||!!ref.current?.ownerDocument.activeElement?.closest('.dd-docs .paper :is(input,textarea,select)')})
+    editing:()=>!!dispatch||externalOpen||busy||remove||!!ref.current?.ownerDocument.activeElement?.closest('.dd-docs .paper :is(input,textarea,select)')})
   useLayoutEffect(()=>{
     if(['confirm','error','preparing'].includes(ai.task?.status)&&side.current){
       side.current.scrollTop=0
@@ -630,7 +640,10 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
     view('识别')
     notify('')
     side.current?.scrollTo({top:0})
-    requestAnimationFrame(()=>side.current?.querySelector('select')?.focus())
+    requestAnimationFrame(()=>{
+      side.current?.querySelector('.dd-settings-pane')?.scrollTo({top:0})
+      side.current?.querySelector('[data-recognition-target][aria-pressed=true]')?.focus()
+    })
   }
   function openSource(item){
     if(item&&w.docs.filter(d=>d.id===item.docId).length!==1){notify('原文已失效，无法定位。');return}
@@ -650,12 +663,14 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
   const batch=perDoc||allBatches.find(b=>b.id===batchId)||latestBatch
   const newBatch=latestBatch&&batchId&&latestBatch.id!==batchId&&latestBatch.remaining
   const disabled=session.saving||session.refreshingReport||ctx.busy||busy
+  const recognitionDisabled=!!(disabled||session.loading||session.recovery)
   return h(Fragment,null,
     menu&&portal(h('div',{className:'collab-menu',style:menu,onBlur:e=>{if(!e.currentTarget.contains(e.relatedTarget))setMenu(null)},
       onKeyDown:e=>{if(e.key==='Escape')setMenu(null)}},
-      btn('AI 协作',collaborate,false,disabled,{autoFocus:true}),hint('Shift + 右键打开系统菜单'))),
-    dispatch&&dispatch.docId===doc?.id&&h(DispatchDialog,{ctx,source:dispatch,docs:w.docs,close:()=>offerDispatch(null),save:async()=>{
-      await save(latest.current.w)
+      btn('AI 协作',collaborate,false,recognitionDisabled,{autoFocus:true}),hint('Shift + 右键打开系统菜单'))),
+    dispatch&&!stale&&h(DispatchDialog,{ctx:needsWorkspaceSave?{...ctx,dirty:true}:ctx,source:dispatch.source,docs:w.docs,close:()=>offerDispatch(null),save:async()=>{
+      if(latest.current.w!==dispatch.w)throw Error('文档已变化，请重新核对。')
+      if(needsWorkspaceSave)await save(dispatch.w)
       await prepare(true)
     }}),
     box('tabs3',tab('文档',()=>onTab('docs'),page==='docs',disabled),
@@ -664,7 +679,7 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
       session.recovery&&page!=='review'&&btn('有待恢复的导入',()=>onTab('review'),false,disabled),
       !session.recovery&&newBatch>0&&btn('查看新批次 · '+latestBatch.remaining+' 项',()=>onTab('review',latestBatch.id),false,disabled),
       space(),tools),
-    page==='docs'&&box('dd-switch',...['目录','正文','识别'].map(t=>btn(t==='识别'?'识别栏':t,()=>view(t),t===panel,false,{key:t}))),
+    page==='docs'&&box('dd-switch',...['目录','正文','识别'].map(t=>btn(t==='识别'?'识别栏':t,()=>{if(t==='识别')expand(false);view(t)},t===panel,false,{key:t}))),
     page==='review'?h(ExtractionReview,{ctx,session,onSource:openSource,onRefresh,onApply}):
     page==='concept'?h(Concept,{ctx,doc,notify}):h('div',{className:'dl dd-docs mode-'+panel+(wide?' wide':''),
       onCompositionStartCapture:()=>{session.composing=true},
@@ -679,15 +694,17 @@ export function Editor({ctx,w,save,notify,tools,session=reviewSession(ctx.view,c
         select('分类',doc.category,categories,category=>update({category})),select('状态',doc.status,['草稿','定稿'],status=>update({status})),space(),doc.updatedAt&&hint(stamp(doc.updatedAt)+' 修改'),btn(preview?'编辑':'预览',()=>toggle(!preview))),
         preview&&wide&&btn('⇔ 展开识别栏',()=>expand(false)),
         !preview&&box('tbar',...[['标题','## '],['加粗','**','**'],['列表','- '],['// 注释','// ']].map(([label,a,b])=>tab(label,()=>insert(a,b))),space(),
-          tab('AI 协作',collaborate,false,disabled||doc.referenceOnly||doc.category!=='设计'),
+          btn('选区 AI 协作',collaborate,false,recognitionDisabled||!eligible.has(doc.id),{
+            className:'btn sm dd-collab-selection','aria-haspopup':'dialog',
+            title:'在设计正文中选中完整条目，点击这里或右键选择 AI 协作'}),
           h('select',{'aria-label':'插入模板',value:'',onChange:e=>addBlock(e.target.value)},
             h('option',{value:'',disabled:true},'＋ 插入模板'),
             ...templates.map(k=>h('option',{key:k,value:k},k))),tab(wide?'⇔ 展开识别栏':'⇔ 收起识别栏',()=>expand(!wide))),
         h(WritingBody,{key:doc.id+':'+preview,ctx,doc,preview,changed,update,area:ref,positions,onContextMenu:contextMenu}),
         box('edf',hint(doc.content.length+' 字'),doc.sourcePath&&hint('外部引用：'+doc.sourcePath),doc.referenceOnly&&hint('仅来源引用，不参与提取'),doc.external&&btn('刷新引用',refreshReference,false,busy),space(),hint(doc.category==='设计'?'可自由书写，也可插入模板':'此分类不参与提取'),btn('复制文档',()=>add(doc.category,true)),btn(remove?'确认删除':'删除',()=>{if(!remove)return confirm(true);save({...w,docs:w.docs.filter(d=>d!==doc)});choose('')}),remove&&btn('取消',()=>confirm(false)))),
       h('div',{className:'ol dd-panel outline',ref:side},wide&&h(CompactTitle),
-        !wide&&h(Recognition,{doc,w,session,onLocate:locate,ai,
-          disabled:disabled||session.loading||session.recovery,
+        !wide&&h(Recognition,{doc,w,session,onLocate:locate,ai,docs,target,onTarget:setTarget,onDispatch:openDispatch,
+          disabled:recognitionDisabled,
           review:id=>onTab('review',id)}))),
     externalOpen&&h(ExternalDocDialog,{ctx,onCreate:addExternal,onClose:()=>openExternal(false)}))
 }
@@ -926,7 +943,7 @@ function DesignSession({ctx}){
     session.w=workspace(d.value)
     set(session.w)
   }
-  const props={ctx:{...ctx,reloadEntryDesign},w,workspaceRevision:revision.current,save,notify,session,result,history,tools,refreshAI:()=>refresh(true),onApply:apply,onTab:changeTab,api,prepare,
+  const props={ctx:{...ctx,reloadEntryDesign},w,workspaceRevision:revision.current,needsWorkspaceSave:legacy.current||status==='保存失败',save,notify,session,result,history,tools,refreshAI:()=>refresh(true),onApply:apply,onTab:changeTab,api,prepare,
     onRefresh:payload=>session.refreshingReport?undefined:payload?inspect(payload):manualRefresh()}
   return h(ProtoPage,{page:editor||association?'doc':code?'code':analysis?'ai':'list',wrap:!code||!!association,className:'dd-page dd-work'},
     !code&&!editor&&h('section',{className:'hero studio-heading'},h('h2',null,title),h('p',null,subtitle)),

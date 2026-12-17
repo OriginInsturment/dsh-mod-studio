@@ -1,0 +1,1 @@
+export const sensitive=/(?:api[-_ ]?key|token|password|passwd|secret|authorization|credential|connectionstring|密钥|密码|令牌|签名|[?&](?:key|token|sig))["']?\s*[:=：]\s*\S|bearer\s+\S+|(?:sk-|github_pat_|gh[pousr]_|AKIA)[a-z\d_-]{10,}|-----BEGIN [\w ]*PRIVATE KEY-----|data:[^\s,]*;base64,|[\da-z+/]{300,}={0,2}|\0/i

@@ -1,45 +1,31 @@
 import {useEffect,useState} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
+import {SavedModels} from './model-assignment.mjs'
 import {ProtoPage} from './prototype.mjs'
 import {btn} from './content-ui.mjs'
-import {engines} from './collaboration.mjs'
-import {BridgeStatus,DispatchDialog,collabRequest,hasLocalEdits,hostNames,portal,purposes,row,suggestedWork,useBridge,warning} from './collaboration.mjs'
+import {BridgeStatus,DispatchDialog,collabRequest,hasLocalEdits,hostNames,portal,row,suggestedWork,useBridge,warning} from './collaboration.mjs'
+import {ModelReceipt,TaskBoard,changed,dependency,labels} from './task-board.mjs'
+export {TaskList} from './task-board.mjs'
 
-const labels={waiting:'等待依赖',queued:'排队中',running:'执行中',review:'待复核',applied:'已应用',
-  cancelling:'取消中',cancelled:'已取消',failed:'失败',unknown:'待核实',stale:'版本已变化',blocked:'依赖变更，需重新授权',
-  undone:'已撤销',closed:'已结束',applying:'写入中'}
-const active=['waiting','queued','running','blocked']
-const changed=['stale','blocked']
-const terminal=['applied','undone','cancelled','failed','stale','review','closed']
-const dependency=t=>t.status==='blocked'&&t.awaitingDependency===true
 const prompts={
   retry:['确认重试','按原批准范围重试此失败任务，可能再次计费。','已请求重试。'],
   cancel:['确认取消任务','请求停止此任务。收到停止回执后才会标记为已取消。','已请求取消，请查看最新状态。'],
   resolve:['确认结束','请先核实执行方已经停止。结束记录不会停止仍在运行的任务，也不会重试。','已结束任务记录。'],
   purge:['确认清除','永久清除此任务的材料、结果和撤销信息，仅保留任务记录。清除不可撤销，已写入工程的内容会保留。','已请求清除，请核对最新记录。']
 }
-export function TaskList({tasks,open,busy,batchId}){
-  const names=new Map(tasks.map(t=>[t.id,t.title]))
-  return h('div',{className:'collab-list'},...tasks.map(task=>{
-    const {id,status,title,dependsOn,kind,to,session,error}=task
-    const pending=dependency(task)
-    const recovery=['unknown','applying'].includes(status)&&!!task.operation
-    const review=recovery||['review','applied',...changed].includes(status)||status!=='unknown'&&task.result
-    const label=pending?'核对依赖':recovery?'核对写入状态':status==='applied'?'查看记录':changed.includes(status)?'重新核对':'查看结果'
-    return h('article',{key:id,'data-highlight':!!batchId&&batchId===task.batchId},
-      h('div',null,
-        row(h('strong',null,title||id),h('span',{'data-status':status},pending?'依赖待批准':labels[status]||status)),
-        h('small',null,[hostNames[to],engines[task.engine],purposes[task.purpose||kind],task.batchId&&'批次 '+task.batchId,'任务 '+id,
-          typeof session==='string'&&session&&'会话 '+session].filter(Boolean).join(' · ')),
-        dependsOn?.length>0&&h('p',null,'依赖 '+dependsOn.map(ref=>names.get(ref)||ref).join('、')),
-        task.waitFor&&h('p',null,'待定机制 · '+task.waitFor),
-        warning(error?.message||typeof error==='string'&&error)),
-      task.purged?h('small',null,'正文已清除'):row(active.includes(status)&&btn('取消任务',()=>open(task,'cancel'),'tiny',{disabled:busy}),
-        status==='failed'&&(!['audit','suggest'].includes(kind)?btn('重试',()=>open(task,'retry'),'tiny',{disabled:busy}):h('small',null,'请重新核对批次')),
-        status==='unknown'&&!task.operation&&btn('结束记录',()=>open(task,'resolve'),'tiny',{disabled:busy}),
-        review&&btn(label,()=>open(task,'review'),'tiny',{disabled:busy}),
-        terminal.includes(status)&&btn('清除正文',()=>open(task,'purge'),'tiny',{disabled:busy})))
-  }))
+export function peerEvidence(c,choices,label){
+  const peers=choices.filter(x=>x.name===c.name&&x.kind===c.kind)
+  if(peers.some(x=>x.line===c.line&&x.excerpt===c.excerpt))return label+' · 相同依据'
+  if(!peers.length)return label+' 未提取'
+  if(peers.length>1)return label+' · '+peers.length+' 个同名候选，请切换提案逐项核对'
+  return label+' · 第 '+peers[0].line+' 行\n'+peers[0].excerpt
+}
+export function comparisonPeer(tasks,task,review){
+  if(!review.choices||task.kind!=='selection'||task.purpose!=='recognize'||task.status!=='review'||
+     !task.batchId||!task.targetKey?.startsWith('doc:')||task.targetKey!=='doc:'+review.docId)return
+  const matches=tasks.filter(x=>x.kind==='selection'&&x.purpose==='recognize'&&x.batchId===task.batchId&&
+    x.targetKey===task.targetKey&&x.to!==task.to&&x.id!==task.id&&!x.purged&&x.status==='review')
+  return matches.length===1?matches[0]:undefined
 }
 
 export function ReviewBody({task,review,dirty,confirm,edit,busy,select}){
@@ -47,11 +33,13 @@ export function ReviewBody({task,review,dirty,confirm,edit,busy,select}){
   const pending=dependency(task)||review.recheck
   const undo=task.status==='applied'
   const isSuggestion=task.kind==='suggest'||task.purpose==='suggest'
-  const allowed=undo?review.canUndo:review.canApply
+  const readOnly=task.purpose==='review'||['audit','brief'].includes(task.kind)
+  const allowed=(pending||!readOnly)&&(undo?review.canUndo:review.canApply)
   const action=undo?'undo':'apply'
   const valid=review.revision!=null&&!!review.preview
   return h('section',null,
-    h('h3',null,review.recheck?'重新核对依赖 · 不会重发':pending?'核对依赖与派发材料':undo?'撤销预览':isSuggestion?'分工建议':'结果复核'),
+    h('h3',null,review.recheck?'重新核对依赖 · 不会重发':pending?'核对依赖与派发材料':undo?'撤销预览':isSuggestion?'分工建议':readOnly?'审查意见 · 只读':'结果复核'),
+    h(ModelReceipt,{task}),
     review.choices&&h('div',{className:'collab-options'},
       h('h4',null,'本次导入 · '+review.choices.filter(c=>c.selected).length+' 项'),
       ...review.choices.map(c=>h('section',{key:c.id},
@@ -64,6 +52,7 @@ export function ReviewBody({task,review,dirty,confirm,edit,busy,select}){
     review.peerId&&btn('切换至另一份提案',()=>edit('peer'),'',{disabled:busy}),
     h('pre',null,review.preview||review.result||'尚无可用结果。'),
     warning(review.warning||review.message),
+    warning(review.peerWarning),
     review.reviewId&&btn('进入提取复核',()=>edit('extract'),'',{disabled:busy||dirty}),
     review.docId&&btn('查看原文',()=>edit('source'),'',{disabled:busy}),
     dirty&&warning('本端有未保存修改。请先保存，再重新核对。'),
@@ -89,10 +78,13 @@ export function CollaborationPage({ctx}){
       try{
         const result=await collabRequest(ctx,'list')
         if(!live)return
+        if(!Array.isArray(result.tasks))throw Error('未收到任务列表。')
         list(result.tasks)
         report('')
         timer=setTimeout(update,5000)
-      }catch(e){if(live)report(e.message)}
+      }catch(e){
+        if(live){report(e.message);timer=setTimeout(update,10000)}
+      }
     }
     update()
     return ()=>{live=false;clearTimeout(timer)}
@@ -100,19 +92,17 @@ export function CollaborationPage({ctx}){
   const open=(task,action,selectedIds)=>run(async()=>{
     notice('')
     const review=action==='review'?await collabRequest(ctx,'review',{id:task.id,selectedIds}):null
-    if(review?.choices&&task.kind==='selection'){
-      const peer=tasks.find(x=>x.kind==='selection'&&x.batchId===task.batchId&&x.id!==task.id&&!x.purged&&x.status==='review')
-      if(peer){
+    const peer=review&&comparisonPeer(tasks,task,review)
+    if(peer){
+      try{
         const other=await collabRequest(ctx,'review',{id:peer.id})
-        if(other.choices){
+        if(other.docId===review.docId&&other.choices){
           review.peerId=peer.id
           for(const c of review.choices){
-            const match=other.choices.find(x=>x.name===c.name&&x.kind===c.kind)
-            const label=hostNames[peer.to]
-            c.peer=!match?label+' 未提取':match.line===c.line&&match.excerpt===c.excerpt?label+' · 相同依据':label+' · 第 '+match.line+' 行\n'+match.excerpt
+            c.peer=peerEvidence(c,other.choices,hostNames[peer.to])
           }
-        }
-      }
+        }else review.peerWarning='另一份提案已变化，本次仅显示当前结果。'
+      }catch(e){review.peerWarning='另一份提案暂不可用。'+e.message}
     }
     show({task,action,review})
   })
@@ -152,13 +142,12 @@ export function CollaborationPage({ctx}){
   }
   return h(ProtoPage,{page:'collaboration',className:'collab'},
     h('section',{className:'hero studio-heading'},h('h2',null,'AI 协作'),
-      h('p',null,ctx.state.project.modId+' · 从设计文档选择正文，或从卡牌页分配任务。')),
+      h('p',null,ctx.state.project.modId+' · 协作任务中心')),
     h(BridgeStatus,{ctx,bridge}),
-    message&&h('p',{role:'status'},message),
-    connected&&h('section',null,
-      row(h('h3',null,'工程任务'),btn('刷新进度',()=>refresh(n=>n+1),'tiny',{disabled:busy})),
-      warning(issue),!issue&&!tasks?.length&&h('p',null,tasks?'还没有协作任务。':'正在读取任务…'),
-      tasks&&h(TaskList,{tasks,open,busy:busy||!!issue,batchId:ctx.focus?.batchId})),
+    h(SavedModels,{ctx,bridge}),
+    message&&h('p',{role:'status',style:{overflowWrap:'anywhere',userSelect:'text'}},message),
+    h(TaskBoard,{key:JSON.stringify([ctx.focus?.batchId,ctx.focus?.section]),initialView:ctx.focus?.section,tasks,batchId:ctx.focus?.batchId,busy,open,navigate:ctx.navigate,
+      connected,issue,refresh:()=>refresh(n=>n+1)}),
     draft&&h(DispatchDialog,{ctx,source:draft,docs:ctx.designDocs,close:()=>edit(null)}),
     dialog&&portal(h(ctx.Modal,{title:task.title||task.id,onClose:close,wide:!!review},
       h('div',{className:'collab'},

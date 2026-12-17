@@ -18,7 +18,7 @@ export async function callStudio(action, payload) {
   const reply = await app.callServerTool({ name: 'creation_studio_action', arguments: { action, payload } })
   const result = reply.structuredContent
   if (!result || typeof result.status !== 'number') throw new Error(reply.content?.find(item => item.type === 'text')?.text || '创作台请求失败。')
-  if (result.status < 400 && ['state', 'scan', 'set-project', 'clear-project', 'save-drafts', 'sync'].includes(action)) {
+  if (result.status < 400 && ['state', 'scan', 'set-project', 'clear-project', 'save-drafts', 'sync', 'b2-resource-import', 'b2-resource-undo'].includes(action)) {
     imageRevision++
     resolvedMedia.clear()
     // Project navigation and saves must not touch the user's conversation.

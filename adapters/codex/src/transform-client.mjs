@@ -31,6 +31,10 @@ export function transformClient(input, topics = [],catalog='', version = studioV
     match=>match+"\n      if (card.studioPreview === true || (card.file && !card.uid && typeof card.descriptionRich === 'string')) return (upgraded ? card.descriptionUpgradedRich : card.descriptionRich) || ''",'card detail preview')
   body=replaceOne(body,/text = resolveLocalConditional\(text, '\{InCombat:', false\)/g,
     match=>match+"\n      text = resolveLocalConditional(text, '{IsTargeting:', false)",'untargeted card preview')
+  // In-memory image supplied by the crop dialog only. Never interpret an
+  // arbitrary preset path as a URL or register the canvas in the asset cache.
+  body=replaceOne(body,'function GameCard({ t, card, size', 'function GameCard({ t, card, croppedArt, size','card art preview prop')
+  body=replaceOne(body,'const artSrc = art ? assetUrl(art) : defaultCardArtUrl()', "const artSrc = typeof croppedArt==='string'&&croppedArt.startsWith('data:image/png;base64,') ? croppedArt : art ? assetUrl(art) : defaultCardArtUrl()", 'card art preview window')
   // inverseDiff changes the comparison direction, not the number's sign.
   body=replaceOne(body,/      if \(\/inverseDiff\/i.test\(modifier\)\) return paint\(-value\)\n/g,'','inverseDiff sign')
   body = replaceOne(body,/h\('span', \{ className: 'ms2-gameArtLetter'[^\n]+/g,
@@ -155,7 +159,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
   body = replaceOne(body, /if \(tab === 'knowledge'\) return h\(KnowledgePage, \{ t \}\)/g,
     "if (tab === 'knowledge' || tab === 'migration-guide') return h(KnowledgePage, { t, key:tab, initialTopic: tab === 'migration-guide' ? (navigation.focus.topic==='sts2-t072'?'sts2-t072':'sts2-t073') : null, onReturn:tab==='migration-guide'?navigation.back:null })", 'migration guide')
   body = replaceOne(body, /function NewProjectModal\(\{ t, onClose, pickDirectory, onCreated \}\)/g,
-    'function NewProjectModal({ t, onClose, pickDirectory, onCreated, beforeCreate })','new project save hook')
+    'function NewProjectModal({ t, onClose, pickDirectory, onCreated, beforeCreate, openCreated })','new project save hook')
   body = replaceOne(body, /const result = await api\('create-project', \{/g,
     "await beforeCreate?.()\n          const result = await api('create-project', {",'save before create')
   body = replaceOne(body, /return h\(Modal, \{ title: t\('project.newTitle'\), onClose, wide: true \},\n        h\('div', \{ className: 'ms2-form' \},/g,
@@ -175,7 +179,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
       return h(Modal, { title: t('project.newTitle'), onClose: busy ? () => {} : onClose, wide: true },
         h('div', { className: 'ms2-form', ref: wizard, inert: busy },`,'lock project during creation')
   body = replaceOne(body, /onCreated: handleProjectCreated,/g,
-    'beforeCreate: beforeChange, onCreated: handleProjectCreated,','creation guard')
+    'beforeCreate: beforeChange, openCreated: setProject, onCreated: handleProjectCreated,','creation guard')
   body = replaceOne(body, /projectRoot.current = result.project\?\.root \|\| null/g,
     'if (projectRoot.current !== (result.project?.root || null)) { setConfirmSync(false); setConfirmRemove(false); setTransfer(null); setFocusFile(null); lastAttempt.current = null }\n        projectRoot.current = result.project?.root || null','reset project confirmations')
   body=replaceOne(body,/h\(Icon, \{ name: icon, size: 16 \}\), h\('span', null, t\('tab.' \+ key\)\)/g, "h(PanelGlyph,{name:key}), h('span',null,t('tab.'+key))",'studio navigation icons')
@@ -218,7 +222,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
   body = replaceOne(body, /async function api\(action, payload\) \{/g,
     match=>match+"\n      if(payload?.drafts)payload={reviewEpoch:REVIEW_EPOCH,...payload}",'bind library writes')
   body = replaceOne(body, /async function api\(action, payload\) \{/g,
-    match=>match+"\n      const appendConsoleLog = action.startsWith('collab-') ? ()=>{} : logForProject.bind(null, payload?.projectRoot || ACTIVE_PROJECT_ROOT)",'capture log project')
+    match=>match+"\n      const appendConsoleLog = action.startsWith('collab-') || action.startsWith('b2-art-') ? ()=>{} : logForProject.bind(null, payload?.projectRoot || ACTIVE_PROJECT_ROOT)",'capture log project')
   body = replaceOne(body, /persistConsoleLogs\(\[entry, \.\.\.readConsoleLogs\(\)\]\)/g,
     "persistConsoleLogs([{...entry,projectRoot}, ...readConsoleLogs()])",'project log identity')
   body = replaceOne(body, /h\('fieldset', \{ className: 'ms2-body'/g,
@@ -239,10 +243,42 @@ export function transformClient(input, topics = [],catalog='', version = studioV
   // The upstream store and dialog controllers remain mounted. Use the reference shell once.
   body=replaceOne(body,/return h\('section', \{ className: 'ms2-root' \},\n        h\('style', null, STYLES\),\n        h\('header', \{ className: 'ms2-header' \},[\s\S]*?h\('main', \{ className: 'ms2-main' \},/g,
     "return h('section',{className:'ms2-root prototype-shell'},\n        h('style',null,STYLES), h(ProtoHeader,shellContext()),\n        h('div',{className:'shell ms2-shell'},h(ProtoNav,{ctx:shellContext(),count:key=>shellCount(state,drafts,key,designStats)}),h('div',{className:'ms2-main mainf'},",'prototype shell')
+  body=replaceOne(body,/const setProject = async \(root\) => \{/g,'const setProject = async (root, relocateFrom) => {','relocation argument')
+  body=replaceOne(body,/await api\('set-project', \{ root \}\)/g,"await api('set-project', { root, ...(relocateFrom ? { relocateFrom } : {}) })",'relocation request')
+  body=replaceOne(body,/setManualOpen\(false\); setManual\(''\)\n          if \(result.project\?\.root\) loadImages\(\)\n        \} catch/g,"setManualOpen(false); setManual('')\n          if (result.project?.root) loadImages()\n          return true\n        } catch",'successful open')
+  body=replaceOne(body,/openAfterCreate: true,\n          \}\)\n          onCreated/g,
+    "layout:form.layout || layoutDefaults(), openAfterCreate: form.openAfterCreate !== false,\n          })\n          if (!result.opened && result.root) { setCreated(result); return }\n          onCreated",'create without switching')
+  body=replaceOne(body,/const wizard = useRef\(null\)/g,
+    "const [created,setCreated] = useState(null)\n      const wizard = useRef(null)",'creation receipt')
+  body=replaceOne(body,/return h\(Modal, \{ title: t\('project.newTitle'\), onClose: busy/g,
+    `if (created) return h(Modal,{title:'工程已创建',onClose:busy?()=>{}:onClose},
+        h('div',{className:'ms2-form',ref:wizard},
+          h('p',{style:{overflowWrap:'anywhere'}},created.root),
+          h('p',{className:'ms2-hint'},'当前工程未切换。可稍后从最近工程打开。'),
+          (error||created.openError)&&h('p',{className:'ms2-errorText'},error||created.openError),
+          h('div',{className:'ms2-modalActions'},
+            h('button',{type:'button',className:'ms2-btn',disabled:busy,onClick:onClose},'完成'),
+            h('button',{type:'button',className:'ms2-btn accent',disabled:busy,onClick:async()=>{
+              setBusy(true)
+              try{if(await openCreated(created.root))onClose();else setError('打开失败，请确认目录可用后重试。')}
+              finally{setBusy(false)}
+            }},'立即打开'))))
+      return h(Modal, { title: t('project.newTitle'), onClose: busy`,'creation receipt dialog')
+  body=replaceOne(body,/h\('p', \{ className: 'ms2-hint' \}, !form.parentDir.trim\(\) \? [^\n]+/g,
+    `h(LayoutPicker,{form,set,busy}),h('div',{className:'ms2-actionsRow'},
+            h(Check,{label:'创建后打开工程',checked:form.openAfterCreate!==false,onChange:value=>set({openAfterCreate:value})}),
+            h('button',{type:'button',className:'ms2-btn tiny',disabled:!defaults?.defaultParent,onClick:()=>set({parentDir:defaults.defaultParent})},'使用工作区')),
+          h('p',{className:'ms2-hint',style:{overflowWrap:'anywhere'}},
+            !form.parentDir.trim()?'请选择父目录，可使用工作区以外的位置。':!validModId?'请填写有效的 Mod ID。':!validNamespace?'请在更多选项中检查命名空间。':form.library!=='none'&&!form.gameVersion?'请在更多选项中选择游戏版本。':
+            '工程路径 · '+form.parentDir.trim().replace(/[\\\\/]+$/,'')+(form.parentDir.includes('\\\\')?'\\\\':'/')+(form.folderName.trim()||form.modId.trim())),
+          h('p',{className:'ms2-hint'},'可直接输入其他磁盘的父目录，工作区保持不变。'),`,'creation path')
+  body=replaceOne(body,/busy \? t\('project.creating'\) : t\('project.create'\)/g,"busy ? t('project.creating') : form.openAfterCreate===false?'仅创建':t('project.create')",'create only label')
+  body=replaceOne(body,/t\('project.newHint'\)/g,"'创建基础工程、清单、入口类、目录与图标。'","creation hint")
   body=fullForms(transformCardFit(body),replaceOne)
   body=readerBindings(body,replaceOne,catalog)
   body=body.replace('const STYLES = '+String.fromCharCode(96),'const LEGACY_STYLES = '+String.fromCharCode(96))
   return [
+    "import {layoutDefaults} from './project-layout.mjs'", "import {LayoutPicker} from './shell/project-layout.mjs'",
     "import {ProtoNav,ProtoHeader} from './shell/prototype.mjs'",
     "import {StudioIcon as PanelGlyph} from './shell/studio-icons.mjs'",
     "import {useNavigation,useDesignFiles,useStudioTab} from './shell/navigation.mjs'",

@@ -1,9 +1,11 @@
+import {ProjectHistory} from './project-history.mjs'
 import {useState,useEffect} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {ProtoHeader,PI} from './prototype.mjs'
 import {time,hint,warn} from './project-ui.mjs'
 export function StartScreen(ctx) {
   const {t,source,api,busy}=ctx
+  const [recover,setRecover]=useState(null)
   const [issue,setIssue]=useState(null), [recent,setRecent]=useState([])
   const ready=source?.configured && source?.exists && source?.hasProject
   const [editing,setEditing]=useState(false), [path,setPath]=useState('')
@@ -32,7 +34,7 @@ export function StartScreen(ctx) {
     api('startup-issue').then(r=>{if(active)setIssue(r.issue)}).catch(e=>ctx.setError(e.message))
     api('recent-list').then(r=>{if(active)setRecent(r.recent)}).catch(e=>ctx.setError(e.message))
     return ()=>{active=false}
-  },[])
+  },[ctx.newProjectOpen])
   const choice=(name,label,info,fn)=>h('button',{type:'button',className:'pick','aria-label':label,disabled:projectLocked,onClick:()=>fn()},
     h('div',{className:'ico'},h(PI,{name})),h('h3',null,label),h('span',null,info))
   return h('section',{className:'ms2-root prototype-shell'},
@@ -52,13 +54,15 @@ export function StartScreen(ctx) {
             ready&&h('button',{type:'button',className:'pt-link',disabled:locked,onClick:()=>{setEditing(false);setMountError('');setPath('')}},'取消'),
             warn(mountError)),
         h('div',{className:'two'},
-          choice('folder',t('shell.open'),'选择包含 project.godot 和 .csproj 的文件夹',ctx.choose),
+          choice('folder',t('shell.open'),'选择包含 project.godot 或 .csproj 的文件夹',ctx.choose),
           choice('plus',t('shell.new'),'创建 Godot 工程、清单、入口文件和目录，不会覆盖已有文件夹',()=>ctx.setNewProjectOpen(true))),
         h('div',{className:'recent'},h('h4',null,t('shell.recent')),h('div',{className:'list'},
           recent.length?recent.map(item=>h('div',{className:'row',key:item.root},
             h(PI,{name:'folder'}),h('button',{className:'cs-recent',disabled:projectLocked||!item.available,title:time(item.openedAt),onClick:()=>ctx.setProject(item.root)},
               item.name,h('code',null,item.root),!item.available&&h('small',null,'路径不可用')),
+            !item.available&&h('button',{type:'button',className:'pt-link',disabled:projectLocked,onClick:()=>setRecover(item)},'恢复访问'),
             h('button',{className:'pt-link',disabled:busy,onClick:async()=>{try{setRecent((await api('recent-forget',{root:item.root})).recent)}catch(e){ctx.setError(e.message)}}},'移除'))):
             h('div',{className:'row'},hint('打开工程后，会在这里保留最近的五个工程。')))))),
-    ctx.newProjectOpen&&h(ctx.NewProjectModal,{t,pickDirectory:ctx.pickDirectory,beforeCreate:ctx.beforeChange,onCreated:ctx.handleProjectCreated,onClose:()=>ctx.setNewProjectOpen(false)}))
+    recover&&h(ProjectHistory,{ctx,initial:recover,close:()=>setRecover(null)}),
+    ctx.newProjectOpen&&h(ctx.NewProjectModal,{t,pickDirectory:ctx.pickDirectory,openCreated:ctx.setProject,beforeCreate:ctx.beforeChange,onCreated:ctx.handleProjectCreated,onClose:()=>ctx.setNewProjectOpen(false)}))
 }

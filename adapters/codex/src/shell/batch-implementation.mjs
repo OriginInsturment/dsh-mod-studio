@@ -197,8 +197,9 @@ export function checkBatchJob(result,action,previous){
 export function BatchDialog({ctx,groups,currentId,chosenIds,identity,jobs,locked,close,historyFirst,initialId}){
   const projectRoot=ctx.state.root,modId=ctx.state.project.modId
   const preferences=useImplementationSettings(ctx)
-  const [form,edit]=useState(()=>({scope:'single',selected:idsFor('single',groups,currentId,chosenIds),
-    policy:'phase',repairLimit:1,instruction:'',classes:{}}))
+  const linked=ctx.focus?.mechanismPlan
+  const [form,edit]=useState(()=>({scope:linked?'included':'single',selected:linked?.selected||idsFor('single',groups,currentId,chosenIds),
+    policy:linked?'final':'phase',repairLimit:1,instruction:linked?.instruction||'',classes:{}}))
   const [preview,setPreview]=useState(null)
   const [repairLoaded,markLoaded]=useState(false)
   const [job,setJob]=useState(()=>{
@@ -250,7 +251,8 @@ export function BatchDialog({ctx,groups,currentId,chosenIds,identity,jobs,locked
     const allowed=new Set(selected)
     const classes=Object.fromEntries(groups.filter(({item})=>allowed.has(item.id)&&mechanism(item))
       .map(({item})=>[item.id,proposedTarget(ctx.state,item,Object.hasOwn(form.classes,item.id)?form.classes[item.id]:{})]))
-    const request={selected,classes,policy:form.policy,instruction:form.instruction.trim(),
+    if(linked&&(form.policy!=='final'||linked.selected.some(id=>!selected.includes(id))))throw Error('机制依赖组需要保留全部目标并使用最终确认。')
+    const request={selected,classes,...(linked?{mechanismRevision:linked.revision,required:linked.selected}:{}),policy:form.policy,instruction:form.instruction.trim(),
       executor:preferences.executor,settings:preferences.settings,repairLimit:form.repairLimit,...(repairLoaded?{repair:repairLoaded}:{})}
     await ctx.beforeChange?.()
     if(!live(ticket))return

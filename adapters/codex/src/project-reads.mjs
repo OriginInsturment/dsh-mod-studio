@@ -69,7 +69,7 @@ export function projectReads(root, contentPath, entries, readOwnership) {
     try {
       const info = await handle.stat()
       if (!info.isFile() || info.nlink > 1) bad()
-      if (info.size > max) bad('file-too-large','文件过大，无法读取。')
+      if (info.size > max) throw Object.assign(Error('文件过大，请分段浏览。'),{code:'studio-codex/file-too-large',size:info.size})
       const buf = Buffer.alloc(info.size)
       let offset = 0
       while (offset < buf.length) {
@@ -80,7 +80,7 @@ export function projectReads(root, contentPath, entries, readOwnership) {
       // A concurrent rewrite can change the file between stat and read; returning a
       // short prefix would silently hide the rest of the file.
       const after = await handle.stat()
-      if (offset !== buf.length || after.size !== buf.length) bad('file-changed','文件在读取过程中被修改，请重试。')
+      if (offset !== buf.length || after.size !== buf.length || after.ctimeMs!==info.ctimeMs || after.mtimeMs!==info.mtimeMs) bad('file-changed','文件在读取过程中被修改，请重试。')
       return buf.subarray(0,offset)
     } finally { await handle.close() }
   }

@@ -1,3 +1,4 @@
+import {ResourcePage} from './resource-page.mjs'
 import {useState,Fragment} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {effectRows,appearances,editKeyword,attachLevel,titles,targetFile} from './content-model.mjs'
@@ -72,6 +73,8 @@ function OutputFiles({ctx,draft}){
 export function Editor({ctx,props,draft,setDraft,save,keywordIndex,editing,form={},error,conflict,cancel,back,copy,status,retry,dialog}){
   const {tab,drafts,state:{project},contentTools:tools}=ctx
   const [inline,setInline]=useState(null)
+  const [artPicker,selectArt]=useState(false)
+  const artRole=({cards:'cards',relics:'relics',powers:'powers',potions:'potions',enchantments:'icons'})[tab]
   const [pendingPage,setPendingPage]=useState(null)
   const [removal,askRemoval]=useState(null)
   const [eventWarning,warnEvent]=useState('')
@@ -119,6 +122,12 @@ export function Editor({ctx,props,draft,setDraft,save,keywordIndex,editing,form=
   }
   function updatePreset(next){
     if(tab==='events')return updateFullEvent(next)
+    if(tab==='cards'&&next.portrait!==draft.portrait){
+      next={...next}
+      delete next.image
+      delete next.imageExists
+      delete next.imageResPath
+    }
     if(tab==='cards')next=reconcileLevels(ctx,draft,next)
     if(tab==='cards'&&draft.starter!==next.starter)next={...next,starterFor:next.starter?drafts.character?.className||'':''}
     setDraft(next)
@@ -129,9 +138,17 @@ export function Editor({ctx,props,draft,setDraft,save,keywordIndex,editing,form=
     h('div',{className:'bar3 ct-editActions'},btn('← 返回库',back||(()=>setDraft(null)),'',{title:'返回内容库并保留草稿'}),h('b',{className:'ct-editTitle',title:draft.title||draft.className},(editing?'编辑':'新建')+'预设 · '+(draft.title||draft.className)),
       h('span',{role:'status',className:'pill2 loc ct-saveStatus','data-status':status},note),
       status==='error'&&btn('重试暂存',retry,'tiny'),h('span',{className:'ct-spacer'}),
+      artRole&&btn(tab==='cards'?'选择卡面':'选择图标',()=>selectArt(artRole),'tiny'),
+      tab==='cards'&&btn('选择卡框',()=>selectArt('frames'),'tiny'),
       btn('保存预设',onSave,'accent ct-save',{disabled:!!issue}),
       btn('以此新建',copy),
       btn('放弃草稿',onCancel,'danger')),
+    artPicker&&h(ctx.Modal,{title:'从工程素材中选择 · 仅填入当前草稿',wide:true,onClose:()=>selectArt(false)},
+      h('div',{className:'media-dialog'},h(ResourcePage,{ctx,initialCategory:artPicker,selectImage:file=>{
+       const key=artPicker==='frames'?'frame':tab==='cards'?'portrait':'icon'
+       updatePreset({...draft,[key]:file})
+       selectArt(false)
+      }}))),
     discard&&h('div',{className:'ct-shade'},h('div',{role:'dialog','aria-modal':true,'aria-label':'放弃草稿',className:'cs-box ct-box'},
       h('h3',null,'放弃这份草稿？'),hint('将清除当前草稿，已保存的预设和原代码不变。'),
       bar(btn('继续编辑',()=>confirmDiscard(false)),btn('确认放弃',()=>{confirmDiscard(false);cancel?.()},'danger')))),

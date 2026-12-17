@@ -3,6 +3,7 @@ import {StudioConsole} from './studio-console.mjs'
 import {TestWorkflow} from './test-workflow.mjs'
 import {issueContext,serialize,codePath,checkIssues,imagesOf} from './design-model.mjs'
 import {h,el,box,space,clickable,row,hint,btn,input,check,stamp,record,request,uid} from './design-ui.mjs'
+import {WorkButton,issueText} from './work-button.mjs'
 
 const labels={version:'版本信息',relatedData:'相关内容的预设和代码',design:'设计原文',recent:'最近的编译和写入记录',logs:'操作记录（当前工程）'}
 export function missingContext(selection,values){
@@ -173,6 +174,9 @@ export function Analysis({ctx,w,result,notify,tools,loading}){
     return h('label',{className:k==='title'?'w':''},label,input(label,issue[k],v=>patch({[k]:v}),{rows,disabled:busy}))
   }
   const ready=issue.title.trim()&&issues&&!busy
+  const assign=h(WorkButton,{ctx,category:'analysis',title:editing?'问题排查':'复核问题分析',label:'分配排查…',
+    disabled:!ready||drafts.has(issue.id),text:()=>issueText(issue,!editing),
+    note:drafts.has(issue.id)?'请先保存当前问题。':'只附当前问题文字'+(editing?'':'及已有分析')+'。不含附件、日志及其他勾选的上下文。'})
   const incoming=canAcceptAnalysis(issue,result)
   return h('section',{className:'wf-analysis'},
     box('ai-subnav',h('div',{className:'dd-seg small',role:'group','aria-label':'AI 分析子页面'},
@@ -204,9 +208,9 @@ export function Analysis({ctx,w,result,notify,tools,loading}){
       box('dd-ctx-title','一起交给 AI 的内容'),box('ctx',
         ...Object.entries(labels).map(([key,label])=>check(label+(key==='version'?' · '+(issue.version||'未登记'):key==='logs'?' · '+Math.min(20,ctx.readConsoleLogs().length)+' 条':''),!!issue.context[key],value=>patch({context:{...issue.context,[key]:value}}),{key,disabled:busy})),
         !issue.related?.trim()&&hint('填写相关内容名称后，才会匹配预设、文件和设计原文。')),
-      box('dd-issue-actions',space(),btn('保存，稍后分析',()=>run(()=>store()),false,!ready),btn('交给 AI 分析',analyze,true,!ready),issue.analysis&&btn('查看分析',()=>form(false))))):
+      box('dd-issue-actions',space(),btn('保存，稍后分析',()=>run(()=>store()),false,!ready),assign,btn('交给 AI 分析',analyze,true,!ready),issue.analysis&&btn('查看分析',()=>form(false))))):
     box('panel res',box('rs',h('h5',null,'问题'),box('qt',issue.title,hint(issue.status+' · '+issue.version+' · '+issue.frequency),h('p',null,issue.steps),h('p',null,issue.actual))),box('rs',h('h5',null,'分析结果'),
-      h(ctx.Markdown,{text:issue.analysis}),hint('分析是推测，改完请重新在游戏里验证。')),
+      h(ctx.Markdown,{text:issue.analysis}),hint('分析是推测，改完请重新在游戏里验证。'),assign),
       box('rs dd-row',btn('编辑问题',()=>form(true)),...['交给 AI 修改','继续追问'].map(action=>btn(action,()=>run(async()=>request(ctx,action,{...await context(ctx,w,issue,notify),analysis:issue.analysis},imagesOf(issue))),false,busy,{key:action})),space(),
       issue.status!=='已解决'?btn('标记已解决',()=>run(()=>store({status:'已解决'})),true,busy):
       btn(issue.recorded?'已记入核对记录':'记入发布核对记录',()=>run(async()=>{

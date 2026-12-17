@@ -1,5 +1,6 @@
 import {ProtoPage,PI} from './prototype.mjs'
 import {termIndex,termUsage,termGroup} from './term-index.mjs'
+import {WorkButton,contentText} from './work-button.mjs'
 import {Fragment,useState,useEffect} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {titles,termRows,termUsers,levelVariable,upsert,libraryRows,identityChanged} from './content-model.mjs'
@@ -227,6 +228,9 @@ export function Terms(ctx){
         ...groups.map(group)),!items.length&&hint('暂无匹配词条。')),
       current&&h('aside',{className:'dp'},
         h('div',{className:'tip'},h('b',null,current.label||current.code||current.key)),
+        h(WorkButton,{ctx,category:'contents',title:titles[kind]+'核对',
+          choices:()=>items.map(x=>({name:[x.label,keyOf(x),originLabel(x.source)].filter(Boolean).join(' · '),selected:x===current,
+            text:contentText(titles[kind],{...x,key:keyOf(x)},originLabel(x.source))}))}),
         h(EntryActions,{ctx,entry,localization:!!source,editSource:ref=>edit({entry:ref,source}),
           preset:own?()=>edit({existing:current}):null,copy:()=>edit({seed:termCopy(ctx,kind,current),
             readDefault:kind==='variables'&&source?.file&&!Number.isFinite(current.value)?entry:null}),

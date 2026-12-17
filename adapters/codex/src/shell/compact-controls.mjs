@@ -1,3 +1,4 @@
+import {RecognitionContext} from './recognition-context.mjs'
 import {h} from './design-ui.mjs'
 import {recognitionModels} from './recognition-options.mjs'
 import {catalogIssue,modelChoices} from './model-catalog.mjs'
@@ -73,7 +74,28 @@ export function RecognitionTransport({dsh=false,transport,onTransport,disabled,u
     transport==='cli'&&usage&&h(CliUsage,{usage}))
 }
 
-export function CompactControls({settings,onSettings,mode='deep',onMode,parallel='off',onParallel,docCount=0,start,cancel,busy=false,frozen=false,disabled=false,confirming=false,chat=false,catalog,pause,togglePause,progress,usage}){
+const targetNames={codex:'Codex',dsh:'DSH',dual:'双端协作'}
+export function RecognitionTarget({target,onTarget,disabled}){
+  return h('div',{className:'dd-recognition-target',role:'group','aria-label':'识别执行方'},
+    ...Object.entries(targetNames).map(([key,name])=>h('button',{type:'button',key,
+      'data-recognition-target':key,'aria-pressed':key===target,disabled,onClick:()=>onTarget(key)},name)))
+}
+
+export function DispatchDocuments({host,target,docs,disabled,onDispatch}){
+  const dual=target==='dual'
+  const to=dual?(host==='dsh'?'codex':'dsh'):target
+  const blocked=disabled||!docs.length
+  return h('div',{className:'dd-compact-controls dd-dispatch-docs'},
+    h('div',null,h('strong',null,dual?'Codex 与 DSH 分工':'交给 '+targetNames[to]+' 识别'),
+      h('small',{className:'dd-hint'},'通过 AI Bridge 核对执行方和材料，确认后才发送。')),
+    h('div',null,h('strong',null,'已选全文 · '+docs.length+' 篇'),
+      docs.length?h('ol',{'aria-label':'已选设计文档'},...docs.map(d=>h('li',{key:d.id},d.title?.trim()||'未命名文档'))):
+        h('small',{className:'dd-hint'},'请在目录勾选有正文的设计文档。')),
+    h('div',{className:'dd-compact-actions'},h('button',{type:'button',className:'dd-compact-start',
+      disabled:blocked,'aria-haspopup':'dialog',onClick:()=>{if(!blocked)onDispatch({documents:docs,to,dual})}},'查看任务分配')))
+}
+
+export function CompactControls({ctx,settings,onSettings,mode='deep',onMode,parallel='off',onParallel,docCount=0,start,cancel,busy=false,frozen=false,disabled=false,confirming=false,chat=false,catalog,pause,togglePause,progress,usage}){
   const {model,effort,instruction}=settings
   const held=pause?.paused||pause?.recoverable
   const cli=pause?.transport==='cli'
@@ -111,6 +133,7 @@ export function CompactControls({settings,onSettings,mode='deep',onMode,parallel
       {id:'category',label:'按类别'},{id:'document',label:'按文档',disabled:docCount<2}
     ].map(choice),onParallel),
     catalog?.desktop&&parallel!=='off'&&docCount<2&&!busy&&h('small',null,'按文档并行至少选择两篇设计稿。'),
+    ctx?.state?.root&&h(RecognitionContext,{ctx,settings,onSettings,disabled:busy||frozen||confirming}),
     h('label',null,h('span',null,'本次识别要求',h('span',{className:'dd-compact-optional'},'选填')),
       h('textarea',{'aria-label':'本次识别要求',value:instruction,disabled:busy||frozen,spellCheck:false,maxLength:4000,
         placeholder:busy||cli&&pause.resumable?(pause?.settings?.instructionHash?'沿用原任务的识别要求，本窗口不显示原文。':''):'例如：只识别卡牌，升级效果并入原卡。',

@@ -108,7 +108,16 @@ export function editorArgs(editor,target,line,column){
   return [target]
 }
 export async function openFile(root,reads,file,editor,line,column){
-  await reads.text(file)
+  try{await reads.text(file)}
+  catch(error){
+    if(error.code!=='studio-codex/file-too-large')throw error
+    const handle=await open(await reads.resolve(file),'r')
+    try{
+      const prefix=Buffer.alloc(8192)
+      const {bytesRead}=await handle.read(prefix,0,prefix.length,0)
+      if(prefix.subarray(0,bytesRead).includes(0))throw Error('不支持二进制文件。')
+    }finally{await handle.close()}
+  }
   if(!/\.(cs|json|md|txt|tscn|tres|gd|csproj|cfg|godot|xml)$/i.test(file))throw Error('仅支持打开工程文本文件。')
   const target=path.join(root,file)
   if(process.platform!=='win32')throw Error('请复制文件路径到编辑器。')

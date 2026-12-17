@@ -1,0 +1,84 @@
+/* Reserve the footer's space so its actions never cover reference links. */
+#studio .prototype-shell>.shell>.ms2-nav{padding:0;overflow:hidden;scroll-padding:0}
+#studio .studio-navScroll{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 12px 12px;scroll-padding:8px}
+#studio .ms2-nav>.foot{position:static;flex:none;padding:8px 12px}
+#studio .ms2-nav .studio-content-toggle span{margin:0;letter-spacing:inherit;font:inherit}
+#studio .ms2-nav .ms2-navItem{margin:2px 0;padding-block:7px;font-size:14px}
+#studio .ms2-nav .studio-navScroll h6,#studio .ms2-nav .studio-content-toggle{font-size:12px;line-height:18px;min-height:0;margin:14px 0 4px;padding:3px 12px;color:var(--mu);font-weight:600;letter-spacing:.04em}
+#studio .studio-navScroll h6:first-child{margin-top:4px}
+#studio .ms2-nav .studio-content-toggle.ct-current{color:var(--tx)}
+@media(max-height:1190px){
+ #studio .ms2-nav .ms2-navItem{padding-block:5px;margin-block:1px;line-height:22px}
+ #studio .ms2-nav .studio-navScroll h6,#studio .ms2-nav .studio-content-toggle{margin-block:9px 3px;padding-block:2px}
+ #studio .ms2-nav .studio-navScroll h6:first-child{margin-top:0}
+ #studio .ms2-nav>.foot{padding-block:5px}
+}
+@media(min-width:1101px){
+ #studio .prototype-shell>.ms2-header{min-height:73px}
+}
+@media(max-height:1050px){
+ #studio .studio-navScroll{padding-block:4px 6px}
+ #studio .ms2-nav .ms2-navItem{line-height:22px;padding-block:5px;margin-block:0}
+ #studio .ms2-nav .studio-navScroll h6,#studio .ms2-nav .studio-content-toggle{margin-block:5px 2px;padding-block:1px}
+}
+@media(min-height:910px) and (max-height:980px){
+ #studio .ms2-nav .ms2-navItem{padding-block:4px}
+}
+@media(max-width:1100px){
+ #studio .ms2-nav .studio-navScroll,#studio .ms2-nav>.foot{padding-inline:7px}
+ #studio .ms2-nav .studio-content-toggle{padding-inline:0;letter-spacing:0}
+}
+@media(max-height:400px){
+ #studio .prototype-shell>.shell>.ms2-nav{overflow:auto}
+ #studio .studio-navScroll{flex:none;overflow:visible}
+}
+
+/* Keep frequent controls on the surface. Expanded rows stay in normal flow. */
+#studio .ct-library>.wrap>.ct-libraryTitle{
+ display:flex;align-items:center;gap:10px 16px;flex-wrap:wrap;
+ padding:0 0 14px;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;overflow:visible
+}
+#studio .ct-libraryTitle:after,#studio .ct-libraryTitle:before{display:none}
+#studio .ct-libraryTitle h2{margin:0;font-size:23px;line-height:32px;letter-spacing:.01em}
+#studio .ct-libraryTitle p{margin:0;min-width:0;color:var(--mu);line-height:1.6;font-size:13px}
+#studio .ct-headingActions{display:flex;margin-inline-start:auto;align-items:center;gap:10px;flex-wrap:wrap}
+#studio .ct-library :is(.ct-headingActions,.ct-primary,.ct-drawer,.ct-browse)>.btn{
+ display:inline-flex;justify-content:center;align-items:center;gap:6px;font-size:13px;min-height:36px;padding:6px 13px;line-height:20px;white-space:nowrap;flex:none
+}
+#studio .ct-library .ct-headingActions .ct-new{padding-inline:16px;font-size:14px}
+#studio .ct-library .ct-headingActions .ct-new svg{width:16px;height:16px}
+#studio .ct-library .bar3.ct-primary{display:flex;align-items:center;gap:10px;margin:16px 0 0;flex-wrap:wrap}
+#studio .ct-primary .seg2{flex:none;white-space:nowrap;min-height:36px;align-items:stretch}
+#studio .ct-primary .seg2 b{display:flex;align-items:center;justify-content:center;font-size:13px;padding:6px 15px}
+#studio .ct-primary .ct-searchBox{position:relative;display:flex;min-width:0;flex:1 1 190px}
+#studio .ct-searchBox svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);height:16px;width:16px;fill:none;stroke:var(--mu);stroke-width:1.6;pointer-events:none}
+#studio .ct-primary .ct-searchBox input.in2{padding:6px 12px 6px 36px;width:100%;height:36px;flex:1;min-width:0;font-size:13px}
+#studio .ct-disclosure[aria-expanded=true],#studio .ct-disclosure:has(.ct-filterCount){color:var(--tx);border-color:var(--ac);background:var(--panel2)}
+#studio .ct-filterCount{background:var(--ac);color:white;font-size:12px;border-radius:12px;padding-inline:6px}
+#studio .ct-drawer:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--panel)}
+#studio .ct-drawer[hidden],#studio .ct-browse>[hidden]{display:none}
+#studio .ct-drawer .se2{flex:1 1 124px;width:0;height:36px;text-overflow:ellipsis;font-size:13px;padding-inline:10px}
+#studio .ct-drawer .se2[aria-label="卡池筛选"]{flex-grow:2;flex-basis:168px}
+#studio .ct-libraryTools .se2{max-width:min(100%,260px)}
+#studio .ct-browse{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin-top:12px}
+#studio .ct-browse>.chips3{display:flex;flex-wrap:wrap;gap:7px;margin:0 auto 0 0;min-width:0;align-items:center}
+#studio .ct-browse>.chips3 b{display:inline-flex;align-items:center;white-space:nowrap;min-height:30px;line-height:18px;font-size:13px;padding:4px 12px}
+#studio .ct-library .ct-browse>.btn{min-height:32px;background:transparent;border:1px solid transparent;box-shadow:none;color:var(--mu);padding:4px 9px}
+#studio .ct-library .ct-browse>.ct-pendingToggle{border-color:var(--line);color:var(--tx)}
+#studio .ct-pendingToggle:before{content:'';width:6px;height:6px;background:var(--warn);border-radius:50%}
+#studio .ct-library .ct-browse>.btn:is(:hover,[aria-expanded=true]){background:var(--panel2);border-color:var(--line);color:var(--tx)}
+#studio .ct-browse>.ct-reviewPending{flex:1 0 100%;min-width:0;margin:4px 0 0}
+#studio .ct-browse>.ct-reviewPending .ct-pendingList{grid-template-columns:repeat(auto-fill,minmax(min(284px,100%),1fr));max-height:160px}
+#studio .ct-library>.wrap>.libg{margin-top:14px}
+@container ct (max-width:740px){
+ #studio .ct-primary .ct-searchBox{flex:1 1 145px}
+ #studio .ct-primary .seg2 b{padding-inline:10px}
+ #studio .ct-library .bar3.ct-primary{gap:8px}
+ #studio .ct-library .ct-primary>.btn{padding-inline:9px}
+}
+@container ct (max-width:622px){
+ #studio .ct-primary .ct-searchBox{flex:1 1 100%}
+ #studio .ct-library .ct-headingActions{margin-inline-start:0}
+ #studio .ct-library .ct-libraryTitle p{flex:1 1 144px}
+ #studio .ct-browse>.chips3{flex:1 1 100%}
+}

@@ -45,11 +45,14 @@ function symbolLine(mechanism){
 
 export function proposedTarget(state,item,overrides={}){
   const edits=typeof overrides==='string'?{className:overrides}:overrides
-  return {...mechanismTarget(item||{},state?.project,state?.designFiles,edits.directory),...edits}
+  const layout=state?.project?.layout?.modules?.mechanisms
+  const target=mechanismTarget(item||{},state?.project,state?.designFiles,edits.directory??layout?.dir)
+  if(layout?.ns&&target.directory===layout.dir)target.namespace=layout.ns
+  return {...target,...edits}
 }
 export function TargetFields({state,item,changes={},edit,prefix=''}) {
   const target=proposedTarget(state,item,changes)
-  const directories=new Set(['Scripts/Mechanisms','Scripts'])
+  const directories=new Set([target.directory,'Scripts/Mechanisms','Scripts'])
   let error=''
   for(const {path} of state?.designFiles||[]){
     const parts=path.split('/')

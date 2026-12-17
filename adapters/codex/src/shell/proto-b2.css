@@ -1,0 +1,17 @@
+.ms2-root .b2-resource{display:grid;grid-template-columns:minmax(220px,32%) minmax(0,1fr);flex:1;min-height:0;overflow:hidden;gap:12px;padding:12px}
+.ms2-root .b2-resource>section{min-width:0;overflow:auto;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:14px;overflow-wrap:anywhere}
+.ms2-root .b2-resource>section:first-child>*{width:100%;margin-bottom:7px;text-align:left;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:32px}
+.ms2-root .b2-resource h3{font-size:16px;margin:14px 0 10px}
+.ms2-root .b2-resource img{display:block;max-width:min(380px,100%);max-height:260px;object-fit:contain;margin:15px 0;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.ms2-root :is(.b2-panel,.b2-resource) .dd-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
+.ms2-root :is(.b2-panel,.b2-resource) .dd-row :is(select,input){width:auto;flex:1;min-width:110px;max-width:100%}
+.ms2-root .b2-note{padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);margin:10px 0;overflow-wrap:anywhere}
+.ms2-root .b2-panel{overflow:auto;max-height:72vh;padding:10px 14px;overflow-wrap:anywhere}
+.ms2-root .b2-panel pre{white-space:pre-wrap;overflow:auto;max-height:36vh}
+.ms2-root .b2-panel table{width:100%;border-collapse:collapse}
+.ms2-root .b2-panel td{padding:9px;border-bottom:1px solid var(--line)}
+.ms2-root :is(.b2-panel,.b2-resource) [role=alert]{color:var(--bad,#ed766d);padding:12px}
+.ms2-root :is(.b2-panel,.b2-resource) .dd-hint{display:block;color:var(--mu);margin:6px 0}
+.ms2-root .b2-panel .btn,.ms2-root .b2-resource .btn{cursor:pointer;line-height:1.6;white-space:normal;padding:5px 10px;max-width:100%;border-radius:7px;background:var(--panel2);color:var(--tx);border:1px solid var(--line)}
+.ms2-root .b2-panel .btn.ac,.ms2-root .b2-resource .btn.ac{background:var(--ac);color:white}
+.ms2-root :is(.b2-panel,.b2-resource) .btn:disabled{opacity:.5;cursor:default}

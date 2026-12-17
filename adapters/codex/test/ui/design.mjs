@@ -337,10 +337,10 @@ async function layouts({page,frame,nav,fixture,shot,button,work}){
         assert.ok(await work.locator('.it').evaluateAll(rows=>rows.length>0&&rows.every(el=>el.scrollWidth<=el.clientWidth+1)),'实体标签不得裁切')
       }
       if(width===440&&['design','code'].includes(tab)){
-        const options=tab==='design'?['目录','识别栏','正文']:['机制','文件','正文']
+        const options=tab==='design'?['目录','识别栏','正文']:['目录','文件','正文']
         for(const label of options){
           await work.locator('.dd-switch').getByRole('button',{name:label,exact:true}).click()
-          const mode=label==='识别栏'?'识别':label
+          const mode=label==='识别栏'?'识别':tab==='code'&&label==='目录'?'机制':label
           assert.equal(await work.locator('.mode-'+mode+'>.dd-panel:visible').count(),1)
         }
       }

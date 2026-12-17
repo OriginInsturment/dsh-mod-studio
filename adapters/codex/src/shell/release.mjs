@@ -207,6 +207,10 @@ function Page(ctx) {
       if(git)ctx.publishSave?.(scope,'saved')
       else if(order.action==='release-save')publishRecords(ctx,releaseKey(state),'saved')
       if(!result.refs)inform(result.notice)
+      if(order.action==='git-restore'){
+        try{await ctx.rescan()}
+        catch{inform(result.notice+' 工程重扫失败，请手动刷新。')}
+      }
       if(order.action==='release-version'){
         ctx.view.nextVersions?.delete(releaseKey(state))
         publishRecords(ctx,releaseKey({...state,version:order.args.version}),'saved')
@@ -294,6 +298,8 @@ function Repository({s,ctx,ask,refs,parent}) {
       hint('提交只记录已选文件。推送会上传该分支全部待推历史，执行前会再次确认。'),
       row(button('提交',()=>commit(false),!files.length||!message.trim()||message.length>4000||!s.branch,true),
         s.remote&&button('提交并推送',()=>commit(true),!files.length||!message.trim()||message.length>4000||!s.branch)))),
+    h(HistoryCompare,{ctx,s}),
+    s.head&&h(HistoryRestore,{ctx,s,ask}),
     box('最近提交',s.recent.length?table(['说明','提交','时间','位置'],s.recent.map(c=>[c.subject,c.oid.slice(0,8),when(c.at),remoteState(c.oid,s.branch,refs)])):hint('尚无提交。')),
     !s.parentRoot&&box('版本（标签）',row(input('标签名',tag,setTag,'v0.1.0',100),
       button('给当前提交打标签',()=>ask({title:'创建本地标签',action:'git-tag',args:{tag},detail:tag+' → '+s.head}),!tag||!s.head||!!s.files.length||!s.branch||s.tagBlocked)),
@@ -441,4 +447,76 @@ function Records({s,ctx,ask}) {
       input('对应标签',e.tag,tag=>patch({tag}),'',100),input('发布位置',e.location,location=>patch({location}))),
       table(['版本','状态','对应标签','兼容目标','迁移时间','发布位置'],[e,...s.entries.filter(x=>x!==saved)].map(x=>[x.version,x.status,x.tag,target(x),when(x===e?migration?.at:x.migratedAt),x.location])),
       hint('手动登记发布位置。保存不会打包、打标签、上传或发布。')))
+}
+
+function HistoryRestore({ctx,s,ask}){
+ const [oid,change]=useState(s.recent[0]?.oid||s.head),[files,list]=useState(null),[file,selectFile]=useState('')
+ const [preview,show]=useState(null),[busy,lock]=useState(false),[error,fail]=useState('')
+ function choose(value){change(value.trim().toLowerCase());show(null);list(null);selectFile('');fail('')}
+ async function read(path){
+  lock(true);fail('');show(null)
+  if(!path){selectFile('');list(null)}
+  try{
+   const result=await ctx.api('studio-git-restore',{projectRoot:ctx.state.root,parentRoot:s.parentRoot,revision:s.revision,oid,...(path?{file:path}:{})})
+   if(path)show(result)
+   else {list(result.files);selectFile(result.files[0]||'')}
+  }catch(e){fail(e.message||'读取历史失败，请刷新。')}
+  finally{lock(false)}
+ }
+ const choices=s.recent.map(c=>[c.oid,c.oid.slice(0,8)+' · '+c.subject.slice(0,64)])
+ const complete=oid.length===s.head.length&&/^[a-f0-9]+$/.test(oid)
+ const confirm=()=>ask({title:'确认恢复单个文件',action:'git-restore',args:{file,oid,stamp:preview.stamp},
+   detail:file+'\n来源提交 '+oid+'\n会替换此文件的当前内容并保留上次保存前的备份。Git 暂存区和提交历史保持原样。'})
+ return box('从本地提交恢复源码',
+  hint('选择当前分支的提交，或粘贴完整提交编号。仅恢复同路径、已跟踪的手写 Scripts C# 文件，单个文件上限 512 KiB。'),
+  row(pick('最近提交',choices.some(([id])=>id===oid)?oid:'',[['','输入其他提交编号'],...choices],choose,busy),
+   input('完整提交编号',oid,choose,'当前分支上的提交',s.head.length,busy),button('读取文件列表',()=>read(),busy||!complete||!s.branch)),
+  !s.branch&&hint('请先切换到一个本地分支。'),
+  files&&(files.length?row(pick('历史文件',file,files.map(x=>[x,x]),v=>{selectFile(v);show(null);fail('')},busy),
+   button('与当前文件比较',()=>read(file),busy||!file)):hint('此提交没有可选的 Scripts 源码。')),
+  busy&&hint('正在读取本地仓库…'),error&&h('p',{role:'alert'},error),
+  preview&&h('div',null,h('strong',null,file),preview.normalized&&hint(' 已沿用当前文件的 BOM 和换行格式。'),
+   h(HistoryDiff,{pair:preview,from:'当前文件',to:'恢复后'}),
+   preview.before===preview.after?hint('内容一致，无需恢复。'):row(button('恢复此版本…',confirm,busy,true),
+     hint('确认前不会写入。恢复后可在代码结构的文件操作中撤销。'))))
+}
+function HistoryCompare({ctx,s}){
+ const [from,start]=useState(s.recent[1]?.oid),[to,end]=useState(s.recent[0]?.oid)
+ const [comparison,show]=useState(null),[pair,open]=useState(null),[error,fail]=useState(''),[busy,lock]=useState(false)
+ if(s.recent.length<2)return hint('至少需要两次涉及当前工程的本地提交才能比较。')
+ const choices=s.recent.map(c=>[c.oid,c.oid.slice(0,8)+' · '+c.subject.slice(0,64)])
+ function choose(set,value){set(value);show(null);open(null);fail('')}
+ async function read(file){
+  lock(true);fail('');open(null)
+  if(!file)show(null)
+  try{
+   const result=await ctx.api('studio-git-compare',{projectRoot:ctx.state.root,parentRoot:s.parentRoot,revision:s.revision,from,to,...(file?{file}:{})})
+   if(file)open(result);else show(result)
+  }catch(e){fail(e.message||'读取历史失败，请刷新或在 Git 客户端核对。')}
+  finally{lock(false)}
+ }
+ return box('比较两次提交',
+  hint('仅比较当前工程最近八次提交中的文本文件。只读，不影响工作树或暂存区。'),
+  row(pick('基准',from,choices,v=>choose(start,v),busy),pick('目标',to,choices,v=>choose(end,v),busy),button(busy?'读取中…':'只读比较',()=>read(),busy||from===to)),
+  error&&h('div',{role:'alert'},error),
+  comparison&&h('div',null,hint(comparison.files.length+' 个可查看文件 · 跳过 '+comparison.skipped+' 项受限路径或非文本类型'),
+   h('div',{style:{maxHeight:'180px',overflow:'auto'}},...comparison.files.map(f=>h('div',{key:f.path},button(({A:'新增',D:'删除',M:'修改'})[f.status]+' · '+f.path,()=>read(f.path),busy))))),
+  pair&&h('div',null,h('strong',null,pair.path),hint('高亮首尾差异之间的区间。常见凭据模式已遮蔽。'),
+   h(HistoryDiff,{pair,from:from.slice(0,8),to:to.slice(0,8)})))
+}
+function HistoryDiff({pair,from,to}){
+ const left=pair.before?.split('\n')||[],right=pair.after?.split('\n')||[]
+ let lead=0,tail=0
+ while(lead<Math.min(left.length,right.length)&&left[lead]===right[lead])lead++
+ while(tail<Math.min(left.length,right.length)-lead&&left.at(-tail-1)===right.at(-tail-1))tail++
+ function pane(name,source,lines,mode){
+  return h('div',{style:{minWidth:0}},h('strong',null,name+(mode?' · '+mode:'')),
+   h('pre',{style:{overflow:'auto',maxHeight:'36vh',whiteSpace:'pre',userSelect:'text'}},
+    source==null?'此版本不存在':source===''?'空文件':[
+     lines.slice(0,lead).join('\n')+(lead?'\n':''),
+     h('mark',{key:'delta',style:{background:'#e9ac4238',color:'inherit'}},lines.slice(lead,lines.length-tail).join('\n')),
+     (tail?'\n':'')+lines.slice(lines.length-tail).join('\n')]))
+ }
+ return h('div',{style:{display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:12}},
+    pane(from,pair.before,left,pair.oldMode),pane(to,pair.after,right,pair.newMode))
 }

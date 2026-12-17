@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename, lstat, rm } from 'node:fs/promises'
+import { open, mkdir, readFile, writeFile, rename, lstat, rm } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 
@@ -29,14 +29,28 @@ export function createLocalData(dataRoot, guardData) {
     if (!Array.isArray(entries) || entries.some(x => typeof x?.root !== 'string' || !x.root)) throw Error('Invalid recent projects')
     return entries
   }
-  async function update(root, entry) {
-    const items = (await list()).filter(x => key(x.root) !== key(root))
+  async function update(root, entry, previous, active) {
+    const items = (await list()).filter(x => key(x.root) !== key(root) && (!previous || key(x.root) !== key(previous)))
     if (entry) items.unshift(entry)
     const recent = items.slice(0,5)
+    // Create-only must not evict the identity used to restore the current project.
+    if (active && items.length>5) {
+      const current=items.find(x=>key(x.root)===key(active))
+      if (current && !recent.includes(current)) recent[4]=current
+    }
     await save(recentFile,recent)
     return recent
   }
   return {
+    sourceDraft:{get:(root,id)=>read(recordFile(root,'source-drafts',id),null),save:(root,id,value)=>save(recordFile(root,'source-drafts',id),value)},
+    personalTemplates:{async exclusive(fn){
+      const file=path.join(dataRoot,'codex/layout-templates.lock')
+      await guardData(file)
+      await mkdir(path.dirname(file),{recursive:true})
+      const handle=await open(file,'wx').catch(e=>{if(e.code==='EEXIST')throw Error('个人模板正在被修改，请刷新后重试。');throw e})
+      try{return await fn()}finally{await handle.close();await rm(file,{force:true})}
+    },get:()=>read(path.join(dataRoot,'codex/layout-templates.json'),[]),save:value=>save(path.join(dataRoot,'codex/layout-templates.json'),value)},
+    projectOps:{get:(root,id)=>read(recordFile(root,'project-ops',id),null),save:(root,id,value)=>save(recordFile(root,'project-ops',id),value)},
     testIssues:{
       get:(root,modId)=>read(recordFile(root,'test-issues',modId),null),
       save:(root,value)=>save(recordFile(root,'test-issues',value.modId),value)
@@ -83,7 +97,7 @@ export function createLocalData(dataRoot, guardData) {
     },
     ui: {get:root=>read(recordFile(root,'ui'),null),save:(root,value)=>save(recordFile(root,'ui'),value)},
     pending: {get:root=>read(recordFile(root,'pending'),null),save:(root,value)=>save(recordFile(root,'pending'),value)},
-    recent: { list, add: (root,name) => update(root,{root,name,openedAt:new Date().toISOString()}), forget: root => update(root) },
+    recent: { list, add: (root,name,identity={},previous,active) => update(root,{root,name,...identity,openedAt:new Date().toISOString()},previous,active), forget: root => update(root) },
     compile: { get: root => read(recordFile(root,'compile'),null), save: (root,value) => save(recordFile(root,'compile'),value) },
   }
 }

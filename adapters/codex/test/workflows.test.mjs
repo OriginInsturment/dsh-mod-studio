@@ -6,6 +6,63 @@ import { createHost } from '../src/host.mjs'
 
 import { workflowFixture } from './fixtures.mjs'
 
+async function createFixture() {
+  const f = await workflowFixture()
+  const gameInstall = path.join(f.home, 'Game')
+  const gameData = path.join(gameInstall, 'data_sts2_windows_x86_64')
+  await mkdir(gameData, { recursive: true })
+  await writeFile(path.join(gameData, 'sts2.dll'), '')
+  const parentDir = path.join(f.home, 'ExternalMods')
+  await mkdir(parentDir)
+  return { ...f, input: { parentDir, modId: 'OutsideMod', folderName: '外部工程', library: 'none', gameInstall } }
+}
+
+for (const api of ['panel','agent']) test(api + ': external create, scan, reload and create without switching', async () => {
+  const { host, input, config, load } = await createFixture()
+  const create = async args => api === 'panel'
+    ? (await host.dispatch('create-project', args)).body
+    : (await host.agent({ action: 'create', ...args })).data
+  const root = path.join(input.parentDir, input.folderName)
+  if (api === 'panel') await mkdir(root)
+  const created = await create({ ...input })
+  assert.equal(created.opened, true, JSON.stringify(created.error))
+  assert.equal(created.root, root)
+  assert.equal((await host.dispatch('scan', { projectRoot: root })).body.ok, true)
+  const only = await create({ ...input, modId:'SecondMod', folderName:'  ', openAfterCreate:false })
+  assert.equal(only.opened, false)
+  assert.equal(only.root, path.join(input.parentDir, 'SecondMod'))
+  for (const instance of [host, await createHost(config, load)]) {
+    const current = (await instance.dispatch('state')).body
+    assert.equal(current.root, root)
+    assert.equal(current.project.modId, input.modId)
+    assert.ok((await instance.dispatch('recent-list')).body.recent.some(r=>r.root===root && r.available))
+  }
+  await assert.rejects(host.dispatch('read-doc', {projectRoot:root,path:'../SecondMod/README.md'}), /workspace|selected project/i)
+})
+
+test('external creation keeps reserved paths, links and occupied targets untouched', async () => {
+  const { input, config, load, workspace, home } = await createFixture()
+  const excluded = path.join(input.parentDir,'Blocked')
+  const guarded = await createHost({ ...config, excludedRoots:[excluded] }, load)
+  const create = overrides => guarded.dispatch('create-project', {...input, ...overrides})
+  await assert.rejects(create({ parentDir: 'relative' }), /absolute/)
+  await assert.rejects(create({ parentDir:workspace, folderName:'data' }), /数据/)
+  await assert.rejects(create({ parentDir:config.data }), /studio data/)
+  await assert.rejects(create({ folderName:'Blocked' }), /excluded/)
+  await assert.rejects(create({ modId:'Blocked', folderName:'  ' }), /excluded/)
+  await assert.rejects(create({ folderName:'../Sibling' }), /单层/)
+  const occupied = path.join(input.parentDir, 'Busy')
+  await mkdir(occupied)
+  const file = path.join(occupied, 'keep.txt')
+  await writeFile(file,'unchanged')
+  await assert.rejects(create({ folderName:'Busy' }), /非空/)
+  assert.equal(await readFile(file,'utf8'),'unchanged')
+  const sibling = path.join(home, 'Sibling')
+  await mkdir(sibling)
+  await symlink(sibling, path.join(input.parentDir,'Linked'), 'junction')
+  await assert.rejects(create({ folderName:'Linked' }), /链接/)
+})
+
 for (const library of ['base', 'ritsu']) test(library + ': external project → draft → preview → explicit sync → restore and conflict', async () => {
   const { host, project, config, load } = await workflowFixture(library, true)
   const design = '## 卡牌\n### CodexStrike\n- 类名：CodexStrike\n- 类型：攻击\n- 费用：1\n- 目标：任意敌人\n- 效果：造成 9 点伤害。\n'
@@ -129,4 +186,50 @@ test('settings require the rendered project identity and cannot alter a switched
   const stale = await host.dispatch('project-settings', { projectRoot: project, library: 'base' })
   assert.equal(stale.status, 409)
   assert.equal((await host.agent({ action: 'status' })).data.project.library, 'ritsu')
+})
+
+test('relocate offline external project checks identity and replaces only the matching recent record',async()=>{
+  const {host,project,home,config,load}=await workflowFixture('base',true)
+  const {rename}=await import('node:fs/promises')
+  const root=path.join(home,'Moved')
+  await rename(project,root)
+  const reopened=await createHost(config,load)
+  const recent=async()=>(await reopened.dispatch('recent-list')).body.recent
+  assert.equal((await recent())[0].available,false)
+  const move=()=>reopened.dispatch('set-project',{root,relocateFrom:project})
+  const manifest=path.join(root,'ExampleMod.json')
+  const bytes=await readFile(manifest)
+  await writeFile(manifest,'{"id":"OtherMod","name":"Other"}')
+  await assert.rejects(move(),/Mod ID/)
+  assert.equal((await recent())[0].root,project)
+  await writeFile(manifest,bytes)
+  await writeFile(path.join(root,'Second.csproj'),'<Project/>')
+  await assert.rejects(move(),/多个候选/)
+  await rename(path.join(root,'Second.csproj'),path.join(home,'Second.csproj'))
+  assert.equal((await move()).body.root,root)
+  assert.deepEqual((await recent()).map(x=>x.root),[root])
+  assert.equal((await (await createHost(config,load)).dispatch('state')).body.root,root)
+})
+
+test('external project replacement at a remembered path does not silently take over on restart',async()=>{
+  const {project,config,load}=await workflowFixture('base',true)
+  await writeFile(path.join(project,'ExampleMod.json'),'{"id":"Replaced","name":"Other"}')
+  const host=await createHost(config,load)
+  assert.equal((await host.dispatch('state')).body.root,null)
+  const [old]=(await host.dispatch('recent-list')).body.recent
+  assert.equal(old.available,false)
+  assert.equal(old.modId,'ExampleMod')
+  await assert.rejects(host.dispatch('set-project',{root:project}),/Mod ID/)
+  await assert.rejects(host.agent({action:'open',project}),/Mod ID/)
+})
+
+test('create-only projects cannot evict the active identity',async()=>{
+  const {host,input,project}=await createFixture()
+  for(let i=0;i<6;i++){
+    const result=await host.dispatch('create-project',{...input,modId:'Extra'+i,folderName:'Extra'+i,openAfterCreate:false})
+    assert.equal(result.body.opened,false)
+  }
+  const recent=(await host.dispatch('recent-list')).body.recent
+  assert.equal(recent.length,5)
+  assert.ok(recent.some(x=>x.root===project&&x.modId==='ExampleMod'))
 })

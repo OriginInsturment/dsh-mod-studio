@@ -1,0 +1,39 @@
+.portrait-studio{display:grid;flex:none;grid-template-columns:minmax(0,1fr) minmax(264px,31%);gap:20px;color:var(--tx);font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.portrait-studio :is(.ps-left,.ps-controls){display:flex;flex-direction:column;min-width:0;gap:12px}
+.portrait-studio :is(.ps-bar,.ps-actions){display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.portrait-studio .ps-bar strong{margin-right:auto}
+#studio .portrait-studio .btn{display:inline-flex;align-items:center;justify-content:center;min-height:33px;padding:5px 10px;cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:7px;color:var(--tx);font-size:13px;line-height:1.4}
+#studio .portrait-studio .btn:is(:hover,[aria-pressed=true]){border-color:var(--ac);background:color-mix(in srgb,var(--ac) 15%,var(--panel))}
+#studio .portrait-studio .btn.ac{color:#fff;background:#6153c7;border-color:#8276e7}
+#studio .portrait-studio .btn:disabled{opacity:.55;cursor:default}
+#studio .portrait-studio :is(select,input,button,.ps-frame):focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.portrait-studio .ps-stage{position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:12px;isolation:isolate;min-height:clamp(320px,49vh,490px);flex:1;container-type:size}
+.portrait-studio .ps-stage.ps-scene{background:radial-gradient(ellipse at 74% 46%,color-mix(in srgb,var(--ps-tint) 54%,#25233a),transparent 54%),linear-gradient(125deg,#101524,#181a2d 56%,#343149);color:#fff}
+.portrait-studio .ps-stage.ps-dark{background:#11151f}
+.portrait-studio .ps-stage.ps-light{background:#f8f7f0}
+.portrait-studio .ps-stage.ps-alpha{background:repeating-conic-gradient(#b3b7c3 0 25%,#edf0f7 0 50%) 0 0 / 24px 24px}
+.portrait-studio .ps-stage.ps-scene::before{content:'';position:absolute;width:58%;aspect-ratio:1;right:-1%;top:50%;transform:translateY(-50%);border-radius:50%;border:1px solid #ffffff20;box-shadow:0 0 0 16px #ffffff06,0 0 0 36px #ffffff04}
+.portrait-studio .ps-bio{position:relative;min-width:0;width:40%;padding:0 3% 0 5%;display:flex;flex-direction:column;gap:12px}
+#studio .portrait-studio .ps-bio small{letter-spacing:.18em;color:#c6c8df;font-size:12px}
+.portrait-studio .ps-bio small::before{content:'';display:inline-block;width:8px;height:8px;margin-right:10px;transform:rotate(45deg);background:color-mix(in srgb,var(--ps-tint) 48%,#fff)}
+.portrait-studio .ps-bio strong{font-size:clamp(20px,5cqw,34px);line-height:1.22;letter-spacing:.04em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.portrait-studio .ps-stats{display:flex;flex-wrap:wrap;column-gap:13px;row-gap:4px;font-size:12px;color:#e1e1ef;font-variant-numeric:tabular-nums}
+.portrait-studio .ps-stats b{font-size:15px;color:#ffb5b0}
+.portrait-studio .ps-stats span+span b{color:#ffda94}
+.portrait-studio .ps-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;color:#cdd2e3;font-size:13px;line-height:1.8;white-space:pre-line}
+.portrait-studio .ps-frame{width:min(56cqw,74cqh);aspect-ratio:4/5;flex:none;position:relative;overflow:hidden;cursor:grab;touch-action:none;user-select:none;outline:1px dashed #8c91a980}
+.portrait-studio .ps-frame:active{cursor:grabbing}
+#studio .portrait-studio .ps-frame img{display:block;position:absolute;inset:0;object-fit:contain;max-width:none;max-height:none;width:100%;height:100%;padding:0;margin:0;border:none;border-radius:0;pointer-events:none;background:none}
+.portrait-studio .ps-controls{border-left:1px solid var(--line);padding-left:18px}
+#studio .portrait-studio :is(select,input[type=text]){display:block;width:100%;min-width:0;max-width:100%;margin-top:6px;border:1px solid var(--line);background:var(--panel);border-radius:7px;color:var(--tx);font:inherit;padding:7px}
+.portrait-studio .ps-slider{display:grid;grid-template-columns:32px minmax(0,1fr) 44px;gap:8px;align-items:center;font-size:13px}
+#studio .portrait-studio .ps-slider input{width:100%;min-width:0;height:24px;accent-color:var(--ac);padding:0;margin:0;cursor:pointer}
+.portrait-studio .ps-slider span{text-align:right;font-variant-numeric:tabular-nums}
+.portrait-studio .ps-export{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:6px}
+.portrait-studio .ps-note{color:var(--mu);font-size:13px}
+.portrait-studio [role=alert]{color:var(--bad)}
+.portrait-studio .ps-actions{justify-content:flex-end;margin-top:auto}
+@media(max-width:810px){
+ .portrait-studio{grid-template-columns:minmax(0,1fr)}
+ .portrait-studio .ps-controls{border:0;padding-left:0}
+}

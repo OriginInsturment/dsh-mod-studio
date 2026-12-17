@@ -1,0 +1,11 @@
+@scope ([data-proto=code]) {
+ .dd-code.source-wide{grid-template-columns:minmax(0,1fr)!important}
+ .dd-code.source-wide>.mechanisms,.dd-code.source-wide>.files{display:none!important}
+ .dd-code.source-wide>.reader{grid-column:1!important;display:flex!important}
+ .dd-code .files .studio-outline .btn{white-space:normal;overflow-wrap:anywhere;text-align:left;display:block;width:100%;font-size:12px}
+ .dd-code .files .studio-outline{padding-left:8px}
+ .dd-code .reader pre .studio-selected-line{background:color-mix(in srgb,var(--ac) 22%,transparent);box-shadow:inset 3px 0 var(--ac)}
+ .dd-code .reader pre.wrap-lines,.dd-code .reader pre.wrap-lines>span{white-space:pre-wrap!important;overflow-wrap:anywhere}
+ .dd-code .reader input[type=search]{max-width:170px}
+}
+.ms2-root .source-edits textarea,.ms2-root .source-edits pre{width:100%;max-height:45vh;overflow:auto;white-space:pre;font:13px/1.6 Consolas,monospace}

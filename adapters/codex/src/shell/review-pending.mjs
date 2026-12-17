@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react'
+import {Fragment,useEffect,useRef,useState} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {btn,input,select} from './content-ui.mjs'
 import {labels} from './content-catalog.mjs'
@@ -139,7 +139,8 @@ function source(ctx,entry){
   return title+(line?' · 第 '+line+' 行':'')
 }
 
-export function PendingList({ctx,kind,entries,query,update,reload}){
+export function PendingList({ctx,kind,entries,query,update,reload,compact=false}){
+  const [expanded,expand]=useState(()=>!compact||!!ctx.focus?.pendingId||!!ctx.view?.pendingEdits?.size)
   const [id,choose]=useState(ctx.focus?.pendingId),[search,filter]=useState('')
   const [notice,notify]=useState('')
   const [saving,setSaving]=useState(0)
@@ -183,8 +184,13 @@ export function PendingList({ctx,kind,entries,query,update,reload}){
     update(result.entry)
     notify('已保存进度，仍为待补全。')
   }
-  return h('section',{className:'ct-reviewPending',ref:list,'aria-label':'待补全'},
-    h('div',{className:'ct-pendingBar'},h('strong',null,'待补全 · '+visible.length+(q?' / '+rows.length:'')),
+  const count=visible.length+(q?' / '+rows.length:'')
+  return h(Fragment,null,
+    compact&&btn(h(Fragment,null,'待补全 ',count,edits.size>0&&' · 未保存 '+edits.size,
+      h('svg',{'aria-hidden':true,width:14,height:14,viewBox:'0 0 16 16'},h('path',{d:expanded?'M3 10l5-5 5 5':'M3 6l5 5 5-5',fill:'none',stroke:'currentColor',strokeWidth:1.6}))),
+      ()=>expand(!expanded),'tiny ct-pendingToggle',{'aria-expanded':expanded,'aria-controls':'ct-pending-body',disabled:!!saving}),
+    h('section',{className:'ct-reviewPending',ref:list,'aria-label':'待补全',id:compact?'ct-pending-body':undefined,hidden:!expanded},
+    h('div',{className:'ct-pendingBar'},h('strong',null,'待补全 · '+count),
       query==null&&input(search,filter,{type:'search','aria-label':'搜索待补全角色',placeholder:'搜索待补全角色'}),
       h('small',{role:'status'},notice||'不计入正式预设')),
     candidates.length>0&&h('div',{className:'ct-pendingBar'},
@@ -206,10 +212,10 @@ export function PendingList({ctx,kind,entries,query,update,reload}){
     selected&&h(PendingForm,{key:selected.id,ctx,entry:selected,working:edits.get(selected.id),
       suggestion:!saving&&suggestions.get(selected.id),accept:()=>fill([selected]),
       onSaving:active=>setSaving(n=>n+(active?1:-1)),
-      onChange:working=>{cache(selected.id,working);notify('')},onSave:saved,onReload:reload}))
+      onChange:working=>{cache(selected.id,working);notify('')},onSave:saved,onReload:reload})))
 }
 
-export function PendingEntries({ctx,kind,query}){
+export function PendingEntries({ctx,kind,query,compact}){
   const root=ctx.state.root
   const [entries,set]=useState(null),[error,report]=useState(''),[attempt,retry]=useState(0)
   useEffect(()=>{
@@ -226,5 +232,5 @@ export function PendingEntries({ctx,kind,query}){
   const reload=()=>retry(n=>n+1)
   if(error)return h('div',{role:'alert',className:'ct-reviewPending'},error,btn('重新读取',reload,'tiny'))
   if(!entries)return ctx.focus?.pendingId?h('p',{role:'status'},'正在读取待补全记录…'):null
-  return h(PendingList,{ctx,kind,entries,query,reload,update:entry=>set(list=>list.map(e=>e.id===entry.id?entry:e))})
+  return h(PendingList,{ctx,kind,entries,query,compact,reload,update:entry=>set(list=>list.map(e=>e.id===entry.id?entry:e))})
 }

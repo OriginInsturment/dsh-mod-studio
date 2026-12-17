@@ -18,10 +18,10 @@ async function latest10(folder){
   if((await realpath(absolute)).toLowerCase()!==absolute.toLowerCase())throw Error('不支持重定向 SDK')
   return absolute
 }
-function execute(args,cwd,input=''){
+function execute(args,cwd,input='',maxBuffer=2**20){
   return new Promise((resolve,reject)=>{
     const child=execFile(path.join(dotnet,'dotnet.exe'),args,{
-      cwd,timeout:15000,windowsHide:true,encoding:'utf8',maxBuffer:2**20,
+      cwd,timeout:15000,windowsHide:true,encoding:'utf8',maxBuffer,
       env:{SystemRoot:process.env.SystemRoot,TEMP:cwd,TMP:cwd,DOTNET_CLI_TELEMETRY_OPTOUT:'1',DOTNET_EnableDiagnostics:'0'}
     },(error,stdout,stderr)=>error?reject(new Error(stdout+stderr)):resolve(stdout))
     child.stdin.on('error',reject)
@@ -32,7 +32,7 @@ let tool
 async function compile(){
   const sdk=path.join(await latest10('sdk'),'Roslyn','bincore')
   const runtime=await latest10('shared/Microsoft.NETCore.App')
-  const refs=['Private.CoreLib','Runtime','Linq','Console','Collections','Collections.Immutable','Text.Json'].map(x=>path.join(runtime,'System.'+x+'.dll'))
+  const refs=['Private.CoreLib','Runtime','Linq','Console','Collections','Collections.Immutable','Text.Json','IO.FileSystem','Runtime.Extensions','Memory'].map(x=>path.join(runtime,'System.'+x+'.dll'))
   const cwd=await mkdtemp(path.join(await realpath(tmpdir()),'studio-roslyn-'))
   const unit='Fields.cs',dll='Fields.dll'
   const dispose=()=>{
@@ -54,7 +54,8 @@ export async function parseClass(text,ref,bases=[]){
   try{
     const {cwd,dll,sdk}=await (tool??=compile())
     const output=await execute(['exec','--runtimeconfig',path.join(sdk,'csc.runtimeconfig.json'),path.join(cwd,dll)],cwd,
-      JSON.stringify({source:text,kind:ref.kind,name:ref.className,ns:ref.namespace??null,key:ref.varKey??ref.key??null,bases}))
+      JSON.stringify({source:text,kind:ref.kind,name:ref.className,ns:ref.namespace??null,key:ref.varKey??ref.key??null,bases}),
+      ['structureBatch','relocate'].includes(ref.kind)?16*2**20:undefined)
     return JSON.parse(output)
   }catch{
     return {error:'无法使用可信 .NET 10 Roslyn 解析器，原文件只读。'}
@@ -245,7 +246,79 @@ class Program {
     }
     return results.Count==1?results.First():"unknown";
   }
+  static IEnumerable<object> Outline(BaseTypeDeclarationSyntax type){
+    foreach(var m in type.ChildNodes().OfType<MemberDeclarationSyntax>()){
+      var span=m.GetLocation().GetLineSpan();
+      object Item(string name,string kind,string signature=null)=>new {
+        name,kind,signature=signature??name,line=span.StartLinePosition.Line+1,endLine=span.EndLinePosition.Line+1
+      };
+      switch(m){
+        case MethodDeclarationSyntax x:
+          yield return Item(x.Identifier.ValueText,"方法",x.ExplicitInterfaceSpecifier?.ToString()+x.Identifier.Text+x.TypeParameterList+x.ParameterList);break;
+        case ConstructorDeclarationSyntax x: yield return Item(x.Identifier.ValueText,"构造",x.Identifier.Text+x.ParameterList);break;
+        case DestructorDeclarationSyntax x: yield return Item("~"+x.Identifier.Text,"析构");break;
+        case PropertyDeclarationSyntax x: yield return Item(x.Identifier.ValueText,"属性");break;
+        case IndexerDeclarationSyntax x: yield return Item("this","索引","this"+x.ParameterList);break;
+        case EventDeclarationSyntax x: yield return Item(x.Identifier.ValueText,"事件");break;
+        case EnumMemberDeclarationSyntax x: yield return Item(x.Identifier.ValueText,"枚举");break;
+        case BaseFieldDeclarationSyntax x:
+          foreach(var v in x.Declaration.Variables)yield return Item(v.Identifier.ValueText,x is EventFieldDeclarationSyntax?"事件":"字段");
+          break;
+        case OperatorDeclarationSyntax x: yield return Item("operator "+x.OperatorToken.Text,"运算符","operator "+x.OperatorToken.Text+x.ParameterList);break;
+        case ConversionOperatorDeclarationSyntax x: yield return Item(x.Type.ToString(),"转换",x.Type.ToString()+x.ParameterList);break;
+      }
+    }
+  }
+  // No project targets, packages, analyzers or generated binaries are executed.
+  static object Relocate(Input input) {
+    var trees=input.bases.Select(s=>CSharpSyntaxTree.ParseText(s)).ToArray();
+    var options=new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+    var refs=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(System.IO.Path.PathSeparator)
+      .Where(p=>!p.Contains("CodeAnalysis")&&!p.EndsWith("Fields.dll")).Select(p=>MetadataReference.CreateFromFile(p)).ToArray();
+    // A path-only change has identical C# compilation inputs. Do not require
+    // the project SDK to resolve Godot references for a byte-identical move.
+    if(input.name==input.ns)return new {result=input.bases};
+    var previous=CSharpCompilation.Create("Check",trees,refs,options);
+    string[] Errors(CSharpCompilation c)=>c.GetDiagnostics().Where(d=>d.Severity==DiagnosticSeverity.Error)
+      .Take(5).Select(d=>d.Id+" "+d.GetMessage()).ToArray();
+    var errors=Errors(previous);
+    if(input.kind=="objectOutput")return new {errors};
+    if(errors.Length>0)return new {error="原始源码未通过隔离编译 · "+string.Join(" / ",errors)};
+    var result=new List<string>();
+    foreach(var tree in trees){
+      var root=tree.GetRoot();
+      var nodes=root.DescendantNodes();
+      if(root.DescendantTrivia().Any(t=>t.IsDirective))return new {error="含编译指令，需按工程配置人工复核。"};
+
+      var model=previous.GetSemanticModel(tree);
+      var changes=new List<Microsoft.CodeAnalysis.Text.TextChange>();
+      foreach(var node in nodes.OfType<BaseNamespaceDeclarationSyntax>()){
+        if(Ns(node)+"."+node.Name.ToString()=="."+input.name){
+          if(node.Members.Count==0 || node.Members.Any(m=>m is not BaseTypeDeclarationSyntax t || t.Identifier.ValueText!=input.key))
+            return new {error="原命名空间包含其他类型，需先拆分或手动调整引用。"};
+          changes.Add(new(node.Name.Span,input.ns));
+        }else if(Ns(node).StartsWith(input.name+".")||node.Name.ToString().StartsWith(input.name+"."))
+          return new {error="存在嵌套命名空间，需人工核对。"};
+      }
+      foreach(var n in nodes.Where(n=>n is NameSyntax || n is MemberAccessExpressionSyntax)){
+        if(n.Parent is AliasQualifiedNameSyntax || n.Parent is QualifiedNameSyntax q && q.Right==n || n.Parent is MemberAccessExpressionSyntax m && m.Name==n)continue;
+        if(n.Ancestors().Any(a=>a is BaseNamespaceDeclarationSyntax d && d.Name.Span.Contains(n.Span)))continue;
+        if(model.GetSymbolInfo(n).Symbol is INamespaceSymbol symbol && symbol.ToDisplayString()==input.name){
+          if(n.ToString()!=input.name && n.ToString()!="global::"+input.name)
+            return new {error="发现相对命名空间或别名引用，请人工核对。"};
+          changes.Add(new(n.Span,n.ToString().Replace(input.name,input.ns)));
+        }
+      }
+      if(nodes.OfType<LiteralExpressionSyntax>().Any(n=>n.Token.ValueText.Contains(input.name+"."+input.key)))
+        return new {error="字符串可能通过反射引用类型，请先人工核对。"};
+      result.Add(tree.GetText().WithChanges(changes).ToString());
+    }
+    errors=Errors(CSharpCompilation.Create("Check",result.Select(s=>CSharpSyntaxTree.ParseText(s)),refs,options));
+    if(errors.Length>0)return new {error="变更后未通过隔离编译 · "+string.Join(" / ",errors)};
+    return new {result};
+  }
   static object Inspect(Input input) {
+    if(input.kind=="relocate"||input.kind=="objectOutput")return Relocate(input);
     if(input.kind=="behaviorBatch"){
       var names=input.key.Split(',').ToHashSet();
       return Enumerable.Range(0,input.bases.Length/2).Select(i=>{
@@ -259,7 +332,7 @@ class Program {
         var declarations=syntax.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>()
           .Select(n=>new {className=n.Identifier.ValueText,@namespace=Ns(n),
             line=n.Identifier.GetLocation().GetLineSpan().StartLinePosition.Line+1,
-            partial=n.Modifiers.Any(K.PartialKeyword),kind=n.Kind().ToString()}).ToArray();
+            members=Outline(n).ToArray(),partial=n.Modifiers.Any(K.PartialKeyword),kind=n.Kind().ToString()}).ToArray();
         return new {declarations,parseFailed=syntax.GetDiagnostics().Any(d=>d.Severity==DiagnosticSeverity.Error)};
       }).ToArray();
     }

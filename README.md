@@ -2,27 +2,34 @@
 
 在 DeepSeek Harness（DSH）或 Codex 里制作《杀戮尖塔 2》Mod：打开 Godot 4.5.1 Mono 工程，用可视化预设编辑卡牌、遗物、能力、药水、事件、附魔与角色，把设计文档解析成可复核的内容，**预览后才写入** C# 与本地化文件。
 
-**[下载创作台 1.2.1](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.2.1)** · [仓库内安装包](docs/installers/1.2.1/) · [双端更新记录](CHANGELOG-DUAL.md)
+**[下载创作台 1.3.0](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.3.0)** · [仓库内安装包](docs/installers/1.3.0/) · [双端更新记录](CHANGELOG-DUAL.md)
 
 选择与宿主对应的一份安装包。升级前请保存表单，并备份工程和草稿。GitHub 自动生成的 Source code 压缩包用于查阅源码。
 
 | 宿主 | 安装包 | 说明 |
 | --- | --- | --- |
-| DeepSeek Harness（DSH） | [dsh-mod-studio-1.2.1.tgz](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/v1.2.1/dsh-mod-studio-1.2.1.tgz) | [原生版使用说明](adapters/dsh-native/docs/DETAIL.md) |
-| Codex Desktop | [dsh-mod-studio-codex-1.2.1.zip](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/v1.2.1/dsh-mod-studio-codex-1.2.1.zip) | [配置与安装](adapters/codex/release/README-zh.md) |
+| DeepSeek Harness（DSH） | [dsh-mod-studio-1.3.0.tgz](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/v1.3.0/dsh-mod-studio-1.3.0.tgz) | [原生版使用说明](adapters/dsh-native/docs/DETAIL.md) |
+| Codex Desktop | [dsh-mod-studio-codex-1.3.0.zip](https://github.com/OriginInsturment/dsh-mod-studio/releases/download/v1.3.0/dsh-mod-studio-codex-1.3.0.zip) | [配置与安装](adapters/codex/release/README-zh.md) |
 
 ## 可选的 AI Bridge
 
-只用单端创作台时无需安装桥接。双端协作请在同一条 [1.2.1 发布页](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.2.1) 下载以下三个附件。使用普通版 DSH、Node.js 22.19 或更高版本和已配置的本机 Codex CLI。
+只用单端创作台时无需安装桥接。双端协作请在同一条 [1.3.0 发布页](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.3.0) 下载以下三个附件。使用普通版 DSH、Node.js 22.19 或更高版本和已配置的本机 Codex CLI。
 
-1. ai-bridge-service-0.2.0.zip 解压到固定目录，启动 start.cmd。升级旧版请先处理未完成任务，停用旧 DSH 桥接服务。
-2. Codex 加载 codex-ai-bridge-0.2.0.zip 中的市场，普通 DSH 安装 dsh-ai-bridge-0.2.0.tgz。
+1. ai-bridge-service-0.2.1.zip 解压到固定目录，启动 start.cmd。升级旧版请先处理未完成任务，停用旧 DSH 桥接服务。
+2. Codex 加载 codex-ai-bridge-0.2.1.zip 中的市场，普通 DSH 安装 dsh-ai-bridge-0.2.1.tgz。
 3. 重新加载插件，两端在「AI 协作」绑定同一已保存工程。请先用示例工程验证。不要让旧版同时写入同一工程。模型调用可能产生费用。
 
 ## 分支
 
 - [main](https://github.com/OriginInsturment/dsh-mod-studio/tree/main) 保存创作台双端源码和正式安装包。维护分支 [codex](https://github.com/OriginInsturment/dsh-mod-studio/tree/codex) 和 [dsh](https://github.com/OriginInsturment/dsh-mod-studio/tree/dsh) 从同一版本开始，保留共用代码，适配入口分别在 [adapters/codex](adapters/codex/) 与 [adapters/dsh-native](adapters/dsh-native/)。
 - [ai-bridge](https://github.com/OriginInsturment/dsh-mod-studio/tree/ai-bridge) 是独立的双向协作插件。创作台不依赖它。
+
+## 1.3.0 · 机制管理、素材资源与多模型协作 · 2026-12-17
+
+- 在「机制管理」按玩法组织文档、卡牌、状态和细则，查看生命周期、依赖和实现进度。工程结构支持查看完整源码，调整目录与命名空间前可核对引用和影响范围。
+- 新增「素材资源」，支持卡面取景、卡框与立绘对照、特效序列帧、Spine 静态图集检查、音乐和音效用途管理。提示词可配参考图，第三方生图接口需单独配置并确认发送。
+- 卡牌等内容页收起低频操作和待补全列表。侧栏底部工程操作独立占位。
+- 跨端协作支持文档分配、卡牌分工、只读审查、任务看板、依赖关系和结果复核。可按全局、工程、本批或单项选择执行和复核模型、推理强度，保存常用模板。需要配套的 AI Bridge 0.2.1。
 
 ## 1.2.1 · 双端协作版 · 2026-12-16
 
@@ -100,7 +107,7 @@ Codex 用户请解压版本化 ZIP，按 [安装说明](adapters/codex/release/R
 
 要求：DSH `>= 0.2.1`、Node `>= 22`。
 
-1. 从 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.2.1) 下载 `dsh-mod-studio-1.2.1.tgz`；
+1. 从 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases/tag/v1.3.0) 下载 `dsh-mod-studio-1.3.0.tgz`；
 2. 在 DSH 里安装本地 bundle：
 
 ```text
@@ -185,8 +192,8 @@ npm run build:all
 
 ## 版本
 
-- DSH 原生版：`1.2.1`（`v1.2.1`）
-- Codex 适配器：`1.2.1`（`v1.2.1`）
+- DSH 原生版：`1.3.0`（`v1.3.0`）
+- Codex 适配器：`1.3.0`（`v1.3.0`）
 - 旧版独立插件：`1.0.x`（仓库根目录）
 
 历史改动见 [CHANGELOG.md](CHANGELOG.md)，发布包见 [Releases](https://github.com/OriginInsturment/dsh-mod-studio/releases)。

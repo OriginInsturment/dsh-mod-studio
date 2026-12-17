@@ -1,3 +1,14 @@
+import {createArtBrief} from './art-brief.mjs'
+import {soundOutput} from './sound-output.mjs'
+import {spineRead} from './spine-read.mjs'
+import {mediaIntegrity} from './media-integrity.mjs'
+import {visualSlots} from './visual-slots.mjs'
+import {soundCues} from './sound-cues.mjs'
+import {objectOutput} from './object-output.mjs'
+import {sourceOperations} from './source-operations.mjs'
+import {studioOperations} from './studio-operations.mjs'
+import {layoutSettings} from './layout-settings.mjs'
+import {mechanismLibrary} from './mechanism-library.mjs'
 import {confirmedMechanism} from './implementation-scope.mjs'
 import {createCollaboration} from './collaboration.mjs'
 import {createEditBufferStore} from './edit-buffer-store.mjs'
@@ -145,17 +156,6 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       throw new Error('This directory is excluded from Creation Studio.')
     }
   }
-  async function workspacePath(input, strict = false) {
-    if (typeof input !== 'string' || !path.isAbsolute(input)) throw new Error('Enter an absolute workspace path.')
-    checkExcluded(path.resolve(input), strict)
-    const resolved = await realpath(input)
-    checkExcluded(resolved, strict)
-    if (!within(workspaceRoot, resolved) || within(dataRoot, resolved) || (strict && resolved === workspaceRoot)) {
-      throw new Error('Choose a project or document inside the authorized workspace.')
-    }
-    if (strict && !(await stat(resolved)).isDirectory()) throw new Error('Choose an actual project directory, not a file.')
-    return resolved
-  }
   async function projectPath(input) {
     if (typeof input !== 'string' || !path.isAbsolute(input)) throw new Error('Enter an absolute project directory path.')
     checkExcluded(path.resolve(input), true)
@@ -200,6 +200,7 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
     return file
   }
   const local = createLocalData(dataRoot, guardData)
+  const artBrief=createArtBrief()
   // Only the native adapter supplies a data-root setter. Neither the project
   // manifest nor a panel request can opt out of the Codex release checks.
   const nativeDsh=typeof setDataRoot==='function'&&!desktopTasks
@@ -228,21 +229,53 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       await rename(temp, await guardData(file))
     }
   }
+  async function checkIdentity(root,old,moving=false){
+    if(!old?.modId)return
+    const files=(await readdir(root,{withFileTypes:true})).filter(x=>x.isFile()).map(x=>x.name)
+    const projects=files.filter(n=>n.toLowerCase().endsWith('.csproj'))
+    if ((old.csproj && projects[0]!==old.csproj) || (moving && projects.length>1))
+      throw Error('工程文件不匹配或存在多个候选工程，原记录已保留。')
+    const manifests=[]
+    for(const name of files.filter(n=>n.toLowerCase().endsWith('.json'))){
+      const data=await readJson(path.join(root,name)).catch(()=>null)
+      if(typeof data?.id==='string')manifests.push({name,id:data.id,named:typeof data.name==='string'})
+    }
+    const manifest=manifests.find(x=>x.named)||manifests[0]
+    const modId=manifest?.id??(projects[0]&&path.basename(projects[0],'.csproj'))
+    if ((moving && manifests.length!==1) || (old.manifest && (manifest || moving) && old.manifest!==manifest?.name) || modId!==old.modId)
+      throw Error('Mod ID 不一致或存在多个候选工程，原记录已保留。')
+  }
+  async function checkRemembered(root){
+    const old=(await local.recent.list()).find(x=>path.relative(x.root,root)==='')
+    await checkIdentity(root,old)
+  }
   if (selected?.root) {
-    try { await projectPath(selected.root) }
+    try {
+      const resolved=await projectPath(selected.root)
+      if(path.relative(selected.root,resolved)!=='')throw Error('工程真实路径已变化。')
+      await checkRemembered(resolved)
+    }
     catch (error) { await recover('上次工程无法打开：'+startupReason(error)) }
   }
-  async function remember(project) {
+  async function remember(project,previous,activate=true) {
     if (!project?.root) return
     // Only the "last project could not open" notice is resolved by a successful
     // project load; a broken source mount is a separate issue and must stay.
-    if (startupIssue?.scope === 'project') startupIssue = null
-    try { await local.recent.add(project.root, project.modName || project.modId || path.basename(project.root)) }
+    if (activate && startupIssue?.scope === 'project') startupIssue = null
+    try { await local.recent.add(project.root, project.modName || project.modId || path.basename(project.root), {modId:project.modId,manifest:project.modJsonFile,csproj:project.csproj},previous,activate?null:(await state()).root) }
     catch (error) { console.error('Cannot update recent projects:', error.message) }
+  }
+  async function registerCreated({root,modId,name}){
+    await remember({root,modId,modName:name,modJsonFile:modId+'.json',csproj:modId+'.csproj'},null,false)
   }
   async function availability(entries) {
     return Promise.all(entries.map(async item => {
-      try { await projectPath(item.root); return { ...item, available: true } }
+      try {
+        const resolved=await projectPath(item.root)
+        if(path.relative(item.root,resolved)!=='')throw Error('工程真实路径已变化。')
+        await checkIdentity(resolved,item)
+        return { ...item, available: true }
+      }
       catch { return { ...item, available: false } }
     }))
   }
@@ -306,11 +339,13 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
   // Keep tab writes ordered and independent of long compiles. Reads of the
   // same file must join this queue too: on Windows they can block rename().
   const serialUI = createQueue()
+  // Bridge queries are read-only. A stalled daemon must not block local saves.
+  const serialBridgeReads = createQueue()
   async function withLastTab(body) {
     // The remembered page travels with the state so the panel can restore it
     // before the first paint instead of racing a second round trip.
     if (body?.root && body?.project) {
-      try { const ui = await serialUI(() => local.ui.get(body.root)); if (ui?.tab) body.lastTab = ui.tab } catch {}
+      try { const ui = await serialUI(() => local.ui.get(body.root)); if (ui?.tab) body.lastTab = ui.tab; if(ui?.contentFolded===true)body.contentFolded=true } catch {}
     }
     return body
   }
@@ -395,7 +430,7 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       if(selected.root!==root||selected.project?.modId!==modId||await projectPath(root)!==root)stale()
       await checkCardProject(root)
     }})
-  const collaboration=createCollaboration({nativeDsh,home:collabHome,async fresh(root,modId){
+  const collaboration=createCollaboration({nativeDsh,home:collabHome,exportText:textExporter(dataRoot,guardData),async fresh(root,modId){
     await verifyImplementation({root,modId})
     const current=await scanCurrent(root,modId)
     await ensureGroupSettled(current)
@@ -495,12 +530,23 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
     delete args.docUid // Upstream must read the canonical checked path.
   }
   async function guardCreate(args) {
-    args.parentDir = await workspacePath(args.parentDir)
-    const folder = String(args.folderName || args.modId || '').trim()
-    if (folder && folder !== '.' && folder !== '..' && !/[\\/:]/.test(folder)) {
-      const target = path.join(args.parentDir, folder)
-      if (await stat(target).catch(error => { if (error.code !== 'ENOENT') throw error })) await workspacePath(target, true)
+    // The chosen parent need not be a project or a workspace. Restrict creation
+    // to its single direct child, independently of the currently open project.
+    const input = args.parentDir
+    const parent = await browseDirectory(input)
+    const folder = String(args.folderName ?? '').trim() || String(args.modId ?? '').trim()
+    if (!folder || /[\\/:*?"<>|\x00-\x1f]|\.$/.test(folder) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(folder)) {
+      throw new Error('请填写有效的单层工程文件夹名。')
     }
+    const target = path.join(parent, folder)
+    checkExcluded(path.resolve(input, folder), true)
+    checkExcluded(target, true)
+    if (within(dataRoot, target) || within(target, dataRoot)) throw new Error('工程目录不能与创作台数据目录重叠。')
+    const existing = await lstat(target).catch(error => { if (error.code !== 'ENOENT') throw error })
+    if (existing?.isSymbolicLink()) throw new Error('不能在链接或目录联接上创建工程，请直接选择目标父目录。')
+    if (existing && (!existing.isDirectory() || (await readdir(target)).length)) throw new Error('目标目录非空或已存在同名文件，请选择其他目录或打开已有工程。')
+    args.parentDir = parent
+    args.folderName = folder
     if (args.gameInstall) checkExcluded(path.resolve(args.gameInstall), true)
   }
   // Cancellation must bypass the queue blocked by the compile it cancels.
@@ -574,9 +620,9 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       return { status: 200, body: { ok: true, recent: await availability(entries) } }
     }
     let buildInfo={}
-    const scopedActions = new Set(['edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','delete-character','delete-character-preset','replace-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
+    const scopedActions = new Set(['layout-read','layout-save','mechanism-library-read','mechanism-library-save','edit-buffer-put','edit-buffer-read','edit-buffer-remove','locale-fill','locale-coverage','project-file-list','sync-recover','sync-inspect','sync-apply','studio-editors','studio-editor-select','studio-settings','studio-manifest','project-design-save','project-file-open','compile-record','ai-code-read','project-file-read','project-record-read','project-record-append','pending-summary','ui-state','delete-character','delete-character-preset','replace-character','delete-card','parse-mechanisms','mechanism-plan','mechanism-write', 'pools', 'create-pool', 'delete-pool', 'compile-project', 'concept', 'concept-text', 'parse-concept', 'save-concept', 'clear-concept', 'project-settings', 'save-drafts', 'clear-project', 'scan', 'sync', 'assets', 'read-doc', 'localize', 'translate-localization', 'create-enum', 'parse-design', 'import-presets', 'preview-generation', 'adapt-check', 'adapt-deps'])
     const ruleAction=action==='desktop-rules-read'||action==='desktop-rules-save'
-    if (action.startsWith('collab-') || ruleAction || scopedActions.has(action) || action.startsWith('card-values-') || action.startsWith('entry-') || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
+    if (action.startsWith('source-ops-') || action.startsWith('b2-') || action.startsWith('collab-') || ruleAction || scopedActions.has(action) || action.startsWith('card-values-') || action.startsWith('entry-') || action.startsWith('review-') || action.startsWith('studio-git-') || action.startsWith('studio-release-') || action.startsWith('studio-workshop-')) {
       const current = await state()
       if (typeof args.projectRoot !== 'string' || args.projectRoot !== current.root) return {
         status: 409, body: { ok: false, error: { code: 'mod-studio/project-changed', message: 'The selected project changed. Reload the studio before retrying.' } },
@@ -585,6 +631,29 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       const success = data => ({status:200,body:{ok:true,...data}})
       const reads = projectReads(root,contentPath,localizationEntries,readStudioOwnership)
       try {
+        if(action==='studio-git-restore'||action.startsWith('source-ops-')||action.startsWith('b2-')||['mechanism-library-read','mechanism-library-save','layout-read','layout-save'].includes(action)){
+          const guard=async()=>{
+            if(!current.project?.modId||await projectPath(root)!==root||(await readJson(selection))?.root!==root)stale()
+            await checkIdentity(root,{modId:current.project.modId,manifest:current.project.modJsonFile,csproj:current.project.csproj})
+          }
+          if(action==='studio-git-restore'||action.startsWith('source-ops-')||action.startsWith('b2-')){
+            await guard()
+            if(['b2-visual-save','b2-sound-output','b2-resource-retain','b2-cues-save','b2-object-output','source-ops-batch','studio-git-restore','b2-resource-undo','source-ops-refactor','source-ops-revert','source-ops-constant','source-ops-save','source-ops-undo','source-ops-recover','b2-resource-import','b2-new-folder','b2-resource-bind','b2-restore'].includes(action)){
+              await ensureGroupSettled(current)
+              await entryEdit.guard(current)
+              await reviews.unlocked(root)
+            }
+            if(action==='studio-git-restore')return success(await releaseAction(root,action,args,{...current,nativeDsh,compile:await local.compile.get(root),sourceContext:{reads,local,guard}}))
+            const handler=action.startsWith('b2-art-')?artBrief:action==='b2-media-integrity'?mediaIntegrity:action==='b2-sound-output'?soundOutput:action==='b2-spine-read'?spineRead:action.startsWith('b2-visual-')?visualSlots:action.startsWith('b2-cues-')?soundCues:action==='b2-object-output'?objectOutput:action.startsWith('source-ops-')?sourceOperations:studioOperations
+            return success(await handler({root,modId:current.project.modId,args,reads,guard,local,current,
+              readMediaRefs:async()=>[await local.review.drafts(root)??current.drafts,await buffers.read(root),await revisions.read(root)]}))
+          }
+          if(action.startsWith('layout-')){
+            if(action==='layout-save')await ensureGroupSettled(current)
+            return success(await layoutSettings(root,current.project.modId,args,guard))
+          }
+          return success(await mechanismLibrary(root,current.project.modId,args,reads,guard))
+        }
         if(action.startsWith('collab-')){
           if(!root||!current.project?.modId||await projectPath(root)!==root)stale()
           return success(await collaboration(current,args))
@@ -825,9 +894,14 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
         }
         if (action === 'ui-state') {
           if (args.read === true) return success({tab:(await local.ui.get(root))?.tab ?? null})
+          if(typeof args.contentFolded==='boolean'&&args.tab===undefined){
+            const prior=await local.ui.get(root)
+            await local.ui.save(root,{...prior,contentFolded:args.contentFolded})
+            return success({contentFolded:args.contentFolded})
+          }
           const tab=typeof args.tab==='string'&&/^[a-z][a-z0-9-]{0,32}$/.test(args.tab)?args.tab:null
           if(!tab)throw Error('页面标识无效。')
-          await local.ui.save(root,{tab,at:new Date().toISOString()})
+          await local.ui.save(root,{...await local.ui.get(root),tab,at:new Date().toISOString()})
           return success({tab})
         }
       } catch (error) {
@@ -835,8 +909,25 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       }
     }
     if (action === 'directory-list') return { status: 200, body: { ok: true, ...(await listDirectory(args.path, args.purpose)) } }
-    if (action === 'set-project') args.root = await projectPath(args.root)
-    if (action === 'create-project') await guardCreate(args)
+    if (action === 'set-project') {
+      args.root = await projectPath(args.root)
+      if (args.relocateFrom !== undefined) {
+        const recent = await local.recent.list()
+        const old = recent.find(x=>x.root===args.relocateFrom)
+        if (!old?.modId || !old.manifest || recent.some(x=>path.relative(x.root,args.root)===''))
+          throw Error('原记录缺少工程标识或目标已登记，请单独打开工程。')
+        if (!await lstat(old.root).then(()=>false,error=>error.code==='ENOENT'))
+          throw Error('旧目录仍存在或无法确认，不能重新定位。')
+        await checkIdentity(args.root,old,true)
+      } else {
+        await checkRemembered(args.root)
+      }
+    }
+    const createAndOpen = action==='create-project' && args.openAfterCreate!==false && !args.externalDependencies?.length
+    if (action === 'create-project') {
+      await guardCreate(args)
+      if (createAndOpen) args.openAfterCreate=false
+    }
     if (action === 'source-configure') args.path = args.path ? await sourcePath(args.path) : ''
     const externalConcept = ['parse-concept', 'save-concept'].includes(action) && args.external === true && !!args.path
     if (externalConcept) {
@@ -883,6 +974,18 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       throw error
     } finally { if (action === 'compile-project') compiling = null }
     const body = await response.json()
+    if(action==='create-project' && body.ok && body.opened===false){
+      if(createAndOpen){
+        try {
+          const opened=await invoke('set-project',{root:await projectPath(body.root)})
+          Object.assign(body,opened,{opened:true})
+        } catch(error) { body.openError='工程已创建，打开失败：'+error.message }
+      }
+      if(!body.opened){
+        await registerCreated(body)
+        return {status:response.status,body}
+      }
+    }
     if(action==='sync-inspect'&&body.ok){
       for(const change of body.changes){
         const {previewCode,priorHash}=change
@@ -908,7 +1011,7 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
     }
     if (body.ok && action === 'set-project') await withLastTab(body)
     if (body.ok && ['source-clear','source-configure'].includes(action) && startupIssue?.scope === 'mount') startupIssue = null
-    if (body.ok && ['set-project','create-project'].includes(action)) await remember(body.project || body.state?.project)
+    if (body.ok && ['set-project','create-project'].includes(action)) await remember(body.project || body.state?.project,action==='set-project'?args.relocateFrom:null)
     if(body.ok&&['set-project','create-project','clear-project'].includes(action)){
       workshopPreparations.clear()
       await implementation.reset()
@@ -946,6 +1049,7 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
     }
     if (args.action === 'open') {
       args.project = await projectPath(args.project)
+      await checkRemembered(args.project)
       if (args.source) args.source = await sourcePath(args.source)
     }
     if (args.action === 'create') await guardCreate(args)
@@ -963,6 +1067,7 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       result.data.defaultParent = workspaceRoot
       result.text = String(result.text || '').replace(/^Default parent:.*$/m, () => 'Default parent: ' + workspaceRoot)
     }
+    if (args.action==='create' && result.data?.opened===false && result.data.root) await registerCreated(result.data)
     if (args.action === 'open' && args.source && result.data?.project && startupIssue?.scope === 'mount') startupIssue = null
     if (args.action === 'open' || (args.action === 'create' && result.data?.opened)) {
       workshopPreparations.clear()
@@ -1006,7 +1111,7 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
   return {
     dispatch(action, payload) {
       if (action === 'cancel-compile') return cancelCompile(payload)
-      const enqueue = action === 'ui-state' ? serialUI : serial
+      const enqueue = action === 'ui-state' ? serialUI : ['collab-status','collab-list'].includes(action) ? serialBridgeReads : serial
       return enqueue(async()=>{
         const reply=await dispatchNow(action,payload)
         const b=reply.body

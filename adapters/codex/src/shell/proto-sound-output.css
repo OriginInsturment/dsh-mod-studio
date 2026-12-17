@@ -1,0 +1,5 @@
+.sound-output,.sound-output .sound-preview{display:flex;flex-direction:column;gap:10px;min-width:0;overflow-wrap:anywhere}
+.sound-output summary{color:var(--ac);cursor:pointer;padding:4px 0}
+.sound-output pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;font:13px/1.65 Consolas,monospace;color:var(--tx);margin:0;background:var(--panel2);border-radius:8px;padding:12px 14px;user-select:text}
+.sound-output details pre{max-height:15vh;margin-top:8px}
+.sound-output p{margin:0}

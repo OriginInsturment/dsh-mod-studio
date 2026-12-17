@@ -1,4 +1,4 @@
-import {CompactTitle,CompactControls,RecognitionTransport,useCliUsage} from './compact-controls.mjs'
+import {CompactTitle,CompactControls,RecognitionTransport,RecognitionTarget,DispatchDocuments,useCliUsage} from './compact-controls.mjs'
 import {recognitionEstimate,partitioned,recognitionStages,workload} from '../recognition-batches.mjs'
 import {DesktopTaskButton} from './desktop-ai.mjs'
 import {automaticPhase,dispatchRecognition,missedDispatch,recognitionProgress,rejectedDispatch} from './auto-recognition.mjs'
@@ -847,7 +847,7 @@ function DocumentList({doc,rows,review,session,onLocate,details,disabled,result,
         details?.status==='empty'?'本篇暂无可复核条目。':details?.status==='failed'?'本篇识别失败，请重试。':'识别后在这里按类别查看条目，点击名称可定位原文。')))
 }
 
-export function Recognition({doc,w,session,onLocate,ai,disabled,review}){
+export function Recognition({doc,w,session,onLocate,ai,disabled,review,docs=[],target,onTarget,onDispatch}){
   const batch=session?.outlines?.find(b=>b.source==='model'&&b.scope==='selected'&&b.docIds.includes(doc?.id))
   const [verified,set]=useState(null)
   useEffect(()=>{
@@ -873,18 +873,28 @@ export function Recognition({doc,w,session,onLocate,ai,disabled,review}){
   const retryable=['partial','empty','failed'].includes(details?.status)
   const choices=[...(session?.batches||[]),...(session?.pageBatches||[])]
   const result=rows.length&&choices.find(b=>b.id===(batch.reviewId||batch.id)&&b.source==='model'&&!b.historyOnly&&b.docIds.includes(doc.id))
+  const host=dshHost(ai?.ctx)?'dsh':'codex'
+  const locked=!!(disabled||ai?.transportLocked||busyTransport(task)||['confirm','preparing'].includes(task?.status))
+  return h(Fragment,null,
+    h(DocumentList,{key:doc?.id,doc,rows,review,session,onLocate,details,disabled,result:result||null,task}),
+    h('section',{className:'dd-settings-pane','aria-label':'AI 识别设置'},
+      h(CompactTitle),
+      onTarget&&h(RecognitionTarget,{target:target||host,onTarget,disabled:locked}),
+      onTarget&&target===host&&host==='dsh'&&ai?.transport==='cli'&&h('small',{className:'dd-hint'},'当前在 DSH 内使用本机 Codex CLI。切换到 DSH 会话可使用 DSH 模型。'),
+      target&&target!==host?h(DispatchDocuments,{host,target,docs,disabled:locked,onDispatch}):
+        h(LocalRecognition,{ai,task,disabled,review,doc,details,retryable,result})))
+}
+
+function LocalRecognition({ai,task,disabled,review,doc,details,retryable,result}){
   const selectedError=task?.status==='error'&&task.failedIds?.includes(doc?.id)
   const cli=cliJob(task)||task?.options?.transport==='cli'
   const showJob=task&&(cli||!(task.status==='ready'&&result&&task.docIds?.includes(doc.id)))
   const beforeControls=(cli||task?.panelOnly)&&task.status!=='running'
   return h(Fragment,null,
-    h(DocumentList,{key:doc?.id,doc,rows,review,session,onLocate,details,disabled,result:result||null,task}),
-    h('section',{className:'dd-settings-pane','aria-label':'AI 识别设置'},
-      h(CompactTitle),
       dualChannel(ai?.ctx)&&h(RecognitionTransport,{dsh:dshHost(ai.ctx),transport:ai.transport||task?.transport||'cli',onTransport:ai.onTransport,
         disabled:!!(disabled||ai.transportLocked||busyTransport(task)),usage:ai.usage}),
       beforeControls&&h(TaskPanel,{ai,disabled,review}),
-    ai&&h(CompactControls,{settings:ai.settings||defaultOptions,catalog:ai.catalog,usage:ai.usage,onSettings:ai.onSettings,mode:ai.mode,onMode:ai.onMode,parallel:ai.parallel,onParallel:ai.onParallel,docCount:ai.docCount,start:ai.ask,cancel:ai.cancel,chat:task?.transport==='chat',
+    ai&&h(CompactControls,{ctx:ai.ctx,settings:ai.settings||defaultOptions,catalog:ai.catalog,usage:ai.usage,onSettings:ai.onSettings,mode:ai.mode,onMode:ai.onMode,parallel:ai.parallel,onParallel:ai.onParallel,docCount:ai.docCount,start:ai.ask,cancel:ai.cancel,chat:task?.transport==='chat',
         pause:(ai.ctx?.desktopAI||dshHost(ai.ctx))&&(cliJob(task)||typeof task?.paused==='boolean'||task?.recoverable)?task:null,togglePause:ai.togglePause,progress:cliJob(task)&&!held(task)?task.progress:recognitionProgress(task),
         disabled:!!(disabled||ai.locked||!ai.hasDocs),busy:task?.status==='running',
         frozen:disabled||ai.restoring||interrupted(task)||['starting','cancelling','checking','offline','unconfirmed'].includes(task?.status),
@@ -896,5 +906,5 @@ export function Recognition({doc,w,session,onLocate,ai,disabled,review}){
         hint(task.receipt.message||'TXT 已保存，点击路径可复制。'),task.receipt.files?.map(f=>h('label',{key:f.docId},f.name,h('textarea',{readOnly:true,'aria-label':'识别结果 TXT 路径',value:f.path,onFocus:e=>e.target.select()})))),
       showJob&&!beforeControls&&h(TaskPanel,{ai,disabled,review}),
       !selectedError&&!interrupted(task)&&retryable&&!ai.locked&&h('section',{className:'dd-ai-task'},h('b',null,details.status==='empty'?'未识别到条目 · 0 项':details.status==='failed'?'本篇识别未完成':details.audit?'终审有待核对的内容':'部分条目未通过原文核验'),
-        btn('重试此篇',()=>ai.retry(doc.id),false,disabled||ai.locked||!!catalogIssue(ai.catalog,ai.settings||defaultOptions)))))
+        btn('重试此篇',()=>ai.retry(doc.id),false,disabled||ai.locked||!!catalogIssue(ai.catalog,ai.settings||defaultOptions))))
 }

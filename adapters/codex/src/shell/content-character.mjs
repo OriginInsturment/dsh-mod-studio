@@ -1,6 +1,7 @@
 import {cloneElement,Fragment,useEffect,useState,useRef} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {characterView,saveBeforeSwitch,initialSelection} from './character-model.mjs'
+import {WorkButton,contentText} from './work-button.mjs'
 import {changeStarter} from './content-model.mjs'
 import {characterDesign,characterFiles,characterLanguages} from './character-links.mjs'
 import {workspace} from './design-model.mjs'
@@ -361,6 +362,13 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
    h('section',{className:'chero ms2-charHero',...marker(draft?.uid)},
     h('div',{className:'por ms2-charHeroPortrait'},h(PI,{name:'user'}),code?.image&&code.imageExists!==false&&h('img',{src:ctx.contentTools.assetUrl(code.image),alt:'',onError:e=>e.currentTarget.hidden=true})),
     h('div',{className:'cb'},h('h2',null,hero.title||hero.className,charChanged&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'})),h('code',null,hero.className),
+      action('查看角色立绘',()=>ctx.navigate('media',{section:'content',category:'portraits',file:hero.portrait||code?.backgroundImage||hero.backgroundImage||(code?.imageExists!==false&&code?.image)||hero.image||'',sourceName:hero.title||hero.className,sourceTab:'character'})),
+      h(WorkButton,{ctx,category:'contents',title:'角色核对',choices:()=>all.map(name=>{
+        const preset=name===props.character?.className?props.character:props.characters.find(x=>x.className===name)
+        const selected=name===hero.className
+        const x=selected?hero:preset||project.characters.find(x=>x.className===name)
+        return {name:[x.title,name].filter(Boolean).join(' · '),selected,text:contentText('角色',x,(selected?draft:preset)?'预设':'代码索引')}
+      })}),
       h(EntryActions,{ctx,entry:entryRef('character',hero,code,linked),preset:draft?()=>edit({hero,copy:false}):null,
         editSource:entry=>edit({entry,source:code}),copy:()=>edit({hero,copy:true,source:!draft}),preview:draft?()=>ctx.openPreview({file:code?.file}):null}),
       h('div',{className:'tg3'},h('span',{className:'pill2 rel'},draft&&code?'预设与代码已关联':draft?'仅预设':'仅代码'),
@@ -430,7 +438,7 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
 export function Character(ctx){
   const original=ctx.legacy(),props=original.props
   const {character,characters,project,onLoad}=props
-  const [selected,setSelection]=useState(()=>initialSelection(project.characters||[],ctx.view,ctx.focusFile))
+  const [selected,setSelection]=useState(()=>initialSelection(project.characters||[],ctx.view,ctx.focus?.file||ctx.focusFile))
   const [creation,create]=useState(null)
   function choose(name){
     if(ctx.view)ctx.view.selected=name

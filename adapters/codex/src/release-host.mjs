@@ -1,3 +1,94 @@
+import {readableProjectPart,checkedImplementationFile,sourceOrigin} from '../../../design.js'
+import {sourceOperations} from './source-operations.mjs'
+
+async function historyText(root,oid){
+  const size=Number(await git(root,'cat-file','-s',oid))
+  if(!Number.isSafeInteger(size)||size<0||size>512*1024)throw Error('历史文件超过 512 KiB，请在本机 Git 客户端查看。')
+  const data=await git(root,'cat-file','blob',oid)
+  if(/[\0\uFFFD]/.test(data)||Buffer.byteLength(data)!==size)throw Error('历史文件为二进制或无法完整解码，请在 Git 客户端查看。')
+  return data
+}
+
+// Only allow local ancestors. A full object ID alone is insufficient as a
+// repository may contain unrelated or unreachable objects from other projects.
+async function restoreHistory(root,s,args,current){
+  const {oid,file}=args
+  if(!s.repo||!s.head||!s.branch||s.revision!==args.revision)throw Error('请刷新并选择当前分支的提交。')
+  if(typeof oid!=='string'||oid.length!==s.head.length||!/^[a-f0-9]+$/.test(oid)||
+    await git(root,'cat-file','-t',oid)!=='commit'||await git(root,'merge-base',oid,s.head)!==oid)
+    throw Error('请提供当前分支可追溯的完整提交编号。')
+  const tree=await git(root,'ls-tree','-r','-z',oid,'--','Scripts')
+  const allowed=new Map()
+  for(const line of tree.split('\0')){
+    const match=/^100(?:644|755) blob ([a-f0-9]{40,64})\t([^\uFFFD]+)$/.exec(line)
+    if(!match||temporary.test(match[2])||/Pool\.cs$/i.test(match[2]))continue
+    try{checkedImplementationFile(match[2])}catch{continue}
+    allowed.set(match[2],match[1])
+  }
+  if(file===undefined&&args.confirm!==true)return {oid,files:[...allowed.keys()]}
+  if(!allowed.has(file))throw Error('请选择当前工程中的历史 C# 文件。')
+  if(!await checkFile(root,file)||path.relative(root,await realpath(path.join(root,file))).split(path.sep).join('/')!==file)
+    throw Error('当前工程缺少同路径文件，请先核对文件名及大小写。')
+  if(s.files.some(x=>x.path.toLowerCase()===file.toLowerCase()&&x.status[0]!==' '))
+    throw Error('目标文件已暂存、存在冲突或未跟踪，请先在 Git 客户端处理。')
+  const originalIndex=await git(root,'ls-files','--stage','-z','--',file)
+  if(!/^100(?:644|755) [a-f0-9]{40,64} 0\t/.test(originalIndex)||originalIndex.split('\t')[1]!==file+'\0')
+    throw Error('请仅恢复索引中已跟踪的普通文件。')
+  const context={...current.sourceContext,root,modId:current.project.modId}
+  const disk=await sourceOperations({...context,args:{action:'source-ops-read',path:file}})
+  if(!disk.writable||disk.pending||disk.draft)throw Error('仅可恢复没有草稿或待恢复操作的手写 Scripts 源码。')
+  const blob=await historyText(root,allowed.get(file))
+  if(redact(blob)!==blob||redact(disk.text)!==disk.text)throw Error('代码含需遮蔽的内容，请改用本机 Git 客户端核对。')
+  if(!blob.trim()||sourceOrigin(file,blob,{files:{}})!=='手写')throw Error('不能恢复空文件或生成代码。')
+  const endings=value=>new Set(value.match(/\r\n?|\n/g)||[])
+  if(endings(blob).size>1||endings(disk.text).size>1)throw Error('文件使用混合换行，请在外部编辑器中核对。')
+  const eol=[...endings(disk.text)][0]||[...endings(blob)][0]||'\n'
+  const after=(disk.text.startsWith('\uFEFF')?'\uFEFF':'')+blob.replace(/^\uFEFF/,'').replace(/\r\n?|\n/g,eol)
+  if(Buffer.byteLength(after)>524288)throw Error('沿用当前换行后超过 512 KiB。')
+  const stamp=digest([s.revision,oid,file,originalIndex,disk.revision,disk.stamp,after])
+  if(args.confirm!==true)return {stamp,oid,file,before:disk.text,after,normalized:after!==blob}
+  if(stamp!==args.stamp||after===disk.text)throw Error('内容没有变化或预览已失效，请重新核对。')
+  // Recheck the selected version under the workspace lock before replacing
+  // and again before closing the existing per-file undo journal.
+  const guard=async()=>{
+    await context.guard()
+    if(await git(root,'rev-parse','HEAD')!==s.head||await git(root,'branch','--show-current')!==s.branch||
+      await git(root,'ls-files','--stage','-z','--',file)!==originalIndex)throw Error('分支或暂存区已变化，请重新核对。')
+  }
+  const result=await sourceOperations({...context,guard,args:{action:'source-ops-save',path:file,confirm:true,
+    revision:disk.revision,stamp:disk.stamp,base:disk.text,text:after}})
+  return {...result,notice:'已恢复 '+file+'。可在代码结构的文件操作中撤销。尚未提交，请重新验证。'}
+}
+
+async function compareHistory(root,s,args){
+  if(!s.repo||s.revision!==args.revision)throw Error('仓库或工程已变化，请刷新后重新选择。')
+  const {from,to}=args
+  if(from===to||![from,to].every(oid=>typeof oid==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(oid)&&s.recent.some(x=>x.oid===oid)))
+    throw Error('请选择当前工程最近历史中的两个不同提交。')
+  const fields=(await git(root,'diff','--relative','--raw','--no-abbrev','-z','--no-renames','--no-ext-diff','--no-textconv','--ignore-submodules=all',from,to,'--','.')).split('\0')
+  const allowed=new Map()
+  let skipped=0
+  for(let i=0;i<fields.length-1;i+=2){
+    const file=fields[i+1]
+    const match=/^:(000000|100644|100755) (000000|100644|100755) ([a-f0-9]{40,64}) ([a-f0-9]{40,64}) ([AMD])$/.exec(fields[i])
+    if(!match||!file||file.includes('\uFFFD')||!file.split('/').every(readableProjectPart)||temporary.test(file)||/^test-export\//i.test(file)||
+       !/\.(?:cs|csproj|sln|godot|gd|tscn|tres|gdshader|md|txt|json|xml|csv)$/i.test(file)){
+      skipped++;continue
+    }
+    if(allowed.has(file))throw Error('历史路径存在歧义，请使用 Git 客户端。')
+    allowed.set(file,match)
+  }
+  if(args.file===undefined)return {from,to,skipped,files:[...allowed].map(([path,m])=>({path,status:m[5]}))}
+  const pair=allowed.get(args.file)
+  if(!pair)throw Error('请选择已核对的工程文本文件。')
+  await checkFile(root,args.file)
+  async function version(oid){
+    if(/^0+$/.test(oid))return null
+    return redact(await historyText(root,oid))
+  }
+  const before=await version(pair[3]),after=await version(pair[4])
+  return {from,to,path:args.file,before,after,oldMode:pair[1],newMode:pair[2]}
+}
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createHash, randomUUID } from 'node:crypto'
@@ -142,7 +233,7 @@ async function git(root,...args) {
       '-c','tag.gpgSign=false','-c','push.followTags=false','-c','push.recurseSubmodules=no',
       '-c','credential.interactive=false','-c','http.followRedirects=false','-c','gc.auto=0','-c','maintenance.auto=false',...args],
     {cwd:root,env:gitEnv(),windowsHide:true,timeout:45000,maxBuffer:4*1024*1024})
-    return result.stdout.replace(/\r?\n$/,'')
+    return args[0]==='cat-file'&&args[1]==='blob'?result.stdout:result.stdout.replace(/\r?\n$/,'')
   } catch(error) {
     if(error.code==='ENOENT') throw Error('本机未找到 Git，请先安装 Git 并检查 PATH。')
     throw Error(redact(error.stderr||'Git 操作失败或超时。').trim())
@@ -281,8 +372,12 @@ async function remoteRefs(root,remote,branch) {
   return Object.fromEntries(result.split(/\r?\n/).filter(Boolean).map(line=>line.split('\t').reverse()))
 }
 async function repository(root,action,args,current) {
+  if(action==='studio-git-restore'&&current.compile===undefined&&current.sourceContext)
+    current={...current,compile:await current.sourceContext.local.compile.get(root)}
   const s=await state(root,current,args)
   if(action==='studio-git-status') return s
+  if(action==='studio-git-compare')return compareHistory(root,s,args)
+  if(action==='studio-git-restore')return restoreHistory(root,s,args,current)
   ensure(args,s.revision)
   if(s.parentRoot&&action!=='studio-git-commit') throw Error('复用时只允许提交当前工程文件。')
   if(action==='studio-git-init'&&!s.repo) {

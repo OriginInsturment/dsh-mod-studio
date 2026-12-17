@@ -4,6 +4,7 @@ import path from 'node:path'
 import os from 'node:os'
 import {adapter, core, root, verifyPin, verifyVersions, verifyDependencies} from './checks.mjs'
 import {transformClient} from '../adapters/codex/src/transform-client.mjs'
+import {transformScaffold} from '../adapters/codex/src/project-layout.mjs'
 import {transformServer} from '../adapters/codex/src/transform-server.mjs'
 import {studioName} from '../adapters/codex/src/branding.mjs'
 
@@ -62,6 +63,7 @@ export async function withShared(use) {
       const file = 'knowledge/'+topic+'.md'
       await cp(path.join(adapter,file),path.join(vendor,file))
     }
+    await writeFile(path.join(vendor,'scaffold.js'),transformScaffold(await read(path.join(root,'scaffold.js'))))
     await writeFile(path.join(vendor,'index.js'),transformServer(await read(path.join(root,'index.js')),topics))
     return await use({vendor,build,pin,dependencies,themeCss:await styles(),panelForVersion,panelPlugin:panelForVersion(codex),codexVersion:codex})
   } finally {

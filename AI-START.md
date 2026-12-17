@@ -1,12 +1,12 @@
 # 创作台双端源码包 · AI 先读这一页
 
-本目录为 1.2.1 双端协作版。两端可选连接 AI Bridge 0.2.0，独立服务需要 Node.js 22.19+。普通版 DSH 和 Codex 仍各自安装插件。协作支持后台文本模型和受限的 DSH 原生子代理、Workflow，原生聊天和整套代理执行另行验收。
+本目录为 1.3.0 双端协作版。两端可选连接 AI Bridge 0.2.1，独立服务需要 Node.js 22.19+。普通版 DSH 和 Codex 仍各自安装插件。协作支持后台文本模型和受限的 DSH 原生子代理、Workflow，原生聊天和整套代理执行另行验收。
 
-这是创作台 1.2.1 双端开发源码。DSH 与 Codex 共用业务源码，分别构建和验收。参见 [更新记录](CHANGELOG-DUAL.md) 与 [版本清单](version.json)。安装请下载对应宿主的 TGZ 或 ZIP。
+这是创作台 1.3.0 双端开发源码。DSH 与 Codex 共用业务源码，分别构建和验收。参见 [更新记录](CHANGELOG-DUAL.md) 与 [版本清单](version.json)。安装请下载对应宿主的 TGZ 或 ZIP。
 
 ## 接手最短路径
 
-1. 从仓库检出 v1.2.1 时请取得完整历史。用下方指令自行导出独立源码包时，请核对 ZIP 的 SHA-256 并解压到新目录。以 Node.js 22.14+、npm、Windows 自带的 bsdtar 为基准。完整测试还需要 Git 可执行程序及创建临时链接的权限；构建解压包无需 Git 历史。
+1. 从仓库检出 v1.3.0 时请取得完整历史。用下方指令自行导出独立源码包时，请核对 ZIP 的 SHA-256 并解压到新目录。以 Node.js 22.14+、npm、Windows 自带的 bsdtar 为基准。完整测试还需要 Git 可执行程序及创建临时链接的权限；构建解压包无需 Git 历史。
 2. 在根目录跑 `npm run verify:source`，确认未改快照及来源。首次跑 `npm run setup` 安装锁定依赖；已有同环境同锁依赖时不必重复安装。
 3. 阅读 [硬性原则](AI-RULES.md)、[兼容声明](compatibility.json)，只读自己的入口：[DSH](adapters/dsh-native/AI-DSH.md) 或 [Codex](adapters/codex/AI-Codex.md)。如果没有新改动，**直接执行本端构建**，不重新移植。
 

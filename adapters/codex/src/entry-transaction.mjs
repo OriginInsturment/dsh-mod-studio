@@ -1,3 +1,4 @@
+import {readableProjectPart} from '../../../design.js'
 import path from 'node:path'
 import {createHash, randomUUID} from 'node:crypto'
 import {lstat,open,readFile,realpath,rename,unlink,writeFile} from 'node:fs/promises'
@@ -45,9 +46,26 @@ export async function ownership(root){
   return data
 }
 async function expectBefore(root,{file,before}){
-  if(await readExact(root,file)!==before)stale('文件已被其他窗口修改，请保留输入并重新预览。')
+  if((before===null?await optionalText(root,file):await readExact(root,file))!==before)stale('文件已被其他窗口修改，请保留输入并重新预览。')
 }
 async function replace(root,change){
+  // Creation/removal is restricted to approved journal types. Resolve
+  // each parent again, including during recovery from private storage.
+  if(change.before===null||change.after===null){
+    const parts=change.file.split('/')
+    if(parts[0]!=='Scripts'||!parts.every(readableProjectPart)||!/(?:[.]cs(?:[.]uid)?|[.]json)$/.test(change.file))bad()
+    let dir=root
+    for(const part of parts.slice(0,-1)){
+      dir=path.join(dir,part)
+      const stat=await lstat(dir)
+      if(!stat.isDirectory()||stat.isSymbolicLink()||path.relative(dir,await realpath(dir)))bad()
+    }
+    await expectBefore(root,change)
+    if(change.after===null)await unlink(await checkedPath(root,change.file))
+    else await writeFile(path.join(root,change.file),change.after,{flag:'wx'})
+    if(await optionalText(root,change.file)!==change.after)stale()
+    return
+  }
   const absolute=await checkedPath(root,change.file)
   const temp=absolute+'.'+randomUUID()+'.tmp'
   await writeFile(temp,change.after,{flag:'wx',mode:(await lstat(absolute)).mode})
@@ -80,7 +98,7 @@ export function transactions(store,checkpoint){
     const changes=reverse(pending.changes)
     const restore=[]
     for(const c of changes){
-      const content=await readExact(root,c.file)
+      const content=await optionalText(root,c.file)
       if(content===c.after)continue
       if(content!==c.before)stale('恢复目标又被手动修改，未覆盖。请先核对文件。')
       restore.push(c)
@@ -90,10 +108,15 @@ export function transactions(store,checkpoint){
     await store.save(root,clean)
   }
   async function commit(data,identity,changes,undoId,validate){
+    for(const c of changes)if(c.before===null||c.after===null){
+      if(identity==='refactor'&&/\.cs(?:\.uid)?$/.test(c.file))continue
+      if(identity==='object-output'&&/^Scripts\/(?:[^/]+\/)*[A-Za-z_]\w*\.(cs|json)$/.test(c.file))continue
+      bad()
+    }
     const {root}=data
     if(data.pending)stale('请先恢复上次中断的原文件修改。')
     for(const c of changes)await expectBefore(root,c)
-    const pending={id:randomUUID(),identity,changes}
+    const pending={id:randomUUID(),at:new Date().toISOString(),identity,changes}
     const journal={...data,pending}
     await store.save(root,journal)
     try{
@@ -101,7 +124,7 @@ export function transactions(store,checkpoint){
         await replace(root,c)
         await checkpoint?.(i)
       }
-      for(const c of changes)if(await readExact(root,c.file)!==c.after)stale()
+      for(const c of changes)if(await optionalText(root,c.file)!==c.after)stale()
       await validate?.()
       const history=data.history.filter(h=>h.identity!==identity)
       if(!undoId)history.unshift(pending)

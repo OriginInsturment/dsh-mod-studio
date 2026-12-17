@@ -1,3 +1,5 @@
+import {ResourcePage} from './resource-page.mjs'
+import {MechanismPage} from './mechanism-page.mjs'
 import {StudioIcon} from './studio-icons.mjs'
 import {CollaborationPage} from './collaboration-page.mjs'
 import {ContentPage} from './content.mjs'
@@ -30,7 +32,7 @@ import { studioElement as h } from '../client-bridge.mjs'
 import {overviewCounts} from './model.mjs'
 
 export const shellLabels = {
-  'tab.collaboration':'AI 协作',
+  'tab.media':'素材资源','tab.mechanisms':'机制管理','tab.collaboration':'AI 协作',
   'tab.analysis':'AI 分析','tab.git':'Git 仓库','tab.release':'发布','tab.ancients':'先古','tab.monsters':'怪物','tab.orbs':'充能球','tab.relics':'遗物','tab.preview':'预览并写入',
   'console.action.pending-summary':'检查待写入文件','console.action.compile-record':'读取编译记录',
   'console.action.startup-issue':'检查上次工程','console.action.recent-list':'读取最近工程','console.action.recent-forget':'移除最近记录',
@@ -63,6 +65,8 @@ export function usePending(api,root,scan,sync,dirty,saveState,drafts,library,ins
 }
 
 export function renderShellPage(tab,ctx){
+  if(tab==='media')return h('main',{className:'ms2-page media-host','data-proto':'media'},h(ResourcePage,{ctx,standalone:true,key:JSON.stringify([ctx.state.root,ctx.state.project.modId,ctx.focus])}))
+  if(tab==='mechanisms')return h(MechanismPage,{ctx,key:JSON.stringify([ctx.state.root,ctx.state.project.modId])})
   if(tab==='collaboration')return h(CollaborationPage,{ctx,key:JSON.stringify([ctx.state.root,ctx.state.project.modId])})
   const props={...ctx,key:ctx.state?.root+tab}
   if(tab==='overview'||tab==='settings')return h(ProjectPage,props)

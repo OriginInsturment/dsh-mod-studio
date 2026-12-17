@@ -1,0 +1,19 @@
+.spine-studio,.spine-studio :is(.spine-body,section){display:flex;flex-direction:column;gap:10px;min-width:0;overflow-wrap:anywhere;line-height:1.5}
+.spine-studio{color:var(--tx);font-size:14px;flex:none}
+.spine-studio .spine-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.spine-studio .spine-bar>*:first-child{margin-right:auto}
+.spine-studio .spine-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,30%);gap:16px}
+.spine-studio .spine-stage{display:grid;place-items:center;overflow:hidden;height:clamp(255px,40vh,470px);grid-template:100% / 100%;color:white;border-radius:10px;background:repeating-conic-gradient(#272c38 0 25%,#212533 0 50%) 0 0 / 24px 24px}
+#studio .spine-studio .spine-stage>:is(img,svg){display:block;object-fit:contain;width:100%;height:100%;max-height:none;max-width:none}
+#studio .spine-studio :is(input,select,button){color:var(--tx);background:var(--panel);border:1px solid var(--line);padding:7px 10px;font:inherit;border-radius:7px;min-width:0;max-width:100%}
+#studio .spine-studio select[size]{flex:1;min-height:150px;width:100%}
+#studio .spine-studio option{padding:4px 6px}
+#studio .spine-studio :is(button,select){cursor:pointer}
+#studio .spine-studio button.ac{background:#6153c7;color:white}
+#studio .spine-studio button:disabled{opacity:.55;cursor:default}
+#studio .spine-studio :focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.spine-studio .spine-meta{padding-top:12px;border-top:1px solid var(--line)}
+.spine-studio .spine-clips{display:flex;gap:6px;flex-wrap:wrap;max-height:90px;overflow:auto}
+.spine-studio .spine-clips code{background:color-mix(in srgb,var(--ac) 11%,var(--panel));border:1px solid var(--line);border-radius:6px;padding:3px 7px;white-space:normal}
+.spine-studio small{font-size:13px;opacity:.85}
+@media(max-width:760px){.spine-studio .spine-grid{grid-template-columns:1fr}}

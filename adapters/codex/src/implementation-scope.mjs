@@ -10,6 +10,7 @@ import {hasInsights,linkedRules} from './insight-handoff.mjs'
 import {rulesForItem} from './rule-evidence.mjs'
 import {dependencyIndex,impact} from './rule-dependencies.mjs'
 import {implementationPrompt} from './implementation-diff.mjs'
+import {mechanismLibrary} from './mechanism-library.mjs'
 
 const unavailable=()=>stale('文件、预设或来源已变化，请刷新并重新核对 AI 写入范围。')
 const one=items=>{if(items.length!==1)unavailable();return items[0]}
@@ -92,7 +93,7 @@ async function skeleton(current,target,tools,file){
   if(files.some(f=>f.path.toLowerCase()===file.toLowerCase()||
     f.declarations?.some(d=>d.className.toLowerCase()===className.toLowerCase())))
     throw Error('存在同名类型或文件，请先核实候选并关联。')
-  if(directory!=='Scripts/Mechanisms'&&directory!=='Scripts'&&!files.some(f=>f.path.startsWith(directory+'/')))
+  if(directory!==current.project?.layout?.modules?.mechanisms?.dir&&directory!=='Scripts/Mechanisms'&&directory!=='Scripts'&&!files.some(f=>f.path.startsWith(directory+'/')))
     throw Error('请选择可读的工程 Scripts 子目录。')
   if(await currentCode(current.root,file)!==null)unavailable()
   const args={className,namespace,directory,mechanism,projectRoot:current.root}
@@ -109,6 +110,14 @@ export async function captureImplementation(current,{target,instruction,desktop=
   if(target.mode==='source'){
     listed=(await tools.reads.fileList()).files
     file=implementationFile(resolveImplementationPath(listed,target.file))
+    if(Object.hasOwn(target,'mechanismRevision')){
+      // inspect() has checked the live project. Recompute the library's read-only
+      // token on every capture (preview/send/apply), without nesting its write lock.
+      const currentLibrary=await mechanismLibrary(root,project.modId,{action:'mechanism-library-read'},
+        {fileList:async()=>({files:listed})},async()=>{})
+      if(currentLibrary.revision!==target.mechanismRevision)
+        stale('机制、来源或代码已变化，请重新核对材料。')
+    }
   }else file=implementationFile(target.mode==='mechanism'?checkMechanismTarget(target):target.file)
   if(!tools.reviewedBatch){
     const w=await readWorkspace(root)

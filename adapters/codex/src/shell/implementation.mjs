@@ -116,6 +116,10 @@ export function ImplementationDialog({ctx,target,onChanged,requiresInstruction,c
   const live=id=>id===sequence.current&&current()
   const call=async (action,body)=>{
     if(!current())throw Error('工程已切换，请重新核对。')
+    if(ctx.mechanismRevision&&['plan','start','apply'].includes(action)){
+      const latest=await ctx.api('mechanism-library-read',{projectRoot:root})
+      if(!current()||latest.revision!==ctx.mechanismRevision)throw Error('机制、来源或代码已变化，请重新核对材料。')
+    }
     return ctx.api('entry-impl-'+action,{projectRoot:root,modId,...body})
   }
   useLayoutEffect(()=>{

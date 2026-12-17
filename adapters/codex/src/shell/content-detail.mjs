@@ -1,4 +1,5 @@
 import {FieldSync} from './field-sync.mjs'
+import {WorkButton,contentText} from './work-button.mjs'
 import {PI} from './prototype.mjs'
 import {Fragment,useLayoutEffect,useRef,useState} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
@@ -103,14 +104,17 @@ export function ContentDetail({ctx,row,edit,editSource,keywordIndex,upgraded,tog
       setDel(null)
     }catch(error){say(error.message)}finally{lock(false)}
   }
-  return h('aside',{className:'dp ct-evidence',tabIndex:-1,ref:detailRef,'aria-label':'条目详情'},
+  return h('aside',{id:'ct-detail-pane',hidden:!!ctx.folded,className:'dp ct-evidence',tabIndex:-1,ref:detailRef,'aria-label':'条目详情'},
     btn('↑ 返回列表',goBack,'tiny ct-listBack'),
+    h('div',{className:'ct-assets-link'},btn(tab==='cards'?'查看卡面素材':'查看相关素材',()=>ctx.navigate('media',{category:({cards:'cards',powers:'powers',potions:'potions',relics:'relics',events:'backgrounds',enchantments:'icons'})[tab]||'images',file:item.portrait||item.icon||item.backgroundImage||item.image||'',section:'content',sourceName:item.title||item.className,sourceTab:tab,sourceId:row.id}),'tiny')),
     h(Fragment,null,
       tab==='cards'?h(CardValues,{ctx,row,key:draft?.uid||item.className,actions,
         renderCard:card=>h('div',{className:'ct-cardPreview'},h(tools.GameCard,{t,card,size:'large',upgraded,keywordIndex,showStatus:false}),
           upgradeSwitch(upgraded,toggle))}):h(Badge,{ctx,item}),
       tab!=='cards'&&h('div',{className:'dname'},item.title||item.className),
       tab!=='cards'&&actions,
+      tab!=='cards'&&!ctx.multiSelect&&h(WorkButton,{ctx,category:'contents',title:titles[tab]+'核对',disabled:!!locked,
+        note:locked?'请先处理未完成的预设草稿。':'仅包含本条目摘要。预设优先，不含源码。',text:()=>contentText(titles[tab],item,source(row))}),
       copying&&h('span',{role:'status'},'正在核对原文件…'),
       tab!=='cards'&&h(Fragment,null,
         h('div',{className:'dsub'},meta(ctx,item)),
@@ -138,6 +142,7 @@ export function ContentDetail({ctx,row,edit,editSource,keywordIndex,upgraded,tog
     refs.length>0&&group('词条与机制',...refs.map((label,i)=>h('div',{className:'lk3',key:i},h(PI,{name:'tag'}),label))),
     languages.length>0&&group('语言',h('div',{className:'ct-languages'},languages.map(x=>h('span',{key:x.code},x.code+' · '+(x.total==null?'未识别':x.covered+'/'+x.total))))),
     linked&&group('设计来源',hint(document.title||linked.name),original?h('blockquote',null,excerpt):hint('未定位到当前原文'),
+      btn('关联机制',()=>ctx.navigate('mechanisms',{designId:linked.id}),'tiny'),
       btn('查看设计文档',()=>ctx.navigate('design',{id:linked.docId,...(original?{section:linked.id}:{})}),'tiny'),
       ctx.ruleReview&&original&&btn('核对关联规则',()=>ctx.navigate('code',{section:'rules',ruleItem:linked.id}),'tiny'),
       ctx.ruleReview&&original&&ctx.implementationEnabled&&btn('联动预览',()=>ctx.navigate('code',{section:'rules',ruleItem:linked.id,batch:true}),'tiny')),

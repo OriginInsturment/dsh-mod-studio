@@ -2,6 +2,9 @@ import {useState,useEffect} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {ProtoPage,PI} from './prototype.mjs'
 import {FileActions,relativeFile} from './workflows.mjs'
+import {MediaIntegrity} from './media-integrity.mjs'
+import {WorkButton} from './work-button.mjs'
+import {B2Dialog} from './studio-plans.mjs'
 import {TestWorkflow} from './test-workflow.mjs'
 
 export function compileView({root,attempt,compiling,record}){
@@ -23,6 +26,8 @@ const versionRows=(version,dependencies)=>{
   return version?.dependencies||[]
 }
 export function VerifyPage(ctx){
+  const [integrity,inspectMedia]=useState(false)
+  const [rounds,showRounds]=useState(false)
   const {api,compiling,state:{root,manifest,project}}=ctx
   const attempt=ctx.lastAttempt.current
   const [result,set]=useState(null),[error,fail]=useState(''),[cancelling,wait]=useState(false)
@@ -110,17 +115,28 @@ export function VerifyPage(ctx){
       dependencyData&&h('small',null,[dependencyData.configured?'.modstudio/dependencies.json':'尚未配置 .modstudio/dependencies.json（依赖 ID → 仓库地址）',dependencyData.checkedAt&&('检查于 '+new Date(dependencyData.checkedAt).toLocaleString('zh-CN'))].filter(Boolean).join(' · ')),
       version?.notes?.length>0&&h('ul',{className:'adapt-notes'},...version.notes.map((note,index)=>h('li',{key:index},note))),
       h('div',{className:'cs-row'},button(adaptBusy?'正在检查…':'检查版本',runAdaptCheck,adaptBusy||compiling,true),
+        version&&h(WorkButton,{ctx,category:'verify',title:'版本适配排查',label:'分配适配排查…',disabled:adaptBusy||depsBusy||compiling,
+          text:()=>['版本适配 · '+versionLabel(version.status),'游戏 · '+(game?.installedVersion||'未知'),'目标 · '+(target?.gameVersion||'未声明'),
+            '基础库 · '+(target?.libraryLabel||'未知'),...dependencyRows.map(x=>[x.id,'最低 '+(x.minVersion||'未知'),
+              dependencyData?'最新 '+(x.latest||'未知'):'本机 '+(x.installedVersion||'未知'),dependencyStateLabel(x.state)].join(' · '))].join('\n')}),
         button(depsBusy?'正在检查依赖…':'检查依赖仓库',runDependencyCheck,depsBusy||compiling)),
       h('small',null,'只读取版本信息，不会自动改写代码；代码结构问题请用本页「编译」按钮确认。')))
   return h(ProtoPage,{page:'verify',className:'cs-verify'},
     versionCard,
     h('section',{className:'hero'},h('h2',null,'验证'),h('p',null,'编译检查 · '+(project.modName||project.modId)),
+      button('素材检查',()=>inspectMedia(true)),
+      integrity&&h(MediaIntegrity,{ctx,close:()=>inspectMedia(false)}),
+      button('机制分层验证',()=>showRounds(true)),
+      rounds&&h(B2Dialog,{ctx,mode:'verify',close:()=>showRounds(false)}),
       ctx.testWorkflow&&h(TestWorkflow,{ctx}),
       ctx.ruleReview&&button('检查规则与影响范围',()=>ctx.navigate('code',{section:'rules'})),
       ctx.ruleReview&&ctx.implementationEnabled&&button('联动预览与写入历史',()=>ctx.navigate('code',{section:'rules',batch:true}))),
     h('div',{id:'out'},h('div',{className:'big '+(compiling?'run':!record||record.error?.code==='mod-studio/compile-cancelled'?'idle':record.passed?'ok':'no'),'data-status':display},h('span',{className:'ico'},h(PI,{name:record?(record.passed?'check':'warn'):'clock'})),
       h('div',{role:'status'},h('h2',null,display),h('p',null,record?.at?new Date(record.at).toLocaleString('zh-CN'):compiling?'正在运行编译，请稍候。':'编译结果会保存在本机。')),
       !!record?.errors?.length&&button('定位错误 · '+record.errors.length,jumpError),
+      record&&h(WorkButton,{ctx,category:'verify',title:'编译排查',label:'分配编译排查…',
+        note:'本次编译结果与诊断信息，不含控制台日志或源码。可在下方按文件单独分配。',
+        text:()=>[display,record.error?.message,...[...groups].flatMap(([file,items])=>[file,...items.map(diagnosticText)])].filter(Boolean).join('\n')}),
       compiling?button(cancelling?'正在取消…':'取消编译',cancel,cancelling):button('编译',ctx.compileProject,ctx.busy,true)),
     (error||record?.error?.message)&&h('div',{className:'cs-alert',role:'alert'},error||record.error.message),
     ctx.testWorkflow&&h('small',{className:'ms2-hint'},'游戏测试与反馈中可编排取牌、遗物、状态和遭遇的手动复现步骤。'),
@@ -138,8 +154,10 @@ export function VerifyPage(ctx){
           const position=file+':'+item.line+':'+(item.column||1)
           try{await navigator.clipboard.writeText(position);report('已复制 '+position)}catch{report('位置：'+position)}
         }))),
+      h(WorkButton,{ctx,category:'verify',title:'编译诊断排查',label:'分配此组诊断…',text:()=>[file,...items.map(diagnosticText)].join('\n')}),
       h(FileActions,{ctx,file,generated:owned.has(file),request:'请分析编译诊断 '+file+'\n'+items.map(x=>[x.code,x.line,x.column,x.message].filter(Boolean).join(' ')).join('\n')}))),
     !compiling&&h('div',{className:'note2'},h('small',null,record?'编译通过后，仍需在游戏里验证实际效果。在发布页按版本记录实测结果。':'建议先预览并写入，再编译并在游戏里加载确认。'),
       record&&button('前往发布',()=>ctx.navigate('release'))),
     tail&&h('details',null,h('summary',null,'编译输出 · 末尾 40 行'),h('pre',null,tail))))
 }
+const diagnosticText=x=>[x.severity,x.code,x.line&&'L'+x.line,x.column&&'列 '+x.column,x.message].filter(Boolean).join(' · ')

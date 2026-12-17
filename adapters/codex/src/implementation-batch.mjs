@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto'
 import {matchesCliProfile} from './cli-profile.mjs'
 import {hash,readWorkspace,stale} from './review-store.mjs'
 import {ruleDecisions} from './rule-decisions.mjs'
+import {mechanismLibrary} from './mechanism-library.mjs'
 import {captureBatch} from './implementation-batch-scope.mjs'
 import {planGroups} from './implementation-plan.mjs'
 import {batchDiff,batchPrompt,schema} from './implementation-batch-diff.mjs'
@@ -60,16 +61,21 @@ export function createBatchImplementation({local,runner,route,serial,inspect,loc
     const value=await readWorkspace(p.root)
     if(!value)changed()
     const decisions=await ruleDecisions(local.ruleDecisions,p.root,p.modId,tools.ledger,value,{action:'desktop-rules-read'})
+    if(p.options.mechanismRevision){
+      const latest=await mechanismLibrary(p.root,p.modId,{action:'mechanism-library-read'},tools.reads,async()=>{})
+      if(latest.revision!==p.options.mechanismRevision)throw Error('当前机制材料已变化，请从机制管理重新发起。')
+    }
     const snapshot=await captureBatch(tools,value,decisions,p.options)
     const stamp=hash([snapshot.stamp,p.options,p.settings,p.executor,p.profile,p.nativeSelection])
     if(!matchesCliProfile(p,runner)||p.stamp&&p.stamp!==stamp)changed()
     return {...snapshot,stamp}
   }
-  async function plan(identity,{executor,selected,policy,classes={},instruction='',settings,repairLimit,repair}){
+  async function plan(identity,{executor,selected,policy,mechanismRevision,required,classes={},instruction='',settings,repairLimit,repair}){
     if(!Array.isArray(selected)||!selected.length||new Set(selected).size!==selected.length||
       !['item','phase','final'].includes(policy)||![0,1,2].includes(repairLimit)||!settings||
       JSON.stringify([selected,classes]).length>60000)throw Error('请核对所选条目、审阅方式和修复上限。')
-    const options=structuredClone({selected,classes,instruction,policy,repairLimit,repair})
+    if(mechanismRevision&&(policy!=='final'||!Array.isArray(required)||!required.length||required.some(id=>!selected.includes(id))))changed()
+    const options=structuredClone({selected,classes,instruction,policy,repairLimit,repair,...(mechanismRevision?{mechanismRevision,required}:{})})
     const p={...identity,options,...route({executor,settings},true)}
     const snapshot=await locked(identity,()=>capture(p))
     const {items,stamp,presetRevisions,sources}=snapshot
@@ -92,6 +98,10 @@ export function createBatchImplementation({local,runner,route,serial,inspect,loc
       order.stops=[]
     }
     const stages=createStages(order,snapshot)
+    if(mechanismRevision){
+      const actual=new Set(stages.flatMap(stage=>stage.ids))
+      if(required.some(id=>!actual.has(id)))throw Error('所选依赖组有受阻条目，未建立部分任务。请先核对来源、代码绑定与规则。')
+    }
     const planId=randomUUID()
     const view={...order,...p.settings,executor:p.executor,nativeSelection:p.nativeSelection,planId,policy,repairLimit,stages,repairIssue:repair?.id,
       items:items.filter(i=>selected.includes(i.id)||order.missing.includes(i.id))

@@ -35,7 +35,7 @@ export async function ledgerFor(store,root){
 
 // Both host processes can edit the same design file. Hold the lock across
 // the revision check and all writes, not while the author is reviewing.
-export async function withWorkspaceLock(root,operation){
+export async function withWorkspaceLock(root,operation,recoveryId,mappingRecoveryId,objectRecoveryId){
   const file=await recordFile(root,'design','workspace')
   const lock=file+'.lock'
   await mkdir(path.dirname(file),{recursive:true})
@@ -57,7 +57,16 @@ export async function withWorkspaceLock(root,operation){
     await unlink(lock)
     handle=await open(lock,'wx')
   }
-  try{await handle.writeFile(String(process.pid));return await operation()}
+  try{
+    await handle.writeFile(String(process.pid))
+    const output=await readRecord(root,'design','output-pending')
+    if(output&&(!objectRecoveryId||output.id!==objectRecoveryId))stale('请先在原宿主的机制管理中恢复对象生成。')
+    const mapping=await readRecord(root,'design','mapping-pending')
+    if(mapping&&(!mappingRecoveryId||mapping.id!==mappingRecoveryId))stale('请先在原宿主的机制管理中恢复中断的字段批次。')
+    const marker=await readRecord(root,'design','refactor-pending')
+    if(marker && (!recoveryId||marker.id!==recoveryId))stale('上次重构未完成，请在原宿主的代码结构中恢复。')
+    return await operation()
+  }
   finally{await handle.close();await unlink(lock)}
 }
 
