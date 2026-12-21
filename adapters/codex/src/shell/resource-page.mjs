@@ -1,3 +1,4 @@
+import {Dial} from './vanilla-profile.mjs'
 import {ProjectTree,isArtFile,parentOf} from './project-tree.mjs'
 import {Folders,Groups,writableFolder} from './media-folders.mjs'
 import {ArtRoles} from './art-roles.mjs'
@@ -239,6 +240,7 @@ export function ResourcePage({ctx,standalone=false,selectImage,initialCategory})
     origin.section==='code'&&btn('返回代码结构',()=>ctx.back(),false,locked),
     origin.section==='content'&&btn('返回内容',()=>ctx.back(),false,locked),
     origin.section==='mechanism'&&btn('返回机制',()=>ctx.navigate('mechanisms',{id:origin.itemId,restoreView:true}),false,locked),btn('重新扫描',()=>run(reload),false,locked),
+    inTree&&btn('原版场景',()=>ctx.navigate('source',{section:'scenes',refGroup:'场景',origin:'media'}),false,locked),
     !selectImage&&h(GodotEditorButton,{ctx,disabled:locked}),
     !selectImage&&btn('提示词与参考图',()=>showBrief(true),false,locked),
     !selectImage&&btn('素材检查',()=>openStudio('check'),false,locked),
@@ -329,6 +331,8 @@ export function ResourcePage({ctx,standalone=false,selectImage,initialCategory})
     visibleDetail&&!visibleDetail.preview&&file.type==='图片'&&hint('当前格式或大小不支持预览。'),
     row(hint([file.width&&file.width+' × '+file.height,sizeOf(file.size)].filter(Boolean).join(' · '))),
     h('code',null,file.path),
+    !selectImage&&visibleDetail?.dial&&h('details',{className:'vp-fold',open:true,key:file.path},h('summary',null,'表盘结构核对'),
+     h(Dial,{key:file.digest,dial:visibleDetail.dial}),btn('对照原版角色',()=>ctx.navigate('source',{section:'models',refGroup:'角色',origin:'media'}),false,locked)),
     !selectImage&&data.groups?.some(g=>g.paths.includes(file.path))&&h('div',{className:'mg-tags'},
       ...data.groups.filter(g=>g.paths.includes(file.path)).map(g=>btn(g.name,()=>{viewMode('groups');chooseGroup(g.id);pick(file.path)},false,locked,{key:g.id}))),
     !selectImage&&mode==='roles'&&roleInfo?.roles?.[file.path]&&h('div',{className:'mg-evidence'},...roleInfo.roles[file.path].map((r,i)=>h('p',{key:i},

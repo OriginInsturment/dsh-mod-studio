@@ -492,7 +492,7 @@ export function Code({ctx,w,save,result,tools,history,refreshAI,notify,workspace
     toggle(target==='flow');scan(target==='legacy')
   }
   const tabBar=box('bar',h('h2',null,'代码结构'),box('tabs',...TABS.map(entry=>tab(entry.label,()=>chooseTab(entry.id),activeTab===entry.id))),space(),
-    btn('素材资源 ↗',()=>ctx.navigate('media',{section:'code'})),tools)
+    btn('原版 Hook',()=>ctx.navigate('source',{section:'hooks',refGroup:'常用流程',origin:'code'})),btn('素材资源 ↗',()=>ctx.navigate('media',{section:'code'})),tools)
   if(editing)return h(EntityEntry,{ctx,...editing,close:()=>open(null)})
   if(review&&network==='rules')return h(Fragment,null,tabBar,h(RuleWorkbench,{key:workspaceRevision,ctx,w,workspaceRevision}))
   if(network)return h(Fragment,null,tabBar,h(DirectoryStatus,{ctx}),h(NetworkPage,{ctx,w,kind:network,history:history||[],refreshAI,notify}))

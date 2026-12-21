@@ -1,3 +1,8 @@
+import {flowCatalog} from './flow-catalog.mjs'
+import {checkedResource} from './shell/resource-model.mjs'
+import {resourceCode} from './resource-code.mjs'
+import {checkRefs,distinctStatus,gamePower,resourceRefs} from './shell/flow-status.mjs'
+import {checkedFlow,checkedScene,describeFlow} from './shell/flow-model.mjs'
 import {casesIssue} from './shell/verification-cases.mjs'
 import {defaultsFor,lineage} from './shell/group-progress.mjs'
 import {readableProjectPart} from '../../../design.js'
@@ -53,6 +58,11 @@ function validate(data){
     requireOk(label(x.kind)&&Array.isArray(x.groupIds)&&x.groupIds.every(k=>groups.has(k))&&
       new Set(x.groupIds).size===x.groupIds.length&&Array.isArray(x.sources)&&x.sources.every(s=>s&&typeof s.text==='string'))
     for(const r of index(x.rules).values()){
+      if(Object.hasOwn(r,'flow')||Object.hasOwn(r,'flowScene')){
+        r.flow=checkedFlow(r.flow)
+        r.flowScene=checkedScene(r.flowScene)
+        requireOk(r.text===describeFlow(r.flow),'编排与规则文字不一致，请重新核对。')
+      }
       const issue=casesIssue(r.cases)
       requireOk(!issue,issue)
       requireOk(Array.isArray(r.extraBindings||[]))
@@ -171,9 +181,27 @@ function archiveEvidence(r,old){
 }
 const checked=result=>['静态检查通过','编译通过','游戏验证通过','验证失败'].includes(result)
 function implementationKey(data,x,r){
-  return hash([r.text,r.test,r.scope,x.text,x.values,mappingContext(data,x),[r,...r.extraBindings||[]].map(b=>[b.file,b.method])])
+  return hash([r.text,r.test,r.scope,x.text,x.values,mappingContext(data,x),[r,...r.extraBindings||[]].map(b=>[b.file,b.method]),...(r.flow?[r.flow]:[])])
 }
-function evaluate(data,files,prior,legacy=false,confirm){
+function projectResources(records,files,library){
+  if(records===undefined)return []
+  requireOk(Array.isArray(records)&&records.length<=64,'资源目录格式无效，请核对机制库。')
+  const seen=new Set()
+  return records.map(r=>{
+    const spec=checkedResource(r.spec)
+    const type=spec.namespace+'.'+spec.name,file=spec.folder+'/'+spec.name+'.cs'
+    requireOk(!seen.has(type.toLowerCase()),'存在重复的资源遗物类型。')
+    seen.add(type.toLowerCase())
+    const source=files.get(file)
+    const invalid=!!(library&&library!==r.library)||!source||source.parseFailed||source.fingerprint!==r.hash||
+      !['base','ritsu'].includes(r.library)||fingerprint(resourceCode(spec,r.library))!==r.hash||
+      [...files.values()].flatMap(f=>f.declarations||[]).filter(d=>d.className===spec.name).length!==1
+    return {kind:'resource',type,file,spec,invalid}
+  })
+}
+function evaluate(data,files,prior,legacy=false,confirm,catalog=[]){
+  const availablePowers=new Map(catalog.filter(x=>x.kind!=='resource').map(x=>[x.type,x.file]))
+  const resources=new Map(catalog.filter(x=>x.kind==='resource').map(x=>[x.type,x]))
   for(const x of data.items){
     const previous=prior?.items.find(y=>y.id===x.id)
     const schema=data.types.find(t=>t.id===x.kind)
@@ -188,14 +216,28 @@ function evaluate(data,files,prior,legacy=false,confirm){
         previous?.sourceHistory?.flatMap(s=>s.exceptions||[]).find(y=>y.id===r.id&&y.sourceId===r.sourceId)
       const links=[r,...r.extraBindings||[]].filter(b=>b.file)
       const signatures=links.map(b=>[b.file,b.method,files.get(b.file)?.fingerprint||null])
-      const digest=hash([r.text,r.test,r.state,x.text,x.values,x.sources.map(s=>[s.sourceId,s.docId,normalized(s.text)]),signatures,context,r.scope])
+      const dependencies=r.flow?[...new Set(distinctStatus(r.flow).map(s=>s.power).filter(p=>!gamePower(p)))]:[]
+      delete r.unresolvedPowers
+      for(const type of dependencies){
+        const path=availablePowers.get(type)
+        if(!path||path===r.file)(r.unresolvedPowers??=[]).push(type)
+        signatures.push(['power',type,path,files.get(path)?.fingerprint||null])
+      }
+      delete r.unresolvedResources
+      for(const type of r.flow?resourceRefs(r.flow):[]){
+        const entry=resources.get(type)
+        if(!entry||entry.invalid||entry.file===r.file||r.flow.steps.some(s=>s.resource===type&&s.slot>=entry.spec.slots.length))
+          (r.unresolvedResources??=[]).push(type)
+        signatures.push(['resource',type,entry?.spec,files.get(entry?.file)?.fingerprint||null])
+      }
+      const digest=hash([r.text,r.test,r.state,x.text,x.values,x.sources.map(s=>[s.sourceId,s.docId,normalized(s.text)]),signatures,context,r.scope,...(r.flow?[r.flow,r.flowScene]:[])])
       const matches=links.map(b=>{
         const file=files.get(b.file),signature=String(b.method||'').replace(/\s/g,'')
         const members=file?.declarations?.flatMap(x=>x.members||[])||[]
         const found=members.filter(m=>['方法','构造','运算符','转换','析构'].includes(m.kind)&&(m.name===signature||m.signature?.replace(/\s/g,'')===signature))
         return !file?.parseFailed&&signature&&found.length===1?found[0].line:0
       })
-      const invalid=matches.includes(0)
+      const invalid=matches.includes(0)||!!r.unresolvedPowers?.length||!!r.unresolvedResources?.length
       r.boundLine=matches[0]||0
       r.invalidBinding=invalid
       const currentKey=implementationKey(data,x,r)
@@ -260,7 +302,9 @@ export async function mechanismLibrary(root,modId,args,reads,check){
       return entries
     }
     const fileList=await scan()
+    const catalog=reads.text?await flowCatalog({files:fileList},reads):[]
     const files=new Map(fileList.map(f=>[f.path,f]))
+    catalog.push(...projectResources(prior?.resources,files,reads.resourceLibrary))
     const signature=list=>list.map(f=>[f.path,f.fingerprint])
     const token=value=>revision(root,[modId,value,w,signature(fileList)])
     const v=write&&args.verification,events=prior?.events||[]
@@ -275,6 +319,11 @@ export async function mechanismLibrary(root,modId,args,reads,check){
       requireOk(original.items.every(old=>data.items.some(x=>x.id===old.id)),'不能在保存时移除既有对象。')
     }
     validate(data)
+    if(commit&&!v&&reads.text)for(const item of data.items)for(const rule of item.rules){
+      if(!rule.flow)continue
+      const old=original.items.find(x=>x.id===item.id)?.rules.find(r=>r.id===rule.id)
+      if(hash(old?.flow??null)!==hash(rule.flow)||old?.file!==rule.file)checkRefs(rule.flow,catalog,rule.file)
+    }
     const candidates=sourcesOf(data,available,w)
     if(data!==original&&!legacy){
       for(const old of original.items){
@@ -283,7 +332,7 @@ export async function mechanismLibrary(root,modId,args,reads,check){
         requireOk([...old.sources,...old.sourceHistory||[]].every(s=>!s.sourceId||ids.has(s.sourceId)),'请先归档原来源，保留来源历史。')
       }
     }
-    const library=evaluate(data,files,prior?.library,legacy,commit&&!v?args.confirmImplementation:null)
+    const library=evaluate(data,files,prior?.library,legacy,commit&&!v?args.confirmImplementation:null,catalog)
     const event=retry||(v?applyVerification(library,v,events):null)
     const currentVersions=sourceVersions(w,library)
     let record=prior
@@ -321,7 +370,7 @@ export async function mechanismLibrary(root,modId,args,reads,check){
       record=await readRecord(root,'design','mechanism-library')
       if(hash(record)!==hash(next))stale('写入后机制库已变化，请重新核对。')
     }
-    return {library,objectOutputs:record?.objectOutputs||[],currentVersions,sourceHistory:record?.sourceHistory,groupHistory:record?.groupHistory||[],revision:token(record),candidates,files:[...files.keys()],migration:commit?null:migration,event}
+    return {library,catalog,objectOutputs:record?.objectOutputs||[],currentVersions,sourceHistory:record?.sourceHistory,groupHistory:record?.groupHistory||[],revision:token(record),candidates,files:[...files.keys()],migration:commit?null:migration,event}
   }
   return write?withWorkspaceLock(root,run):run()
 }

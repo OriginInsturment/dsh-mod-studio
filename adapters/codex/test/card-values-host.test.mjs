@@ -323,7 +323,7 @@ test('live rendering preserves calculation metadata and regenerates an absent de
   await host.dispatch('scan',{projectRoot:project})
   const data=await ok('read')
   const card=await ok('render',{revision:data.revision,changes:[{id:'var:CalculationBase',before:3.75,after:4.75}]})
-  assert.match(card.descriptionRich,/\[blue\]3\[\/blue\]/)
+  assert.equal(card.descriptionRich,'造成3点伤害。')
   assert.match(card.descriptionUpgradedRich,/\[green\]4\[\/green\]/)
   await writeFile(target,source.replace('new DamageVar(5, ValueProp.Move), new CardsVar(1)','new EnergyVar(1)').replace('DynamicVars.Damage.UpgradeValueBy(2);',''))
   await host.dispatch('scan',{projectRoot:project})

@@ -133,6 +133,7 @@ function BoundEditor({ctx,entry,mode,type,close,card,keywordIndex,renderPage,swi
       !fullCard&&!renderPage&&mode!=='logic'&&h('b',null,design?'仅修改设计文档 · 保存后待重新识别':'编辑原文件 · '+(entry.file||entry.key)),
       entry.kind==='monsterRule'&&hint('影响范围：此通用规则适用的全部怪物，不是单个怪物。'),
       mode==='source'&&!record?.warnings?.length&&hint('文案与效果独立保存，请核对显示数值、占位符和实际效果。'),
+      mode==='source'&&fields.some(f=>f.key.startsWith('locale:'))&&hint('原文件编辑须保留现有标签和占位符。新增文字样式请在预设中操作。'),
       notice&&h('p',{role:'status'},notice),
       error&&h('p',{role:'alert'},error),
       (record?.warnings||[]).map((w,i)=>h('small',{key:i},w)),

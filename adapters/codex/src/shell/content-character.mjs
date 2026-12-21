@@ -362,6 +362,7 @@ function CharacterSheet({ctx,props,view,all,switchTo,update,applyProject,onCreat
    h('section',{className:'chero ms2-charHero',...marker(draft?.uid)},
     h('div',{className:'por ms2-charHeroPortrait'},h(PI,{name:'user'}),code?.image&&code.imageExists!==false&&h('img',{src:ctx.contentTools.assetUrl(code.image),alt:'',onError:e=>e.currentTarget.hidden=true})),
     h('div',{className:'cb'},h('h2',null,hero.title||hero.className,charChanged&&h('i',{className:'ct-dirty-dot','aria-hidden':true,title:'尚未写入'})),h('code',null,hero.className),
+      action('原版角色对照',()=>ctx.navigate('source',{section:'models',refGroup:'角色',origin:'character'})),
       action('查看角色立绘',()=>ctx.navigate('media',{section:'content',category:'portraits',file:hero.portrait||code?.backgroundImage||hero.backgroundImage||(code?.imageExists!==false&&code?.image)||hero.image||'',sourceName:hero.title||hero.className,sourceTab:'character'})),
       h(WorkButton,{ctx,category:'contents',title:'角色核对',choices:()=>all.map(name=>{
         const preset=name===props.character?.className?props.character:props.characters.find(x=>x.className===name)

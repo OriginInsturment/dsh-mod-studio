@@ -1,6 +1,6 @@
 # Creation Studio for Codex
 
-### Codex 1.3.1 使用说明
+### Codex 1.3.2 使用说明
 
 - 在「设计文档 → AI 识别」选择「后台 CLI」或「聊天识别」。两种方式分别保存模型和推理强度。仅切换选项不会发送材料，必须重新确认所选文档。进行中请先完成或取消，切换不会迁移未完成的工作。
 - 后台 CLI 向本机 Codex 配置的模型服务发送选中材料。配置变动后需重新核对，旧版断点可能无法恢复。额度显示仅供参考，请以实际服务的计费为准。
@@ -67,7 +67,7 @@
 
 双端开发请先读 [根目录 AI-START](../../AI-START.md)。推荐使用根目录的 `npm run build:codex` 或 `npm run build:all`，不会修改本机市场 dist。本文的旧本机安装流程仅供已获确认的本机安装使用。源码 ZIP 中不提供历史原型素材和维护仓库的辅助提取工具。
 
-**Codex 1.3.1** · 基于 DSH v1.1.6 的共享核心，携带双端写入保护。按 [中文安装说明](release/README-zh.md) 配置。不要将自动生成的仓库源码 ZIP 当作插件安装包。
+**Codex 1.3.2** · 基于 DSH v1.1.6 的共享核心，携带双端写入保护。按 [中文安装说明](release/README-zh.md) 配置。不要将自动生成的仓库源码 ZIP 当作插件安装包。
 
 To package a portable copy, build to a fresh --out-dir without --workspace, then copy the three files from release/ to its root and zip the entire directory including .agents/. Refresh the dependency license notices when the lockfile changes.
 
@@ -75,7 +75,7 @@ Codex host adapter for dsh-mod-studio. The original studio UI, parser, semantic
 generator and Host operations are reused; the DSH package remains unchanged.
 
 Current reviewed core package: **1.0.25**, source commit `bf8ec8f`; Codex
-release: **1.3.1**, adapted to DSH `v1.1.6`. The pinned source adds
+release: **1.3.2**, adapted to DSH `v1.1.6`. The pinned source adds
 external document references, DOCX/code-text decoding, mechanism parsing and
 skeleton previews, card deletion, and on-demand concept text. The Codex host
 keeps project identity checks, explicit write confirmation, and separate data

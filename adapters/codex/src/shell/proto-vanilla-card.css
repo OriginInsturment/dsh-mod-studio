@@ -1,0 +1,26 @@
+/* StsColors and scenes/cards/card.tscn. Keep studio labels outside the game preview theme-aware. */
+.ms2-gameCard .ms2-gameDescription,
+.ms2-gameCard .ms2-gameBanner span,
+.ms2-gameCard .ms2-gameCost,
+.ms2-gameCard .ms2-gameKeywordLine{color:var(--vr-cream,#FFF6E2)}
+.ms2-gameCard .ms2-gameKeywordLine{opacity:1}
+.ms2-gameCard .ms2-gameDescription .ms2-rt-gold,
+.ms2-gameCard .ms2-gameKeywordLine .ms2-rt-diffup{color:var(--vr-gold,#EFC851)}
+.ms2-gameCard .ms2-gameDescription .ms2-rt-red{color:var(--vr-red,#FF5555)}
+.ms2-gameCard .ms2-gameDescription .ms2-rt-green,
+.ms2-gameCard[data-upgraded] .ms2-gameBanner span,
+.ms2-gameCard .ms2-gameBody .ms2-rt-diffup,
+.ms2-gameCard[data-cost-upgraded] .ms2-gameCost{color:var(--vr-green,#7FFF00)}
+.ms2-gameCard .ms2-gameDescription .ms2-rt-diffup{background:none}
+.ms2-gameCard .ms2-gameDescription .ms2-rt-blue{color:var(--vr-blue,#87CEEB)}
+.ms2-gameCard .ms2-gameDescription .ms2-rt-purple{color:var(--vr-purple,#EE82EE)}
+.ms2-gameCard .ms2-gameDescription .ms2-rt-aqua{color:var(--vr-aqua,#2AEBBE)}
+.ms2-gameCard .ms2-gameDescription .ms2-rt-pink{color:var(--vr-pink,#FF78A0)}
+.ms2-gameCard .ms2-gameDescription .ms2-rt-orange{color:var(--vr-orange,#FFA518)}
+.ms2-gameCard .ms2-gameDescription .ms2-gameKeywordLine [data-vr-key="Retain"]{color:var(--vr-key-Retain,var(--vr-gold,#EFC851))}
+.ms2-gameCard .ms2-gameDescription .ms2-gameKeywordLine [data-vr-key="Innate"]{color:var(--vr-key-Innate,var(--vr-gold,#EFC851))}
+.ms2-gameCard .ms2-gameDescription .ms2-gameKeywordLine [data-vr-key="Unplayable"]{color:var(--vr-key-Unplayable,var(--vr-gold,#EFC851))}
+.ms2-gameCard .ms2-gameDescription .ms2-gameKeywordLine [data-vr-key="Sly"]{color:var(--vr-key-Sly,var(--vr-gold,#EFC851))}
+.ms2-gameCard .ms2-gameDescription .ms2-gameKeywordLine [data-vr-key="Ethereal"]{color:var(--vr-key-Ethereal,var(--vr-gold,#EFC851))}
+.ms2-gameCard .ms2-gameDescription .ms2-gameKeywordLine [data-vr-key="Exhaust"]{color:var(--vr-key-Exhaust,var(--vr-gold,#EFC851))}
+.ms2-gameCard .ms2-gameDescription .ms2-gameKeywordLine [data-vr-key="Eternal"]{color:var(--vr-key-Eternal,var(--vr-gold,#EFC851))}

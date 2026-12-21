@@ -9,6 +9,7 @@ import {EntryEditor,entryCall} from './entry-editor.mjs'
 import {RolePage,RoleSource,roleSection} from './role-page.mjs'
 import {EntryActions,entryRef} from './entry-actions.mjs'
 import {newPresetNamer} from './class-suggestions.mjs'
+import {FormatField} from './vanilla-format.mjs'
 
 export const termRef=x=>x.fieldName?x.className+'.'+x.fieldName:x.holder&&x.holder!=='CardKeyword'&&x.field?x.holder+'.'+x.field:x.code||x.field
 export function referenceTips(ctx){
@@ -142,7 +143,7 @@ export function TermEditor({ctx,kind,existing,seed,close,onDone,page=false,readD
       tip&&mechanic&&field('关联机制',select('关联机制',x.mechanism||'',['',...choices],v=>set('mechanism',v),{'':'选择设计文档或代码类'})),
       check('启用',x.enabled!==false,v=>set('enabled',v))
   ]
-  const description=field('说明',area(x.description,v=>set('description',v)))
+  const description=h(FormatField,{label:'说明',className:'ct-field s4'},area(x.description,v=>set('description',v)))
   const message=blocked&&hint(levelIssue||(reading?'正在核对默认数值…':variable&&!Number.isFinite(x.value)?'请填写默认数值。':protectedRef?'此词条仍有引用，请先移除引用再修改标识。':duplicate?'已有相同标识的预设。':'请检查名称、标识符或关联机制。'))
   const actions=bar(btn('取消',close),btn('保存',save,'accent',{disabled:blocked}))
   if(!page)return h(ctx.Modal,{title:(existing?'编辑':'新建')+titles[kind],onClose:close},

@@ -7,6 +7,8 @@ import {mediaIntegrity} from './media-integrity.mjs'
 import {visualSlots} from './visual-slots.mjs'
 import {soundCues} from './sound-cues.mjs'
 import {objectOutput} from './object-output.mjs'
+import {vanillaSettings} from './vanilla-settings.mjs'
+import {vanillaService} from './vanilla-library.mjs'
 import {sourceOperations} from './source-operations.mjs'
 import {studioOperations} from './studio-operations.mjs'
 import {layoutSettings} from './layout-settings.mjs'
@@ -339,6 +341,17 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       return result
     }
   }
+  const vanilla=vanillaService({
+    mount:async()=>{
+      const config=await guardData(path.join(dataRoot,'source-area.json'))
+      const saved=await readJson(config)
+      return saved?.sourcePath?sourcePath(saved.sourcePath):null
+    },
+    check:(candidate,tree=false)=>{
+      checkExcluded(candidate,tree)
+      if(within(dataRoot,candidate)||(tree&&within(candidate,dataRoot)))throw Error('参考范围与创作台数据重叠。')
+    }
+  })
   const serial = createQueue()
   // Keep tab writes ordered and independent of long compiles. Reads of the
   // same file must join this queue too: on Windows they can block rename().
@@ -566,6 +579,12 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
     if (typeof action !== 'string' || !payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('Invalid studio action or payload.')
     const args = { ...payload, action }
     await guardStudioStorage()
+    if(action==='vanilla-library'){
+      try{
+        const result=await vanilla(args)
+        return {status:200,body:{ok:true,...result}}
+      }catch(error){return {status:409,body:{ok:false,error:{code:'mod-studio/vanilla',message:error.code?'请检查原版目录与访问权限。':error.message}}}}
+    }
     if (action === 'read-external-doc') return { status: 200, body: await readExternalDocument(await guardExternalDocument(args.path)) }
     if (action === 'external-list') return { status: 200, body: { ok: true, ...(await listExternalFiles(args.path)) } }
     if (action === 'import-external-buffer') return { status: 200, body: await readExternalBuffer(args) }
@@ -634,6 +653,7 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       const root = current.root
       const success = data => ({status:200,body:{ok:true,...data}})
       const reads = projectReads(root,contentPath,localizationEntries,readStudioOwnership)
+      reads.resourceLibrary=current.project?.library
       try {
         if(action==='studio-git-restore'||action.startsWith('source-ops-')||action.startsWith('b2-')||['mechanism-library-read','mechanism-library-save','layout-read','layout-save'].includes(action)){
           const guard=async()=>{
@@ -642,8 +662,9 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
           }
           if(action==='studio-git-restore'||action.startsWith('source-ops-')||action.startsWith('b2-')){
             await guard()
+            if(['b2-vanilla-read','b2-vanilla-save'].includes(action))return success(await vanillaSettings(root,current.project.modId,args,guard))
             if(action.startsWith('b2-godot-'))return success(await godotEditor({root,modId:current.project.modId,args,guard}))
-            if(['b2-visual-save','b2-sound-output','b2-resource-retain','b2-cues-save','b2-object-output','source-ops-batch','studio-git-restore','b2-resource-undo','b2-resource-organize','source-ops-refactor','source-ops-revert','source-ops-constant','source-ops-save','source-ops-undo','source-ops-recover','b2-resource-import','b2-new-folder','b2-resource-bind','b2-restore'].includes(action)){
+            if(['b2-visual-save','b2-sound-output','b2-resource-retain','b2-cues-save','b2-object-output','source-ops-batch','studio-git-restore','b2-resource-undo','b2-resource-organize','source-ops-refactor','source-ops-revert','source-ops-constant','source-ops-flow','source-ops-save','source-ops-undo','source-ops-recover','b2-resource-import','b2-new-folder','b2-resource-bind','b2-restore'].includes(action)){
               await ensureGroupSettled(current)
               await entryEdit.guard(current)
               await reviews.unlocked(root)
@@ -655,6 +676,11 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
             }
             const handler=action.startsWith('b2-art-')?artBrief:action==='b2-media-integrity'?mediaIntegrity:action==='b2-sound-output'?soundOutput:action==='b2-spine-read'?spineRead:action.startsWith('b2-visual-')?visualSlots:action.startsWith('b2-cues-')?soundCues:action==='b2-object-output'?objectOutput:action.startsWith('source-ops-')?sourceOperations:studioOperations
             return success(await handler({root,modId:current.project.modId,args,reads,guard,local,current,
+              readFlowDrafts:async()=>{
+                const fresh=await scanCurrent(root,current.project.modId)
+                if(fresh.project.library!==current.project.library)stale('工程框架已切换，请刷新后重新预览。')
+                return {...await reviews.readDrafts(fresh),editing:[...await buffers.read(root),...await revisions.read(root)].map(r=>r.value)}
+              },
               readMediaRefs:async()=>[await local.review.drafts(root)??current.drafts,await buffers.read(root),await revisions.read(root)]}))
           }
           if(action.startsWith('layout-')){
@@ -1019,6 +1045,7 @@ export async function createHost({ collabHome, workspace, data, excludedRoots = 
       body.recordedAt = at
     }
     if (body.ok && action === 'set-project') await withLastTab(body)
+    if(body.ok&&['source-clear','source-configure'].includes(action))await vanilla({op:'clear'})
     if (body.ok && ['source-clear','source-configure'].includes(action) && startupIssue?.scope === 'mount') startupIssue = null
     if (body.ok && ['set-project','create-project'].includes(action)) await remember(body.project || body.state?.project,action==='set-project'?args.relocateFrom:null)
     if(body.ok&&['set-project','create-project','clear-project'].includes(action)){

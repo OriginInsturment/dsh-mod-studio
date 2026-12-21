@@ -1,4 +1,5 @@
 import {organize,readCollections} from './media-collections.mjs'
+import {energyScene} from './energy-inspect.mjs'
 import {artRoles} from './art-roles.mjs'
 import {visualRefs} from './visual-slots.mjs'
 import {soundCueRefs} from './sound-cues.mjs'
@@ -184,7 +185,14 @@ export async function resources(ctx){
   }
   const notes=await inspectResource(file,paths,refs,reads)
   if(file.type==='音频'&&!audioInfo)notes.push(file.unknown?'无法读取或超过 16 MiB 的试听上限。':'音频格式不支持、损坏或扩展名不符。')
-  return {preview,audio,audioInfo,notes,uses,unreadable:[...new Set(unreadable)]}
+  let dial
+  if(file.digest&&/\.tscn$/i.test(file.path)&&file.size<=524288){
+   const bytes=await reads.bytes(file.path,524288)
+   if(sha(bytes)!==file.digest)stale()
+   dial=energyScene(bytes.toString('utf8'),file.path)
+   await guard()
+  }
+  return {...(dial?{dial}:{}),preview,audio,audioInfo,notes,uses,unreadable:[...new Set(unreadable)]}
  }
  return withWorkspaceLock(root,async()=>{
   await guard()

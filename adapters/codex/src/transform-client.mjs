@@ -1,5 +1,6 @@
 import {fullForms} from './full-forms.mjs'
 import {transformCardFit} from './card-fit.mjs'
+import {transformVanillaCard} from './vanilla-card.mjs'
 import {readerBindings} from './reader-bindings.mjs'
 import {withRelicTiming} from './relic-scan.mjs'
 import { studioName, studioVersion } from './branding.mjs'
@@ -43,7 +44,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
     `!customFrame && card.rarity!=='Ancient' && h('img',{className:'ms2-portraitBorder',src:imageToken('frame','border-'+(type==='Attack'?'attack':type==='Power'?'power':'skill')),alt:''}),
         h('span',{className:'ms2-gameCost'},h('img',{className:'ms2-energyArt',src:card.bigEnergy?assetUrl(card.bigEnergy):imageToken('frame','energy'),alt:''}),h('b',null,cost)),`,'game textures')
   body = replaceOne(body,/h\('div', \{ className: 'ms2-gameBanner' \}, h\('span', \{ title \}, title\)\)/g,
-    "h('div',{className:'ms2-gameBanner'},h('img',{src:frameUrl(card.rarity==='Ancient'?'ancient-banner':'banner'),alt:''}),h('span',{title,style:{fontSize:Math.min(8.6,69/(title.length+Number(upgraded)))+'cqw',color:upgraded?'#98ff67':'#fff'}},title+(upgraded?'+':'')))",'game title')
+    "h('div',{className:'ms2-gameBanner'},h('img',{src:frameUrl(card.rarity==='Ancient'?'ancient-banner':'banner'),alt:''}),h('span',{title,style:{fontSize:Math.min(8.6,69/(title.length+Number(upgraded)))+'cqw'}},title+(upgraded?'+':'')))",'game title')
   body = replaceOne(body,/h\('span', \{ className: 'ms2-gameTypeTag' \}, typeLabel\(type\)\)/g,
     "h('span',{className:'ms2-gameTypeTag'},h('img',{src:imageToken('frame','plaque'),alt:''}),h('b',null,typeLabel(type)))",'game type')
   body=replaceOne(body,/function cardDisplayCost\(card, upgraded\) \{\n      if \(card.costX\) return 'X'/g,
@@ -274,6 +275,7 @@ export function transformClient(input, topics = [],catalog='', version = studioV
           h('p',{className:'ms2-hint'},'可直接输入其他磁盘的父目录，工作区保持不变。'),`,'creation path')
   body=replaceOne(body,/busy \? t\('project.creating'\) : t\('project.create'\)/g,"busy ? t('project.creating') : form.openAfterCreate===false?'仅创建':t('project.create')",'create only label')
   body=replaceOne(body,/t\('project.newHint'\)/g,"'创建基础工程、清单、入口类、目录与图标。'","creation hint")
+  body=transformVanillaCard(body,replaceOne)
   body=fullForms(transformCardFit(body),replaceOne)
   body=readerBindings(body,replaceOne,catalog)
   body=body.replace('const STYLES = '+String.fromCharCode(96),'const LEGACY_STYLES = '+String.fromCharCode(96))

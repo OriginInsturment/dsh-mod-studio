@@ -11,9 +11,26 @@ import {Badge} from './content-detail.mjs'
 import {FullFormTips,reconcileLevels} from './full-form-tips.mjs'
 import {meta,kindOf} from './content-catalog.mjs'
 import {TermEditor,termRef} from './content-terms.mjs'
+import {FormatArea,FormatField} from './vanilla-format.mjs'
 import {btn,hint,bar,input,check,select,field} from './content-ui.mjs'
+import {powerDurationIssue} from '../power-duration.mjs'
 
 const unique=xs=>[...new Set(xs.filter(Boolean))]
+const durations={none:'不自动递减',enemy:'敌方回合结束',owner:'持有者一侧回合结束'}
+function powerDuration(draft,setDraft,library){
+  const blocked=powerDurationIssue({...draft,durationTick:'enemy'},library)
+  const active=draft.durationTick!==undefined&&draft.durationTick!=='none'
+  const options=blocked?['none']:Object.keys(durations)
+  const value=draft.durationTick===undefined?'none':draft.durationTick
+  return h('div',null,field('持续时间',h('select',{'aria-label':'持续时间',className:'ms2-input',
+    value:options.includes(value)?value:'',disabled:!!blocked&&!active,
+    onChange:e=>setDraft({...draft,durationTick:e.target.value})},
+    !options.includes(value)&&h('option',{value:'',disabled:true},'当前设置不可用'),
+    options.map(k=>h('option',{key:k,value:k},durations[k])))),
+    hint(blocked||'自动递减时，施加的层数就是剩余时长。指定一方回合结束时减 1 层。'),
+    !blocked&&value==='owner'&&hint('按阵营判断，联机同侧额外回合也会计入。'),
+    !blocked&&active&&hint('游戏设置 SkipNextDurationTick 时会跳过一次递减，例如玩家受到减益时。'))
+}
 // Native selects otherwise display their first option even when the value
 // is missing or the project defines a type the default list doesn't know.
 export function CompleteSelect({value,options=[],labels={},...attrs}){
@@ -92,7 +109,8 @@ export function Editor({ctx,props,draft,setDraft,save,keywordIndex,editing,form=
   const start=(kind,key)=>setInline({kind,key})
   const [discard,confirmDiscard]=useState(false)
   const onCancel=()=>confirmDiscard(true)
-  const issue=conflict?'正式预设已变更、已删除或缺少原始记录。草稿已保留，可复制为新预设或放弃草稿。':preparePreset(ctx,draft).issue
+  const issue=conflict?'正式预设已变更、已删除或缺少原始记录。草稿已保留，可复制为新预设或放弃草稿。':
+    preparePreset(ctx,draft).issue||(tab==='powers'&&powerDurationIssue(draft,project.library))
   const onSave=()=>{if(!issue)return save(draft)}
   function attach(x){
     const {kind,key}=inline
@@ -102,8 +120,11 @@ export function Editor({ctx,props,draft,setDraft,save,keywordIndex,editing,form=
   }
   const Form=tools[({cards:'Card',powers:'Power',relics:'Relic',potions:'Potion',events:'Event',enchantments:'Enchantment'})[tab]+'PresetForm']
   const manual=capabilities(tab,draft,project).manual
+  if(tab==='powers')manual[0]='其他触发时机和自定义行为需要手写。'
   const studio={
+    formatArea:FormatArea,formatField:FormatField,
     select:CompleteSelect,powers:drafts.powers,
+    duration:tab==='powers'&&powerDuration(draft,setDraft,project.library),
     removeOption:(stage,option)=>{
       const remove=()=>setDraft({...draft,stages:draft.stages.map(s=>s!==stage?s:
         {...s,options:s.options.filter(o=>o!==option)})})
@@ -118,7 +139,7 @@ export function Editor({ctx,props,draft,setDraft,save,keywordIndex,editing,form=
     preview:tab==='events'?h(EventSummary,{stages:draft.stages}):
       tab==='enchantments'?h(EnchantSample,{ctx,draft,keywordIndex}):
       tab==='potions'?hint(potionSummary(draft)):
-      tab==='powers'?hint('叠层与独立实例可在表单中设置，特殊行为需手写触发。'):null
+      tab==='powers'?hint('持续时间 · '+(powerDurationIssue(draft,project.library)||durations[draft.durationTick??'none'])+'。可设置叠层与独立实例，特殊行为需手写触发。'):null
   }
   function updatePreset(next){
     if(tab==='events')return updateFullEvent(next)

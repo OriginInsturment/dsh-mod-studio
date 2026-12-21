@@ -1,3 +1,4 @@
+import {VanillaPage} from './vanilla-page.mjs'
 import {ResourcePage} from './resource-page.mjs'
 import {MechanismPage} from './mechanism-page.mjs'
 import {StudioIcon} from './studio-icons.mjs'
@@ -65,6 +66,7 @@ export function usePending(api,root,scan,sync,dirty,saveState,drafts,library,ins
 }
 
 export function renderShellPage(tab,ctx){
+  if(tab==='source')return h(VanillaPage,{ctx,key:JSON.stringify([ctx.state.root,ctx.source?.root,ctx.focus?.section,ctx.focus?.refGroup])})
   if(tab==='media')return h('main',{className:'ms2-page media-host','data-proto':'media'},h(ResourcePage,{ctx,standalone:true,key:JSON.stringify([ctx.state.root,ctx.state.project.modId,ctx.focus])}))
   if(tab==='mechanisms')return h(MechanismPage,{ctx,key:JSON.stringify([ctx.state.root,ctx.state.project.modId])})
   if(tab==='collaboration')return h(CollaborationPage,{ctx,key:JSON.stringify([ctx.state.root,ctx.state.project.modId])})

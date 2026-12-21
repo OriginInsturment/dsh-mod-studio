@@ -127,7 +127,7 @@ export function SourceCardEditor({ctx,entry,card:source,keywordIndex,fields,valu
       basic('Frame','卡框路径',{},{list:'sc-images'})),
     section('scroll','描述',sourceField(editable(description),card.description,update),
       ...others.map(f=>sourceField(editable(f),value(f.key),update)),
-      hint('请保留原有标签和占位符。固定数字不会随效果自动更新。'),basic('CustomText','附加文本')),
+      hint('请保留原有标签和占位符。新增文字样式请在预设中操作。固定数字不会随效果自动更新。'),basic('CustomText','附加文本')),
     h('div',{className:'ms2-actionsRow'},basic('Starter','起始牌')),
     row(card.starter&&basic('StarterCount','起始数量'),
       card.starter&&basic('StarterFor','起始角色',{},{list:'sc-heroes'}),basic('Appearance','出现方式',appearances)),

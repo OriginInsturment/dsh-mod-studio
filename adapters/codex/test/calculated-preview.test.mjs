@@ -35,7 +35,7 @@ test('library damage uses the upgraded base and a separately upgraded extra, not
     'DynamicVars.CalculationBase.UpgradeValueBy(2); DynamicVars.ExtraDamage.UpgradeValueBy(1m);')
   const text='{CalculatedDamage:diff()} / {ExtraDamage:diff()}'
   assert.deepEqual(values(item,text),['7 / 3','9 / 4'])
-  assert.deepEqual(values(item,text,true),['[blue]7[/blue] / [blue]3[/blue]','[green]9[/green] / [green]4[/green]'])
+  assert.deepEqual(values(item,text,true),['7 / 3','[green]9[/green] / [green]4[/green]'])
   assert.deepEqual(values(item,'{Damage}'),['5','5'])
 })
 
@@ -61,12 +61,12 @@ test('library hides the targeting branch and resolves its nested alternative',as
   assert.deepEqual(values(item,'抽{IsTargeting:{CalculatedCards:diff()}|{Cards:diff()}}张。'),['抽2张。','抽2张。'])
 })
 
-test('leave ordinary card highlighting intact and ignore upgrades on another card',async()=>{
+test('leave unchanged diff values uncolored like the game and ignore upgrades on another card',async()=>{
   const item=await card(`new DamageVar(5m,ValueProp.Move), new CalculationBaseVar(7), new ExtraDamageVar(2),
     new CalculatedDamageVar(ValueProp.Move).WithMultiplier(Count)`,
     'DynamicVars.Damage.UpgradeValueBy(2); other.DynamicVars.CalculationBase.UpgradeValueBy(8); this.DynamicVars.ExtraDamage.UpgradeValueBy(1);')
   assert.equal(resolve('{Damage:diff()} {CalculatedDamage:diff()} {ExtraDamage:diff()}',item,true,true),
-    '[blue]7[/blue] [blue]7[/blue] [green]3[/green]')
+    '7 7 [green]3[/green]')
 })
 
 test('shown values truncate after upgrading; decimal coefficients and amounts retain the sign',async()=>{

@@ -1,3 +1,6 @@
+import {resourceCode} from './resource-code.mjs'
+import {checkedResource} from './shell/resource-model.mjs'
+import {planFlowClass,checkClassTarget,planNewClass} from './flow-class-output.mjs'
 import path from 'node:path'
 import {lstat,mkdir,realpath} from 'node:fs/promises'
 import {checkedImplementationFile,readableProjectPart} from '../../../design.js'
@@ -86,12 +89,21 @@ function render(type,item,t){
 }
 async function plan(ctx){
  const {root,modId,reads,args,guard,local}=ctx
- const raw=await readExact(root,libFile)
- const record=JSON.parse(raw.replace(/^\uFEFF/,''))
+ const raw=await optionalText(root,libFile)
+ const record=raw===null?null:JSON.parse(raw.replace(/^\uFEFF/,''))
  const listing=await reads.fileList()
- const data=await mechanismLibrary(root,modId,{action:'mechanism-library-read'},{fileList:async()=>listing},guard)
+ const data=await mechanismLibrary(root,modId,{action:'mechanism-library-read'},{...reads,fileList:async()=>listing},guard)
  if(data.revision!==args.libraryRevision||data.migration)stale('请先升级或刷新机制库。')
  const library=data.library,item=library.items.find(x=>x.id===args.itemId)
+ if(Object.hasOwn(args,'resource')){
+  requireOk(!Object.hasOwn(args,'flowClass')&&args.modId===modId&&!!modId,'资源工程标识或操作无效。')
+  const resource=checkedResource(args.resource)
+  const text=resourceCode(resource,ctx.current.project.library)
+  const target=record??{version:2,modId,library}
+  return planNewClass(ctx,{raw,record:target,listing,data,directories,libFile},{...resource,resource,kind:'relics',label:'战斗资源',text})
+ }
+ requireOk(record,'请先保存机制条目。')
+ if(Object.hasOwn(args,'flowClass'))return planFlowClass(ctx,{raw,record,listing,data,item,directories,libFile})
  const type=library.types.find(x=>x.id===item?.kind)
  requireOk(item&&type&&!item.needsSourceReview&&!item.ownershipReview&&!item.sources.some(s=>s.stale),'先核对对象归属和来源。')
  const error=plannedFields(library,item).error
@@ -129,6 +141,20 @@ async function plan(ctx){
  requireOk(Buffer.byteLength(after)<=6*1024*1024,'机制库超过可恢复修改的大小。')
  return {preview:{...t,stamp,missing,skipped,before,text,unchanged:text===before},changes:[{file,before,after:text},{file:libFile,before:raw,after}]}
 }
+// If other source has started using a new resource, removing it can
+// break the build even though the mechanism library itself did not change.
+async function checkResourceRemoval(ctx,change){
+ if(!change.resourcePeers||change.after!==null)return
+ const known=new Map(change.resourcePeers)
+ const name=path.basename(change.file,'.cs')
+ for(const f of (await ctx.reads.fileList()).files){
+  if(f.path===change.file||!f.path.toLowerCase().endsWith('.cs'))continue
+  if(f.fingerprint&&known.get(f.path)===f.fingerprint)continue
+  requireOk(f.fingerprint&&!f.parseFailed&&!f.large,'存在无法核实的脚本，暂不能撤销资源。')
+  const {text}=await ctx.reads.text(f.path)
+  requireOk(!text.includes(name)&&!text.includes('\\u')&&!text.includes('\\U'),'新改动的脚本可能引用此资源，请先核对 '+f.path)
+ }
+}
 export async function objectOutput(ctx){
  const {root,modId,local,guard,args}=ctx
  const key='object-output:'+modId,marker='output-pending'
@@ -140,7 +166,10 @@ export async function objectOutput(ctx){
    await writeRecord(r,'design',marker,null)
    await local.projectOps.save(r,key,data)
   }
- }})
+ }},undefined,async change=>{
+  if(change.flowBindings)await checkClassTarget(ctx,change.file)
+  await checkResourceRemoval(ctx,change)
+ })
  const status=()=>tx.status(root,modId)
  async function run(){
   await guard()
@@ -151,24 +180,29 @@ export async function objectOutput(ctx){
    const op=state.pending||state.history[0]
    requireOk(op,'本机暂无可恢复的生成记录。')
    const [fileChange]=op.changes.filter(c=>c.file!==libFile)
-   const stamp=revision(root,state)
+   const source=await optionalText(root,fileChange.file)
+   if(!fileChange.notCreated&&fileChange.flowBindings&&source!==fileChange.before)await checkClassTarget(ctx,fileChange.file)
+   if(!fileChange.notCreated&&source!==fileChange.before)await checkResourceRemoval(ctx,{...fileChange,after:fileChange.before})
+   const stamp=revision(root,[state,source])
    for(const c of op.changes){
+    if(c.notCreated)continue
     const disk=await optionalText(root,c.file)
     if(disk!==c.after&&(!state.pending||disk!==c.before))stale('文件或机制库已被后改，请先人工核对。')
    }
-   if(!args.confirm)return {stamp,file:fileChange.file,before:fileChange.after,text:fileChange.before,recovering:!!state.pending}
+   if(!args.confirm)return {stamp,flowBindings:fileChange.flowBindings,file:fileChange.file,before:fileChange.notCreated?null:source,text:fileChange.before,recovering:!!state.pending}
    if(args.stamp!==stamp||args.confirm!==true)stale()
    if(state.pending)await tx.recover(state)
    else await tx.undo(state,op)
    return {restored:true}
   }
   if(state.pending)stale('请先恢复未完成的生成。')
-  const {preview,changes}=await plan(ctx)
+  const {preview,changes,validate,checkNames}=await plan(ctx)
   if(!args.confirm)return preview
   if(args.confirm!==true||preview.stamp!==args.stamp||preview.unchanged)stale()
   await guard()
+  await checkNames?.()
   await directories(root,preview.folder,true)
-  return tx.commit(state,'object-output',changes,null,guard)
+  return tx.commit(state,'object-output',changes,null,validate||guard)
  }
  if(!args.confirm)return run()
  return withWorkspaceLock(root,run,undefined,undefined,args.undo?(await status()).pending?.id:undefined)

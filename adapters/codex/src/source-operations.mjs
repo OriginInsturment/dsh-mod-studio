@@ -1,3 +1,4 @@
+import {flowWrite} from './flow-write.mjs'
 import {refactor} from './refactor.mjs'
 import {mappingBatch,pendingMapping} from './mapping-batch.mjs'
 import {constantEdit} from './constant-target.mjs'
@@ -106,6 +107,7 @@ export async function sourceOperations({root,modId,args,reads,guard,local}){
   try{checkedImplementationFile(file)}catch{writable=false}
   writable=writable&&!/Pool\.cs$/i.test(file)&&sourceOrigin(file,disk.text,manifest,fingerprint(disk.text))==='手写'&&!Object.hasOwn(manifest.files,file)&&!Object.hasOwn(manifest.standalone||{},file)
   const stamp=revision(root,[id,disk.text,manifest,history])
+  if(action==='source-ops-flow')return flowWrite({root,modId,args,reads,guard,local,history,journal,writable,record,manifest,disk,stamp})
   if(action==='source-ops-constant'){
    if(!writable||history.pending||record)throw Error('仅可写入无待处理修改、无草稿的手写 Scripts 常量。')
    const listing=await reads.fileList()

@@ -1,0 +1,55 @@
+#studio .cb-lab{display:flex;flex-direction:column;gap:12px;flex:1;min-width:0;min-height:0}
+#studio .cb-lab>.vr-row>strong{font-size:17px;margin-right:6px}
+#studio .cb-lab>.vr-row>button{margin-left:auto}
+#studio .cb-work{display:grid;grid-template-columns:clamp(272px,31%,394px) minmax(0,1fr);min-height:0;gap:16px;flex:1}
+#studio .cb-inputs,#studio .cb-output{min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;display:flex;flex-direction:column;gap:12px;padding:2px 5px 18px 1px}
+#studio .cb-inputs>*,#studio .cb-output>*{flex:none}
+#studio .cb-inputs{padding:15px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+#studio .cb-inputs h3{padding-top:10px;border-top:1px solid var(--line)}
+#studio .cb-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 12px}
+#studio .cb-grid label{display:grid;gap:4px;color:var(--mu);font-size:13px;min-width:0}
+#studio .cb-grid input[type=number]{width:100%;font:600 15px Consolas,monospace;padding:8px 10px}
+#studio .cb-grid input:invalid{border-color:var(--bad)}
+#studio .cb-inputs .vr-row label{display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+#studio .cb-inputs .vr-row input[type=checkbox]{appearance:auto;min-height:0;width:15px;height:15px;margin:0;padding:0;accent-color:var(--ac)}
+#studio .cb-inputs details{border-top:1px solid var(--line);padding-top:10px}
+#studio .cb-inputs details[open]>*+*{margin-top:8px}
+#studio .cb-inputs details small{display:block}
+#studio .cb-inputs .cb-cases input{flex:1;width:116px}
+#studio .cb-inputs .cb-cases select{max-width:100%;flex:1}
+#studio .cb-lab .vr-btn[aria-pressed=true]{border-color:var(--ac);background:color-mix(in srgb,var(--ac) 16%,var(--panel));color:var(--tx)}
+#studio .cb-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+#studio .cb-metric,#studio .cb-trace,#studio .cb-evidence{border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:14px}
+#studio .cb-metric{display:grid;gap:5px;align-content:center;min-width:0}
+#studio .cb-metric strong{font:600 20px/1.35 Consolas,monospace;overflow-wrap:anywhere}
+#studio .cb-metric.guard strong{color:var(--ac2)}
+#studio .cb-metric.health strong{color:light-dark(#187055,#77e0bf)}
+#studio .cb-metric.loss strong{color:light-dark(#aa3636,#ff9690)}
+#studio .cb-bars{height:5px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:-4px}
+#studio .cb-bars>div{height:100%;background:#35b68e;border-radius:5px}
+#studio .cb-rounds{display:grid;gap:5px;max-height:235px;overflow:auto;scrollbar-width:thin;min-width:0}
+#studio .cb-lab .cb-hit{display:grid;grid-template-columns:65px 72px 76px minmax(0,1fr) auto;gap:7px;align-items:center;text-align:left;font-size:14px;min-height:42px;font-variant-numeric:tabular-nums}
+#studio .cb-flags{display:flex;flex-wrap:wrap;gap:5px}
+#studio .cb-tag{display:inline-flex;align-items:center;padding:2px 7px;font-size:12px;color:var(--tx);border-radius:6px;background:color-mix(in srgb,var(--ac) 20%,transparent)}
+#studio .cb-tag.amber{background:color-mix(in srgb,#df9624 24%,transparent)}
+#studio .cb-tag.blue{background:color-mix(in srgb,#27a6dc 22%,transparent)}
+#studio .cb-tag.red{background:color-mix(in srgb,#dc4c55 22%,transparent)}
+#studio .cb-trace,#studio .cb-evidence{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#studio .cb-trace p{color:var(--tx);font-size:14px;font-variant-numeric:tabular-nums}
+#studio .cb-formula{font-size:16px;padding:18px;border-radius:8px;background:var(--panel2)}
+#studio .cb-evidence .cb-step{display:flex;align-items:center;gap:5px;border-top:1px solid var(--line)}
+#studio .cb-lab .cb-ref{background:none;border:0;display:flex;flex-wrap:wrap;flex:1;justify-content:space-between;gap:8px;text-align:left;padding:8px 3px}
+#studio .cb-ref small{font:12px/1.55 Consolas,monospace}
+@container vr (max-width:930px){
+ #studio .cb-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #studio .cb-lab .cb-hit{grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+ #studio .cb-flags{grid-column:1/-1;grid-row:2}
+ #studio .cb-flags:empty{display:none}
+}
+@container vr (max-width:740px){
+ #studio .cb-work{display:block;overflow:auto}
+ #studio .cb-inputs,#studio .cb-output{overflow:visible}
+ #studio .cb-output{margin-top:16px}
+ #studio .cb-lab>.vr-row>button{margin-left:0}
+ #studio .cb-lab .cb-hit{font-size:12px;gap:3px}
+}

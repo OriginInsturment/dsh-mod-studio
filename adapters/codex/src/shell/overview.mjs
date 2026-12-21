@@ -65,7 +65,7 @@ export function ProjectPage(ctx) {
       h('p',{style:heroText},libName[library]+' · '+(state.scan?.filesScanned||0)+' 个文件'+(empty?'':' · 上次写入 '+time(state.lastSync?.at)))),
     empty ? h('section',null,h('h3',null,t('shell.start')),
       h('div',{className:'list'},h('ol',{className:'steps'},
-        h('li',{className:'cs-step'},'确认基础库与依赖',h('span',{className:'go'},go('工程设置',()=>ctx.navigate('settings',{section:'dependencies'})))),
+        h('li',{className:'cs-step'},'确认基础库与依赖',h('span',{className:'go'},go('工程设置',()=>ctx.navigate('settings',{section:'dependencies'})),' / ',go('原版图鉴',()=>ctx.navigate('source',{section:'overview',origin:'overview'})))),
         h('li',{className:'cs-step'},'写设计文档，或直接新建第一个内容',h('span',{className:'go'},go('写设计文档',()=>ctx.navigate('design')),' / ',go('直接创建卡牌',()=>ctx.navigate('cards',{section:'new'})))),
         h('li',{className:'cs-step'},'预览并写入，再编译',h('span',{className:'go'},go('预览并写入',()=>ctx.openPreview())))))) :
     h('section',null,h('h3',null,'内容'),

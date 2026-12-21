@@ -48,12 +48,13 @@ export async function ownership(root){
 async function expectBefore(root,{file,before}){
   if((before===null?await optionalText(root,file):await readExact(root,file))!==before)stale('文件已被其他窗口修改，请保留输入并重新预览。')
 }
-async function replace(root,change){
+async function replace(root,change,created){
   // Creation/removal is restricted to approved journal types. Resolve
   // each parent again, including during recovery from private storage.
   if(change.before===null||change.after===null){
     const parts=change.file.split('/')
-    if(parts[0]!=='Scripts'||!parts.every(readableProjectPart)||!/(?:[.]cs(?:[.]uid)?|[.]json)$/.test(change.file))bad()
+    const mechanismFile=change.file==='.modstudio/design/mechanism-library.json'
+    if(!mechanismFile&&(parts[0]!=='Scripts'||!parts.every(readableProjectPart)||!/(?:[.]cs(?:[.]uid)?|[.]json)$/.test(change.file)))bad()
     let dir=root
     for(const part of parts.slice(0,-1)){
       dir=path.join(dir,part)
@@ -61,8 +62,13 @@ async function replace(root,change){
       if(!stat.isDirectory()||stat.isSymbolicLink()||path.relative(dir,await realpath(dir)))bad()
     }
     await expectBefore(root,change)
-    if(change.after===null)await unlink(await checkedPath(root,change.file))
-    else await writeFile(path.join(root,change.file),change.after,{flag:'wx'})
+    if(change.after===null){
+      await unlink(await checkedPath(root,change.file))
+    }else{
+      const handle=await open(path.join(root,change.file),'wx')
+      created?.()
+      try{await handle.writeFile(change.after)}finally{await handle.close()}
+    }
     if(await optionalText(root,change.file)!==change.after)stale()
     return
   }
@@ -76,13 +82,13 @@ async function replace(root,change){
   }finally{await unlink(temp).catch(()=>{})}
 }
 function reverse(changes){
-  return changes.map(({file,before,after})=>({file,before:after,after:before})).reverse()
+  return changes.map(({file,before,after,flowBindings,resourcePeers})=>({file,before:after,after:before,...(flowBindings?{flowBindings}:{}),...(resourcePeers?{resourcePeers}:{})})).reverse()
 }
 
 // Journal and most recent per-entry backup live in private, host-controlled
 // storage, never inside the mod or its source archive. No path supplied by
 // the renderer is used for recovery. Caller holds the shared project lock.
-export function transactions(store,checkpoint){
+export function transactions(store,checkpoint,beforeChange){
   async function status(root,modId){
     const data=await store.get(root)
     if(!data)return {version:1,root,modId,history:[]}
@@ -95,7 +101,7 @@ export function transactions(store,checkpoint){
   }
   async function recover(data){
     const {root,pending}=data
-    const changes=reverse(pending.changes)
+    const changes=reverse(pending.changes.filter(c=>!c.notCreated))
     const restore=[]
     for(const c of changes){
       const content=await optionalText(root,c.file)
@@ -103,6 +109,7 @@ export function transactions(store,checkpoint){
       if(content!==c.before)stale('恢复目标又被手动修改，未覆盖。请先核对文件。')
       restore.push(c)
     }
+    for(const change of restore)await beforeChange?.(change)
     for(const change of restore)await replace(root,change)
     const {pending:omit,...clean}=data
     await store.save(root,clean)
@@ -110,6 +117,7 @@ export function transactions(store,checkpoint){
   async function commit(data,identity,changes,undoId,validate){
     for(const c of changes)if(c.before===null||c.after===null){
       if(identity==='refactor'&&/\.cs(?:\.uid)?$/.test(c.file))continue
+      if(identity==='object-output'&&c.file==='.modstudio/design/mechanism-library.json'&&changes.some(x=>x.flowBindings))continue
       if(identity==='object-output'&&/^Scripts\/(?:[^/]+\/)*[A-Za-z_]\w*\.(cs|json)$/.test(c.file))continue
       bad()
     }
@@ -119,9 +127,13 @@ export function transactions(store,checkpoint){
     const pending={id:randomUUID(),at:new Date().toISOString(),identity,changes}
     const journal={...data,pending}
     await store.save(root,journal)
+    // Do not unlink an identical file created by a concurrent writer.
+    // Existing paths still need full conflict checks, even before their turn.
+    const created=new Set()
     try{
       for(const [i,c] of changes.entries()){
-        await replace(root,c)
+        await beforeChange?.(c)
+        await replace(root,c,()=>created.add(c))
         await checkpoint?.(i)
       }
       for(const c of changes)if(await optionalText(root,c.file)!==c.after)stale()
@@ -131,7 +143,12 @@ export function transactions(store,checkpoint){
       await store.save(root,{...data,history:history.slice(0,20)})
       return {undoId:undoId?null:pending.id}
     }catch(e){
-      try{await recover(journal)}catch{throw Error('文件与备份不一致，已保留恢复记录。请先恢复中断修改。')}
+      const rollback=changes.map(c=>c.before===null&&!created.has(c)?{...c,notCreated:true}:c)
+      const recovery={...journal,pending:{...pending,changes:rollback}}
+      try{
+        if(rollback.some(c=>c.notCreated))await store.save(root,recovery)
+        await recover(recovery)
+      }catch{throw Error('文件与备份不一致，已保留恢复记录。请先恢复中断修改。')}
       throw e
     }
   }

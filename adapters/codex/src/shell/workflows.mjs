@@ -477,7 +477,7 @@ function SettingsForm(ctx){
         field('描述','description')),div('hint3','Mod ID 和命名空间会影响内容 ID 与旧档。版本号请在发布页修改。'),
         edited.current&&note('清单未保存 · 输入仅在本次会话保留。'),
         stale&&warn('清单已在其他地方修改。请先复制需要保留的输入，然后重新载入。'),
-        div('cs-row',stale&&btn('放弃本页编辑并重新载入',()=>refresh(true)),btn('保存清单',()=>save(),'accent',!info||busy||!!earlierWrite||stale||!project.modJsonFile),btn('查看发布',()=>ctx.navigate('release')))),
+        div('cs-row',stale&&btn('放弃本页编辑并重新载入',()=>refresh(true)),btn('保存清单',()=>save(),'accent',!info||busy||!!earlierWrite||stale||!project.modJsonFile),btn('配色与常用色',()=>ctx.navigate('source',{section:'custom',origin:'settings'})),btn('查看发布',()=>ctx.navigate('release')))),
       group(1,div('dep',h('label',null,'基础库 ',h('select',{className:'sel','aria-label':'基础库',value:library,disabled,onChange:e=>onLibraryChange(e.target.value)},
           ...Object.entries({none:'无基础库',base:'BaseLib',ritsu:'RitsuLib'}).map(([value,name])=>h('option',{key:value,value},name)))),
           missingFramework&&note('清单尚未列出 '+framework+'。')),

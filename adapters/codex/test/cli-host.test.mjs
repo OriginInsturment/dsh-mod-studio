@@ -235,10 +235,18 @@ function modelReply({prompt,schema}) {
 for(const mode of ['quick','deep'])for(const parallel of ['off','category','document']){
   test('联合识别 '+mode+' '+parallel+' 独立稿件、请求计数、并发、缓存和本地 TXT',async t=>{
     let peak=0,current=0,calls=0
+    // Wait for the first set of concurrent handlers, including per-document jobs.
+    // A fixed 75 ms overlap depends on filesystem speed under concurrent test runs.
+    const group=Promise.withResolvers()
     const provider={login:async()=>{},run:async args=>{
       calls++
       peak=Math.max(peak,++current)
-      await delay(75)
+      if(parallel==='document'||parallel==='category'&&args.schema.properties.items){
+        const expected=parallel==='document'?2:3
+        if(current===expected)group.resolve()
+        const timeout=setTimeout(()=>group.reject(new Error(parallel+' 未达到 '+expected+' 路并行')),4000)
+        try{await group.promise}finally{clearTimeout(timeout)}
+      }else await delay(75)
       current--
       if(parallel==='category'&&args.schema.properties.items){
         assert.equal(!!args.schema.properties.items.items.properties.behaviors,mode==='deep')

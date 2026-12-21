@@ -1,3 +1,9 @@
+import {ResourceEditor,resourceDraft} from './resource-editor.mjs'
+import {checkedResource} from './resource-model.mjs'
+import {FlowDiff} from './flow-diff.mjs'
+import {FlowClassEditor,flowClassDraft,eligibleFlows,classIssue} from './flow-class-editor.mjs'
+import {FlowEditor,newFlowRule} from './flow-editor.mjs'
+import {checkedFlow,checkedScene,describeFlow,methods} from './flow-model.mjs'
 import {casesIssue} from './verification-cases.mjs'
 import {WorkButton,mechanismText} from './work-button.mjs'
 import {schemaIssue,objectIssue,visibleField,modes,isNumberField,percentTarget,enumLabel,blank,enumValues,fieldKinds,fieldProblem,inherits,resolvedValue,displayValue,valueProblem,updateValue} from './mechanism-values.mjs'
@@ -108,7 +114,7 @@ function Snippet({ctx,file,method,boundLine}){
  return h('pre',{className:'mc-code'},body)
 }
 const lastRules=new Map()
-function Rule({ctx,item,rule,edit,files}){
+function Rule({ctx,item,rule,edit,files,preview,busy}){
  const ref=useRef(null)
  const [open,setOpen]=useState(false)
  useEffect(()=>{
@@ -120,12 +126,12 @@ function Rule({ctx,item,rule,edit,files}){
  },[ctx.focusItem,item.id,rule.id,ctx.focus?.ruleId])
  const go=b=>{lastRules.set(ctx.state.root,rule.id);ctx.openCode(b.file,b.method,item.id)}
  return h('details',{ref,className:'mc-card',onToggle:e=>setOpen(e.currentTarget.open)},
-  h('summary',null,rule.name,small((rule.syncRequired?'待同步':rule.state)+' · 人工记录 · '+rule.result+(rule.invalidBinding?' · 绑定失效':''))),
-  open&&h(Fragment,null,rule.invalidBinding&&div('mc-alert','绑定方法缺失或不唯一，请重新核对后验证。'),small('当前规则'),text(rule.text),small('验收条件'),text(rule.test),rule.note&&text('验证依据 · '+rule.note),
+  h('summary',null,rule.name,small((rule.flow?methods[rule.flow.trigger]+' · '+rule.flow.steps.length+' 步 · ':'')+(rule.syncRequired?'待同步':rule.state)+' · 人工记录 · '+rule.result+(rule.invalidBinding?' · 绑定失效':''))),
+  open&&h(Fragment,null,rule.invalidBinding&&div('mc-alert',rule.unresolvedPowers?.length?'状态引用失效 · '+rule.unresolvedPowers.join('、')+'。请刷新或编辑编排。':rule.flow&&!rule.boundLine?'尚未定位主方法。若已选手写文件，可点「预览写入」检查能否新增。':'绑定方法缺失或不唯一，请重新核对后验证。'),small('当前规则'),text(rule.text),small('验收条件'),text(rule.test),rule.note&&text('验证依据 · '+rule.note),
    !!rule.history?.length&&h('details',null,h('summary',null,'以往记录'),...rule.history.map(x=>text([x.at,x.result,x.note].filter(Boolean).join(' · ')))),
    ...(rule.extraBindings||[]).map(b=>box(small(b.file+' · '+b.method),files.includes(b.file)?btn('完整源码 ↗',()=>go(b)):div('mc-alert','绑定失效'))),
-   rule.file&&(files.includes(rule.file)?h(Fragment,null,small(rule.file+' · '+rule.method),h(Snippet,{ctx,file:rule.file,method:rule.method,boundLine:rule.boundLine})):div('mc-alert','绑定失效 · '+rule.file)),
-   row(rule.file&&files.includes(rule.file)&&btn('完整源码 ↗',()=>go(rule)),btn('编辑',()=>edit('rule',rule)),btn('记录验证',()=>edit('check',{...rule,result:'',note:''})),btn('AI 任务预览',()=>edit('preview',rule)))))
+   rule.file&&(files.includes(rule.file)?h(Fragment,null,small(rule.file+' · '+rule.method),h(Snippet,{key:rule.evidenceKey,ctx,file:rule.file,method:rule.method,boundLine:rule.boundLine})):div('mc-alert','绑定失效 · '+rule.file)),
+   row(rule.file&&files.includes(rule.file)&&btn('完整源码 ↗',()=>go(rule)),rule.flow&&btn('编辑编排',()=>edit('flow',rule),true),rule.flow&&rule.file&&btn('预览写入',()=>preview(rule,false),false,busy),rule.flow&&rule.file&&btn('撤销编排写入',()=>preview(rule,true),false,busy),btn(rule.flow?'绑定与验收':'编辑',()=>edit('rule',rule)),btn('记录验证',()=>edit('check',{...rule,result:'',note:''})),btn('AI 任务预览',()=>edit('preview',rule)))))
 }
 export function MechanismCenter({ctx}){
  return h(Center,{key:ctx.state.root,ctx})
@@ -135,6 +141,7 @@ function Center({ctx}){
  const [data,setData]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[edit,setEdit]=useState(null)
  const saved=useRef(ctx.focus?.restoreView?ctx.view?.mechanismSelection:null).current
  const [scope,setScope]=useState(saved?.scope||''),[query,setQuery]=useState(saved?.query||''),[current,setCurrent]=useState(ctx.focusItem||''),[fold,setFold]=useState(saved?.fold||[])
+ const [notice,notify]=useState('')
  const [overview,setOverview]=useState(false)
  const [graphReturn,rememberGraph]=useState(null)
  const [migrate,setMigrate]=useState(null)
@@ -153,9 +160,18 @@ function Center({ctx}){
   try{
    const result=await ctx.api('b2-object-output',{projectRoot,...request,...(stamp?{confirm:true,stamp}:{})})
    if(!stamp){setEdit({mode:'object-output',record:{request,result}});return}
+   try{
+    await ctx.rescan()
+    setData(await ctx.api('mechanism-library-read',{projectRoot}))
+   }catch(e){
+    setEdit(null)
+    setError('文件已更新，请刷新机制库。'+e.message)
+    return
+   }
    setEdit(null)
-   await ctx.rescan()
-   setData(await ctx.api('mechanism-library-read',{projectRoot}))
+   if(request.resource)notify('已生成资源遗物 '+request.resource.title+'。在可视化编排中选择资源动作即可引用。撤销请用「恢复上次对象生成」。')
+   if(request.flowClass)notify('已新建并绑定 '+request.flowClass.ruleIds.length+' 个方法。需要撤销时请使用「恢复上次对象生成」。')
+   if(request.undo)notify('已恢复上次对象生成。')
   }catch(e){setError(e.message)}finally{pending.current=false;setBusy(false)}
  }
  async function constant(item,field,path){
@@ -193,7 +209,13 @@ function Center({ctx}){
   if(data&&saved&&ctx.focusItem&&!selectedItems.some(x=>x.id===ctx.focusItem))jump(ctx.focusItem)
  },[!!data])
  function jump(id,where=''){rememberGraph(null);setOverview(!id&&!!data?.library?.groups?.some(g=>g.id===where));setScope(where);setCurrent(id);setQuery('')}
- const close=()=>{if(!pending.current){setEdit(null);setError('')}}
+ const close=()=>{
+  if(pending.current)return
+  if(['flow','resource'].includes(edit?.mode)&&edit.original!==JSON.stringify(edit.record)&&!edit.discard){
+   setEdit({...edit,discard:true});return
+  }
+  setEdit(null);setError('')
+ }
  async function save(library,after,extra={}){
   if(data?.migration&&!extra.migrate){setMigrate(()=>()=>save(library,after,{...extra,migrate:true}));return}
   library={...library,items:library.items.map(x=>({...x,...membership(x.primaryGroupId,x.sharedGroupIds)}))}
@@ -221,7 +243,7 @@ function Center({ctx}){
  const waiting=candidates.filter(c=>!c.bound&&!c.ignored)
  const fileList=x=>unique([...x.rules.flatMap(r=>[r.file,...(r.extraBindings||[]).map(b=>b.file)]),...(data.objectOutputs||[]).filter(o=>o.itemId===x.id).map(o=>o.file)].filter(Boolean))
  function modal(mode,record={},extra={}){
-  if(!busy){setError('');setEdit({mode,record:structuredClone(record),...extra})}
+  if(!busy){setError('');setEdit({mode,record:structuredClone(record),...(['flow','resource'].includes(mode)?{original:JSON.stringify(record)}:{}),...extra})}
  }
  function dropTarget(id){
   return {
@@ -254,9 +276,33 @@ function Center({ctx}){
  const custom=()=>modal('type',{id:uid(),name:'',fields:[]})
  const createGroup=()=>modal('group',{id:uid(),parentId:group?.id||null,name:''})
  const addRelation=()=>modal('edge',{from:item.id,to:items.find(x=>x!==item)?.id||'',kind:'依赖'},{index:-1})
+ async function previewFlow(rule,undo){
+  if(pending.current)return
+  pending.current=true;setBusy(true);setError('');notify('')
+  const request={projectRoot,modId:ctx.state.project.modId,itemId:item.id,ruleId:rule.id,path:rule.file,libraryRevision:data.revision}
+  try{
+   const plan=await ctx.api('source-ops-flow',{...request,operation:undo?'undo-preview':'preview'})
+   setEdit({mode:'flow-write',record:{request,plan}})
+  }catch(e){setError(e.message)}
+  finally{pending.current=false;setBusy(false)}
+ }
+ async function applyFlow({request,plan}){
+  if(pending.current)return
+  pending.current=true;setBusy(true);setError('')
+  try{
+   const result=await ctx.api('source-ops-flow',{...request,operation:plan.undo?'undo':'apply',confirm:true,token:plan.token,allowInsert:!!plan.insert&&!plan.undo})
+   setEdit(null)
+   try{
+    await ctx.rescan()
+    setData(await ctx.api('mechanism-library-read',{projectRoot}))
+   }catch(e){setError('源码已更新，请刷新机制库。'+e.message)}
+   notify((result.undo?'已撤销编排写入':plan.insert?'已新增方法':'已写入方法体')+' · '+result.path+' · '+result.method+'。请在绑定与验收中核对实现状态。')
+  }catch(e){setError(e.message)}
+  finally{pending.current=false;setBusy(false)}
+ }
  const graphButton=()=>btn('关系图',()=>modal('graph',{trail:[item.id]}),false,!item)
  const renderDetails=()=>{
-  if(!item)return div('mc-card',text(query?'没有匹配项。':items.length?'此分组暂无条目。':'从设计文档归组，或手动添加第一条设计。'),row(btn('添加条目',newItem),btn('文档归组',()=>modal('inbox'))))
+  if(!item)return div('mc-card',text(query?'没有匹配项。':items.length?'此分组暂无条目。':'从设计文档归组，或手动添加第一条设计。'),row(btn('添加条目',newItem,false,busy),btn('文档归组',()=>modal('inbox'),false,busy)))
   const list=edges.map((edge,index)=>({edge,index})).filter(({edge:e})=>[e.from,e.to].includes(item.id))
   return h(Fragment,null,
    graphReturn?.trail.at(-1)===item.id&&btn('← 返回关系图',()=>{
@@ -285,8 +331,10 @@ function Center({ctx}){
    item.text&&div('mc-card',small('当前设计'),text(item.text)),
    !!item.sources.length&&h('details',null,h('summary',null,'设计来源 · '+item.sources.length),...item.sources.map(s=>div('mc-card',small(s.name),!s.stale&&row(btn('设计原文 ↗',()=>ctx.navigate('design',{id:s.docId,section:s.designId})),['cards','powers','relics','potions','events','enchantments'].includes(s.contentKind)&&btn('查看内容 ↗',()=>ctx.navigate(s.contentKind,{designId:s.designId})),s.file&&files.includes(s.file)&&btn('关联源码 ↗',()=>ctx.openCode(s.file,'',item.id))),s.stale&&div('mc-alert','来源已变化或移除，请从来源复核处理。'),text(s.text)))),
    !!item.sourceHistory?.length&&h('details',null,h('summary',null,'已归档来源 · '+item.sourceHistory.length),...item.sourceHistory.map(s=>box(small(s.name),text(s.text)))),
-   row(h('h3',null,'实现细则'),small(item.rules.length?'已实现 '+item.rules.filter(r=>r.state==='已实现'&&!r.syncRequired&&!item.fieldIssue&&!r.invalidBinding&&r.file&&r.method&&!item.needsSourceReview&&!item.sources.some(s=>s.stale)).length+' / '+item.rules.length:'未拆分'),div('mc-spacer'),btn('＋ 新增细则',()=>modal('rule',ruleTemplate()))),
-   item.rules.map(rule=>h(Rule,{key:rule.id,ctx,item,rule,files,edit:modal})),
+   row(h('h3',null,'实现细则'),small(item.rules.length?'已实现 '+item.rules.filter(r=>r.state==='已实现'&&!r.syncRequired&&!item.fieldIssue&&!r.invalidBinding&&r.file&&r.method&&!item.needsSourceReview&&!item.sources.some(s=>s.stale)).length+' / '+item.rules.length:'未拆分'),div('mc-spacer'),
+    eligibleFlows(item).length>0&&btn('从编排新建类',()=>modal('flow-class',flowClassDraft(item,ctx.state.project)),false,busy),
+    btn('可视化编排',()=>modal('flow',newFlowRule(ruleTemplate())),true,busy),btn('＋ 新增细则',()=>modal('rule',ruleTemplate()))),
+   item.rules.map(rule=>h(Rule,{key:rule.id,ctx,item,rule,files,edit:modal,preview:previewFlow,busy})),
    row(h('h3',null,'条目关系'),div('mc-spacer'),!group&&graphButton(),btn('＋ 添加关系',addRelation,false,items.length<2),btn('影响范围',()=>modal('impact'))),
    !list.length&&small('暂无已确认关系。至少需要两个条目。'),
    ...list.map(({edge:e,index})=>{
@@ -306,19 +354,22 @@ function Center({ctx}){
   }catch(e){setError(e.message)}finally{pending.current=false;setBusy(false)}
  }
  const main=h('main',{className:'ms2-page mc-center','data-proto':'mechanism-center'},
-  div('mc-header',h('strong',null,'机制管理'),small(busy?'处理中…':items.length+' 个条目'),div('mc-spacer'),btn(focusOnly?'恢复列表':'专注条目',()=>focus(!focusOnly),focusOnly),ctx.reviewRules&&btn('机制复核',()=>ctx.reviewRules()),sourceReview({data,save,ctx,modal,busy}),btn('刷新',load,false,busy),btn('文档归组与复核 · '+waiting.length,()=>modal('inbox'),true,busy)),
+  div('mc-header',h('strong',null,'机制管理'),small(busy?'处理中…':items.length+' 个条目'),div('mc-spacer'),btn(focusOnly?'恢复列表':'专注条目',()=>focus(!focusOnly),focusOnly),btn('原版时序',()=>ctx.navigate('source',{section:'hooks',refGroup:'常用流程',origin:'mechanisms'}),false,busy),ctx.reviewRules&&btn('机制复核',()=>ctx.reviewRules()),sourceReview({data,save,ctx,modal,busy}),btn('刷新',load,false,busy),btn('文档归组与复核 · '+waiting.length,()=>modal('inbox'),true,busy)),
   !edit&&error&&div('mc-alert',error),
+  !edit&&notice&&h('div',{className:'fd-done',role:'status'},row(notice,btn('收起提示',()=>notify('')))),
   div('mc-grid'+(focusOnly?' mc-focus':''),
    div('mc-pane mc-tree',h('h4',{title:'拖动机制名称可调整层级'},'机制树'),h('div',{...dropTarget(null)},entry('全部条目',!scope,()=>jump(''),items.length)),tree(null),
     row(btn('＋ 新建机制',createGroup),group&&btn('调整',()=>modal('group',group))),
     entry('待归组',scope==='unassigned',()=>jump('','unassigned'),items.filter(x=>!x.primaryGroupId).length),
     entry('失效关联',scope==='stale',()=>jump('','stale'),staleItems.length),
+    div('mc-divider'),row(h('h4',null,'战斗机制'),small((data.catalog||[]).filter(x=>x.kind==='resource').length+' 个资源遗物')),
+    btn('战斗资源',()=>modal('resource',resourceDraft(ctx.state.project)),true,busy),
     div('mc-divider'),h('h4',null,'自定义对象类型'),types.map(t=>entry(t.name,scope===t.id,()=>jump('',t.id),items.filter(x=>x.kind===t.id).length,t.id)),
     row(btn('＋ 新建类型',custom),type&&btn('管理字段',()=>modal('type',type))),
     div('mc-divider'),h('h4',null,'写入与恢复'),
     div('mc-tools',btn('批量写入',()=>modal('batch',{selected:[]})),btn('恢复字段批次',()=>batch({operation:'restore'}),false,busy),
     btn('恢复上次对象生成',()=>generate({undo:true}),false,busy))),
-   div('mc-pane mc-members',row(h('h3',null,group?.name||type?.name||'条目'),div('mc-spacer'),btn('＋ 添加',newItem)),input('搜索当前分组',query,setQuery),
+   div('mc-pane mc-members',row(h('h3',null,group?.name||type?.name||'条目'),div('mc-spacer'),btn('＋ 添加',newItem,false,busy)),input('搜索当前分组',query,setQuery),
     !selectedItems.length&&small(query?'没有匹配项':'暂无条目'),
     ...unique(selectedItems.map(x=>x.kind)).map(k=>div('',small(kindName(k)),selectedItems.filter(x=>x.kind===k).map(x=>entry(x.name,item===x,()=>{setOverview(false);setCurrent(x.id)},(x.sharedGroupIds?.length?'共享 ':'')+(fileList(x).length?'‹/› '+fileList(x).length:'–'),x.id))))),
    h('div',{key:group&&overview?scope:item?.id,className:'mc-pane mc-detail'},
@@ -327,7 +378,7 @@ function Center({ctx}){
  if(migrate)return h(Fragment,null,main,h(ctx.Modal,{title:'升级机制库',onClose:()=>setMigrate(null)},text(data.migration.message),row(btn('取消',()=>setMigrate(null)),btn('确认升级并保存',()=>{setMigrate(null);migrate()},true))))
  if(!edit)return main
  const {mode,record:r}=edit
- const patch=delta=>{setError('');setEdit({...edit,record:{...r,...delta}})}
+ const patch=delta=>{setError('');setEdit({...edit,discard:false,record:{...r,...delta}})}
  const field=(name,key,type)=>input(name,r[key],v=>patch({[key]:v}),type)
  const pick=(name,key,opts)=>select(name,r[key],v=>patch({[key]:v}),opts)
  const fail=msg=>setError(msg)
@@ -339,19 +390,71 @@ function Center({ctx}){
  const storeItem=(obj,extra={},payload={})=>save({...lib,...extra,items:update(items,obj)},()=>jump(obj.id),payload)
  const impact=id=>pathsTo(edges,id).map(p=>box(row(btn(itemName(p[0].from),()=>{close();jump(p[0].from)}),small(p.length===1?'直接关联':'间接关联')),text(p.map(e=>itemName(e.from)+' '+e.kind+' → ').join('')+itemName(id)),small(fileList(find(items,p[0].from)).join('、')||'未绑定源码')))
  let title,body,submit,action='确认保存'
- if(mode==='graph'){
+ if(mode==='flow-write'){
+  return h(Fragment,null,main,h(ctx.Modal,{title:r.plan.undo?'撤销编排写入 · 核对差异':r.plan.insert?'新增方法 · 核对差异':'编排写入 · 核对差异',onClose:close,wide:true},
+   h('fieldset',{className:'mc-dialog',disabled:busy,style:{border:0,minWidth:0}},
+    error&&h('div',{role:'alert',className:'mc-alert'},error),
+    h(FlowDiff,{plan:r.plan,confirm:()=>applyFlow(r),close,busy}))))
+ }
+ if(mode==='resource'){
+  title='战斗资源 · 自定义资源遗物'
+  action='预览资源遗物'
+  body=h(ResourceEditor,{project:ctx.state.project,draft:r,patch,catalog:data.catalog||[]})
+  submit=()=>{
+   try{
+    if(r.candidate)return fail('请先载入所选方案或选择保留当前设置。')
+    const resource=checkedResource(r.spec)
+    if((data.catalog||[]).some(x=>x.kind==='resource'&&x.spec?.name?.toLowerCase()===resource.name.toLowerCase()))return fail('已有同名资源遗物，请修改类名后另存。')
+    return generate({resource,modId:ctx.state.project.modId,libraryRevision:data.revision})
+   }catch(e){fail(e.message)}
+  }
+ }else if(mode==='flow'){
+  const old=find(item.rules,r.id)
+  title='可视化编排 · '+item.name
+  action='保存编排'
+  body=h(FlowEditor,{record:r,patch,existing:!!old,catalog:data.catalog||[],pending:flag=>setEdit(prev=>({...prev,templatePending:flag}))})
+  submit=()=>{
+   try{
+    const name=r.name.trim(),test=r.test.trim()
+    if(!name||name.length>96||item.rules.some(x=>x.id!==r.id&&x.name===name))return fail('请填写不重复的细则名称，最多 96 字。')
+    if(!test)return fail('请填写验收条件。')
+    const flow=checkedFlow(r.flow),flowScene=checkedScene(r.flowScene)
+    if(casesIssue(r.cases))return fail(casesIssue(r.cases))
+    const updated={...r,name,flow,flowScene,text:describeFlow(flow),test}
+    storeItem({...item,rules:update(item.rules,updated)})
+   }catch(e){fail(e.message)}
+  }
+ }else if(mode==='graph'){
   title='关系图 · '+(group?.name||type?.name||'当前范围')
   body=h(RelationGraph,{lib,members:selectedItems,kindName,trail:r.trail,open:(x,trail)=>{
    close();jump(x.id,selectedItems.includes(x)?scope:'')
    rememberGraph({scope,query,current,overview,trail})
   }})
+ }else if(mode==='flow-class'){
+  title='从编排新建类 · '+item.name
+  action='预览完整类'
+  body=h(FlowClassEditor,{item,project:ctx.state.project,draft:r,patch})
+  submit=()=>{
+   const issue=classIssue(item,r)
+   if(issue)return fail(issue)
+   return generate({itemId:item.id,modId:ctx.state.project.modId,libraryRevision:data.revision,flowClass:r})
+  }
  }else if(mode==='object-output'){
   const {request,result:o}=r
-  title=(request.undo?'恢复上次对象生成':'生成预览')+' · '+o.file
-  action=request.undo?'确认恢复文件及绑定':'确认生成并绑定'
+  title=(request.undo?'恢复上次对象生成':request.resource?'资源遗物预览':request.flowClass?'完整类预览':'生成预览')+' · '+o.file
+  action=request.undo?'确认恢复文件及绑定':request.resource?'确认生成资源':'确认生成并绑定'
   const block=(caption,value)=>div('mc-diff-block',h('strong',null,caption),h('pre',{tabIndex:0},value??'无文件'))
-  body=h(Fragment,null,
-   request.undo?small('将同时恢复生成时记录的对象绑定。新建的空目录保留。'):
+  body=o.flowBindings?.length?div('fc-preview',
+   div('mc-output-meta',
+    request.undo?div('mc-alert',o.recovering?'恢复中断操作前的文件和绑定。新建的空目录保留。':'将移除新建文件并恢复下列绑定。新建的空目录保留。'):
+     row(h('b',null,o.mode),h('code',null,o.namespace),small(o.skipped.join(' '))),
+    !request.undo&&o.missing.length>0&&small('将新建目录 · '+o.missing.join('、')),
+    div('fc-bindings',...o.flowBindings.map(b=>row(text(b.name),h('code',null,b.method))))),
+   request.undo&&o.recovering?block(o.text===o.before?'文件无需改动':o.text===null?'将移除的完整代码':'将恢复的完整代码',o.text??o.before):
+    block(request.undo?'将移除的完整代码':'确认后全文',request.undo?o.before:o.text),
+   !request.undo&&small(request.resource?'保存资源定义并生成遗物源码。需将遗物交给玩家，游戏中才会按回合恢复。':'仅生成可编辑的 C# 文件。素材、本地化、编译与游戏效果需另行核对。')
+  ):h(Fragment,null,
+   request.undo?small('将同时恢复生成时记录的绑定。新建的空目录保留。'):
     div('mc-output-meta',row(h('b',null,o.mode),text(o.before===null?'新建文件':'更新已有文件')),
      row(small('目录'),h('code',null,o.folder),small(o.folderFrom)),
      o.namespace&&row(small('命名空间'),h('code',null,o.namespace),small(o.nsFrom)),
@@ -617,11 +720,13 @@ function Center({ctx}){
    r.cases&&!scenarios.length&&small('无适用用例，标记为未覆盖。'))
   const changeBinding=(i,d)=>i?patch({extraBindings:r.extraBindings.map((x,j)=>i===j+1?{...x,...d}:x)}):patch(d)
   body=checking?h(Fragment,null,box(text(r.name),small('旧证据 '+(old.verifiedKey?.slice(0,10)||'无')+' · 当前 '+(old.evidenceKey?.slice(0,10)||'无')),text('验收条件'),text(r.test)),pick('手动验证记录','result',[['','请选择'],...results.slice(1,5)]),field('观察结果与新依据','note','area'),small('仅记录人工核对结果，不自动运行编译或游戏。')):
-   h(Fragment,null,box(small('当前设计'),text(item.text)),field('细则名称','name'),field('当前规则','text','area'),field('验收条件','test','area'),caseFields(),
-    ...bindings.map((binding,i)=>row(select('源码文件',binding.file,v=>changeBinding(i,{file:v,method:''}),[['','未绑定'],...unique([...files.filter(f=>/\.cs$/i.test(f)),binding.file])]),input('方法或签名',binding.method,v=>changeBinding(i,{method:v})),i>0&&btn('移除',()=>patch({extraBindings:r.extraBindings.filter((_,j)=>i!==j+1)})))),
+   h(Fragment,null,box(small('当前设计'),text(item.text)),field('细则名称','name'),r.flow?box(small('当前规则 · 请在可视化编排中修改'),text(r.text)):field('当前规则','text','area'),field('验收条件','test','area'),caseFields(),
+    r.flow&&small('选择手写 Scripts 文件会自动填入 '+methods[r.flow.trigger]+'。保存绑定后展开细则，点击「预览写入」。缺少主方法时可预览新增，已有方法只替换方法体。'),
+    ...bindings.map((binding,i)=>row(select('源码文件',binding.file,v=>changeBinding(i,{file:v,method:!i&&r.flow&&v?methods[r.flow.trigger]:''}),[['','未绑定'],...unique([...files.filter(f=>/\.cs$/i.test(f)),binding.file])]),input('方法或签名',binding.method,v=>changeBinding(i,{method:v})),i>0&&btn('移除',()=>patch({extraBindings:r.extraBindings.filter((_,j)=>i!==j+1)})))),
     btn('＋ 绑定其他方法',()=>patch({extraBindings:[...(r.extraBindings||[]),{file:'',method:''}]})),pick('实现状态','state',states),small('修改规则、条件或绑定后，原验证记录需重验。'))
   submit=()=>{
    if(!r.name.trim()||!r.text.trim()||!r.test.trim()||item.rules.some(x=>x.id!==r.id&&x.name===r.name.trim()))return fail('填写唯一细则名称、规则和验收条件。')
+   if(!checking&&r.flow&&r.file&&r.method.trim().split('(')[0].trim()!==methods[r.flow.trigger])return fail('主方法需与编排时机匹配，请填写 '+methods[r.flow.trigger]+'。')
    if(!checking&&casesIssue(r.cases))return fail(casesIssue(r.cases))
    const valid=(!checking||!r.invalidBinding)&&bindings.every(x=>x.file&&files.includes(x.file)&&x.method.trim())
    if(checking){
@@ -701,5 +806,8 @@ function Center({ctx}){
  }
  return h(Fragment,null,main,h(ctx.Modal,{title,onClose:close,wide:true},
   h('fieldset',{className:'mc-dialog',disabled:busy,style:{border:0,minWidth:0}},body,
-   div('mc-actions',error&&div('mc-alert',error),btn(submit?'取消':'关闭',close),submit&&btn(busy?'保存中…':action,submit,true,busy)))))
+   div('mc-actions',error&&div('mc-alert',error),edit.discard&&small(mode==='resource'?'未保存的资源设置将丢失。':'未保存的编排将丢失。'),edit.discard&&btn('继续编辑',()=>setEdit({...edit,discard:false})),
+    mode==='object-output'&&r.request.resource&&btn('返回修改',()=>modal('resource',resourceDraft(ctx.state.project,r.request.resource))),
+    mode==='object-output'&&r.request.flowClass&&btn('返回修改',()=>modal('flow-class',r.request.flowClass)),
+    btn(edit.discard?'放弃修改':submit?'取消':'关闭',close),submit&&btn(busy?'保存中…':action,submit,true,busy||!!edit.templatePending)))))
 }

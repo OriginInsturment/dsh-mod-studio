@@ -1,3 +1,4 @@
+import {combatSeed} from './combat-model.mjs'
 import {FieldSync} from './field-sync.mjs'
 import {WorkButton,contentText} from './work-button.mjs'
 import {PI} from './prototype.mjs'
@@ -106,7 +107,7 @@ export function ContentDetail({ctx,row,edit,editSource,keywordIndex,upgraded,tog
   }
   return h('aside',{id:'ct-detail-pane',hidden:!!ctx.folded,className:'dp ct-evidence',tabIndex:-1,ref:detailRef,'aria-label':'条目详情'},
     btn('↑ 返回列表',goBack,'tiny ct-listBack'),
-    h('div',{className:'ct-assets-link'},btn(tab==='cards'?'查看卡面素材':'查看相关素材',()=>ctx.navigate('media',{category:({cards:'cards',powers:'powers',potions:'potions',relics:'relics',events:'backgrounds',enchantments:'icons'})[tab]||'images',file:item.portrait||item.icon||item.backgroundImage||item.image||'',section:'content',sourceName:item.title||item.className,sourceTab:tab,sourceId:row.id}),'tiny')),
+    h('div',{className:'ct-assets-link'},...(tab==='cards'?combatSeed(draft,upgraded):[]).map(seed=>btn('试算'+seed.label,()=>ctx.navigate('source',{section:'combat',origin:tab,trial:{params:seed.params,name:(draft.title||draft.className)+(upgraded?' · 升级':' · 基础')+' · 仅预设数值'}}),'tiny',{key:seed.label})),btn('原版对照',()=>ctx.navigate('source',{section:'models',refGroup:({cards:'卡牌',powers:'能力',relics:'遗物',potions:'药水',events:'事件',enchantments:'附魔'})[tab]||'',origin:tab}),'tiny'),btn(tab==='cards'?'查看卡面素材':'查看相关素材',()=>ctx.navigate('media',{category:({cards:'cards',powers:'powers',potions:'potions',relics:'relics',events:'backgrounds',enchantments:'icons'})[tab]||'images',file:item.portrait||item.icon||item.backgroundImage||item.image||'',section:'content',sourceName:item.title||item.className,sourceTab:tab,sourceId:row.id}),'tiny')),
     h(Fragment,null,
       tab==='cards'?h(CardValues,{ctx,row,key:draft?.uid||item.className,actions,
         renderCard:card=>h('div',{className:'ct-cardPreview'},h(tools.GameCard,{t,card,size:'large',upgraded,keywordIndex,showStatus:false}),

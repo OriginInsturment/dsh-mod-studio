@@ -11,10 +11,21 @@ export function fullForms(input,replaceOne){
     form=form.replace(/h\(FieldRow, \{ label: (t\('[^']+'\)) \}, h\(SelectInput, \{ /g,
       (match,label)=>match.replace('h(SelectInput,','h(studio?.select || SelectInput,')+"'aria-label': "+label+", ")
     inject('slots','PresetForm({ ','PresetForm({ studio, ')
+    // Only localized copy is eligible. Semantic JSON, identifiers and other
+    // textareas must continue to use their original controls unchanged.
+    const labels={Card:['field.customText'],Power:['field.description','power.smartDescription','power.remoteDescription'],
+      Relic:['field.flavor'],Potion:[],Enchantment:['enchant.extraCardText'],Event:['event.pageDescription','event.optionDescription']}
+    for(const label of labels[type])inject(label,"h(FieldRow, { label: t('"+label+"')",
+      "h(studio?.formatField || FieldRow, { label: t('"+label+"')")
+    if(['Card','Relic','Potion','Enchantment'].includes(type))
+      inject('formatted description',/h\('textarea', (?=\{\s*className: 'ms2-input ms2-textarea ms2-descText', rows: \d+, value: (?:draft\.)?description \|\| '')/g,
+        "h(studio?.formatArea || 'textarea', ")
     inject('controls',"h('div', { className: 'ms2-formActions' },",
       "studio ? studio.extra : h('div', { className: 'ms2-formActions' },")
     inject('preview',"h('aside', { className: 'ms2-presetSide' },",
       m=>m+'\n          studio?.preview,')
+    if(type==='Power')inject('duration',"h(ImageInput, { label: t('power.icon'),",
+      m=>'studio?.duration,\n            '+m)
     if(type==='Event'){
       // Do not normalize on each keystroke: that can silently move dangling
       // references to END and strip the original option effects.

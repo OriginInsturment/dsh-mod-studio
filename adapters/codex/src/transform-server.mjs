@@ -5,6 +5,8 @@ import {equipmentCatalog} from './equipment-catalog.mjs'
 import {transformKeyChanges} from './key-changes.mjs'
 import {transformRelics} from './relic-scan.mjs'
 import {transformTerms} from './term-scan.mjs'
+import {transformVanillaKeywords} from './vanilla-card.mjs'
+import {transformPowerDuration} from './power-duration.mjs'
 // Upstream 1.0.21 walks into an output array; its namespace fallback mistakenly
 // reads the function's undefined return value instead of that array.
 export function transformServer(input, topics = []) {
@@ -71,6 +73,7 @@ export function transformServer(input, topics = []) {
     if (transformed.split(before).length !== 2) throw Error('Unsupported compile anchor: ' + before)
     transformed = transformed.replace(before,after)
   }
-  transformed = transformProjectLayout(transformCharacterOwnership(transformed))
+  transformed = transformPowerDuration(transformed)
+  transformed = transformVanillaKeywords(transformProjectLayout(transformCharacterOwnership(transformed)))
   return "export const supportsSyncInspection = true\nexport { localizationEntries, localizationPrefixes, resolveGameText, appendCardKeywords, buildKeywordMap, cardSpec, fallbackCardText, scanProject, readManifest as readStudioOwnership, preserveCharacterAliases }\n"+transformCardScan(transformKeyChanges(transformRelics(transformTerms(transformed))),equipmentCatalog).replace(anchor, "    const candidates = []\n    await walkFiles(root, '', 0, candidates)")
 }

@@ -317,6 +317,111 @@ class Program {
     if(errors.Length>0)return new {error="变更后未通过隔离编译 · "+string.Join(" / ",errors)};
     return new {result};
   }
+  // STS2 v0.111.1. Accept simple names and exact qualifications only. This
+  // inspects one file, without loading a project's assemblies or executing it.
+  const string Core="MegaCrit.Sts2.Core.";
+  static bool FlowType(string actual,string full)=>
+    actual==full || actual=="global::"+full || actual==full[(full.LastIndexOf('.')+1)..];
+  static bool FlowParticipants(TypeSyntax type){
+    var generic=type switch {
+      GenericNameSyntax simple=>simple,
+      QualifiedNameSyntax {Right:GenericNameSyntax qualified}=>qualified,
+      _=>null
+    };
+    return generic?.Arity==1 && FlowType(type.ToString().Split('<')[0],"System.Collections.Generic.IEnumerable") &&
+      FlowType(generic.TypeArgumentList.Arguments[0].ToString(),Core+"Entities.Creatures.Creature");
+  }
+  static bool EnemyCard(ClassDeclarationSyntax owner,string model){
+    // CardModel.TargetType is virtual. A declaration here can invalidate
+    // even a literal AnyEnemy passed to the base constructor.
+    if(owner.Members.Any(m=>m is PropertyDeclarationSyntax p && p.Identifier.ValueText=="TargetType" ||
+       m is FieldDeclarationSyntax f && f.Declaration.Variables.Any(v=>v.Identifier.ValueText=="TargetType")))return false;
+    var ctors=owner.Members.OfType<ConstructorDeclarationSyntax>().Where(x=>!x.Modifiers.Any(K.StaticKeyword)).ToArray();
+    if(ctors.Length!=1 || ctors[0].Identifier.ValueText!=owner.Identifier.ValueText ||
+       ctors[0].ParameterList.Parameters.Count!=0 || ctors[0].Initializer is not ConstructorInitializerSyntax init ||
+       !init.IsKind(K.BaseConstructorInitializer))return false;
+    var args=init.ArgumentList.Arguments;
+    return args.Count>=4 && args.Count<=(model=="CardModel"?5:6) && args.All(Positional) &&
+      args[3].Expression is MemberAccessExpressionSyntax target && target.IsKind(K.SimpleMemberAccessExpression) &&
+      target.Name.ToString()=="AnyEnemy" && FlowType(target.Expression.ToString(),Core+"Entities.Cards.TargetType");
+  }
+  static object FlowTarget(Input input,CompilationUnitSyntax root){
+    bool play=input.name=="OnPlay",end=input.name=="BeforeSideTurnEnd",power=input.key=="power";
+    bool played=input.name=="AfterCardPlayed";
+    if(!play && !played && !end && input.name!="AfterPlayerTurnStart" ||
+       input.key!="normal" && input.key!=(play?"enemy":"power"))
+      return new {error="不支持该时机或目标类型。"};
+    var directives=root.DescendantTrivia().Where(t=>t.IsDirective).ToArray();
+    if(root.AttributeLists.Any() || root.Members.OfType<GlobalStatementSyntax>().Any() ||
+       directives.Any(t=>t.GetStructure() is not (NullableDirectiveTriviaSyntax or RegionDirectiveTriviaSyntax or EndRegionDirectiveTriviaSyntax)) ||
+       root.DescendantNodes().Any(n=>n is ExternAliasDirectiveSyntax or DelegateDeclarationSyntax ||
+         n is UsingDirectiveSyntax u && (u.Alias!=null || u.GlobalKeyword.RawKind!=0 || u.StaticKeyword.RawKind!=0)))
+      return new {error="文件含别名、特殊指令或其他不支持的声明，无法确定目标。"};
+    var types=root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>().ToArray();
+    if(types.Length!=1 || types[0] is not ClassDeclarationSyntax owner || owner.ParameterList!=null ||
+       owner.TypeParameterList!=null || owner.Modifiers.Any(t=>t.Kind() is not (K.PublicKeyword or K.InternalKeyword or K.SealedKeyword)) ||
+       input.ns!=null && Ns(owner)!=input.ns)
+      return new {error="需要唯一、完整、无嵌套的具体类，请核对命名空间。"};
+    string model=owner.BaseList?.Types.FirstOrDefault()?.Type.ToString()??"";
+    if(FlowType(model,Core+"Models.CardModel"))model="CardModel";
+    if(FlowType(model,Core+"Models.RelicModel"))model="RelicModel";
+    if(FlowType(model,Core+"Models.PowerModel"))model="PowerModel";
+    bool validModel=play ? CardRoot(model) : power ? model is "PowerModel" or "CustomPowerModel" or "ModPowerTemplate"
+      : model is "RelicModel" or "CustomRelicModel" or "ModRelicTemplate";
+    if(owner.Identifier.ValueText==model || !validModel)
+      return new {error=power?"当前时机需要可确认的状态直接基类。":"当前时机需要可确认的卡牌或遗物直接基类。"};
+    if(input.key=="enemy" && !EnemyCard(owner,model))
+      return new {error="无法从唯一无参构造函数确认单体敌人目标 TargetType.AnyEnemy。"};
+    var found=owner.Members.OfType<MethodDeclarationSyntax>().Where(m=>m.Identifier.ValueText==input.name).ToArray();
+    if(owner.Identifier.ValueText==input.name || owner.Members.Any(m=>m switch {
+      PropertyDeclarationSyntax x=>x.Identifier.ValueText==input.name,
+      EventDeclarationSyntax x=>x.Identifier.ValueText==input.name,
+      BaseFieldDeclarationSyntax x=>x.Declaration.Variables.Any(v=>v.Identifier.ValueText==input.name),
+      _=>false
+    }))return new {error="类内已有同名成员，不能写入 "+input.name+"。"};
+    if(input.bases is ["insert"]){
+      if(owner.OpenBraceToken.RawKind==0 || owner.CloseBraceToken.RawKind==0 ||
+         owner.BaseList.Types.Count!=1 || owner.BaseList.Types[0] is not SimpleBaseTypeSyntax ||
+         owner.Modifiers.GroupBy(t=>t.Kind()).Any(g=>g.Count()>1) ||
+         owner.Modifiers.Any(K.PublicKeyword) && owner.Modifiers.Any(K.InternalKeyword))
+        return new {error="新增方法需要有完整类体和明确直接基类的具体类。"};
+      if(owner.Members.Any(m=>m switch {
+        MethodDeclarationSyntax x=>x.Identifier.ValueText==input.name,
+        PropertyDeclarationSyntax or EventDeclarationSyntax or BaseFieldDeclarationSyntax=>false,
+        ConstructorDeclarationSyntax x=>x.Identifier.ValueText!=owner.Identifier.ValueText,
+        DestructorDeclarationSyntax x=>x.Identifier.ValueText!=owner.Identifier.ValueText,
+        IndexerDeclarationSyntax or OperatorDeclarationSyntax or ConversionOperatorDeclarationSyntax=>false,
+        _=>true
+      }))return new {error="类内已有同名成员或存在无法确认的声明，不能新增 "+input.name+"。"};
+      // Leave trailing comments on the previous member and leading trivia on the closing brace.
+      return new {insert=true,start=owner.CloseBraceToken.FullSpan.Start,ownerStart=owner.SpanStart,
+        memberStart=owner.Members.LastOrDefault()?.SpanStart,
+        className=owner.Identifier.ValueText,@namespace=Ns(owner),method=input.name};
+    }
+    if(found.Length!=1)return new {error="找不到唯一的 "+input.name+" 方法，请检查是否缺失或有重载。"};
+    var method=found[0];
+    var ps=method.ParameterList.Parameters;
+    if(method.Identifier.Text!=method.Identifier.ValueText || method.ExplicitInterfaceSpecifier!=null || method.TypeParameterList!=null || method.Modifiers.Count!=3 ||
+       !method.Modifiers.Any(play?K.ProtectedKeyword:K.PublicKeyword) || !method.Modifiers.Any(K.OverrideKeyword) ||
+       !method.Modifiers.Any(K.AsyncKeyword) || !FlowType(method.ReturnType.ToString(),"System.Threading.Tasks.Task") ||
+       ps.Count!=(end?3:2) || ps.Any(p=>p.Type==null || p.Modifiers.Any() || p.Default!=null) ||
+       !FlowType(ps[0].Type.ToString(),Core+"GameActions.Multiplayer.PlayerChoiceContext") ||
+       !FlowType(ps[1].Type.ToString(),Core+(play || played?"Entities.Cards.CardPlay":end?"Combat.CombatSide":"Entities.Players.Player")) ||
+       end && !FlowParticipants(ps[2].Type))
+      return new {error=input.name+" 必须符合游戏的 async override Task 方法签名。"};
+    var parameters=ps.Select(p=>p.Identifier.Text).ToArray();
+    if(parameters.Distinct().Count()!=ps.Count || ps.Any(p=>p.Identifier.Text!=p.Identifier.ValueText ||
+       p.Identifier.ValueText is "self" or "counter" or "amount" or "i" or "target" or "prefs" or "cards" or "selected" or
+         "Owner" or "Amount" or "currentPower" or "global" or "await" or "flowPlayer" or "flowStacks" or "flowTarget"))
+      return new {error="参数名重复、包含转义或与生成代码冲突。"};
+    SyntaxNode body=(SyntaxNode)method.Body??method.ExpressionBody;
+    if(body==null)return new {error="方法没有可替换的方法体。"};
+    int start=body.Span.Start,finish=method.Body==null?method.SemicolonToken.Span.End:body.Span.End;
+    if(directives.Any(t=>t.SpanStart>=start && t.SpanStart<finish))
+      return new {error="方法体内含编译指令，无法安全替换。"};
+    return new {start,end=finish,line=body.GetLocation().GetLineSpan().StartLinePosition.Line+1,
+      className=owner.Identifier.ValueText,@namespace=Ns(owner),method=input.name,parameters,async=true};
+  }
   static object Inspect(Input input) {
     if(input.kind=="relocate"||input.kind=="objectOutput")return Relocate(input);
     if(input.kind=="behaviorBatch"){
@@ -356,6 +461,7 @@ class Program {
       if(!Directives(previous).SequenceEqual(Directives(root)))return new {error="禁止更改预处理指令及非活动分支。"};
     }
     if(tree.GetDiagnostics().Any(x=>x.Severity==DiagnosticSeverity.Error))return new {error="C# 语法不完整，不能确认位置。"};
+    if(input.kind=="flowTarget")return FlowTarget(input,(CompilationUnitSyntax)root);
     if(input.kind=="implementationDiff"){
       var unit=(CompilationUnitSyntax)root;
       if(unit.AttributeLists.Any() || unit.Members.OfType<GlobalStatementSyntax>().Any() ||

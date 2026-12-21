@@ -6,6 +6,7 @@ import {ProjectHistory} from './project-history.mjs'
 import {Fragment,useState,useRef} from 'react'
 import {studioElement as h} from '../client-bridge.mjs'
 import {icons,menu} from './prototype-source.mjs'
+import {ProjectPalette} from './vanilla-custom.mjs'
 import {CardValuePreviewGuard} from './card-values.mjs'
 export function PI({name,size,className='',style,...rest}){
  return h('svg',{...rest,'aria-hidden':true,className:'i '+className,viewBox:'0 0 24 24',style:{...(size?{width:size,height:size}:{}),...style}},...(icons[name]||icons.file).map(([type,attrs],key)=>h(type,{key,...attrs})))
@@ -40,6 +41,7 @@ export function ProtoNav({ctx,count}){
      marker&&h('i',{className:'nav-write-dot','aria-hidden':true}))
  })
  return h('nav',{className:'ms2-nav','aria-label':'创作台',inert:!!ctx.busy},
+   h(ProjectPalette,{ctx,key:JSON.stringify([root,ctx.state?.project?.modId])}),
    h('div',{className:'studio-navScroll'},...menu.slice(0,-1).map((group,i)=>
    i===1?h(Fragment,{key:i},
     h('button',{type:'button',className:'studio-content-toggle'+(folded&&current?' ct-current':''),'aria-expanded':!folded,'aria-controls':'studio-content',
